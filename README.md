@@ -27,9 +27,11 @@ Run this in an interactive terminal on the PC or VPS running Docker:
 python3 -I -B dot.py connect
 ```
 
-The wizard creates a disposable demo. Enter the tunnel ID and runtime key at the hidden prompts. Once it reports that the tunnel is ready, open [ChatGPT connector settings](https://chatgpt.com/#settings/Connectors) and choose **Add custom MCP server → Tunnel**. Select your tunnel, then select the plugin in a Dot chat and ask: “Read `sums.py` and quote the return line.” The demo starts with `return a - b`.
+The wizard creates a disposable demo. Enter the tunnel ID and runtime key at the hidden prompts. Once it reports that the tunnel is ready, open [ChatGPT Plugins](https://chatgpt.com/plugins) and choose **Add → Add custom MCP server → Tunnel**. Select your tunnel and connect the plugin. In Dot, select the plugin with `@` and ask: “Read `sums.py` and quote the return line.” The demo starts with `return a - b`.
 
 Keep the terminal open while you use the tunnel. To reconnect later, run the same command; it reuses the saved credentials. Use `connect --reconfigure` to replace them. See the [remote setup guide](remote/README.md) for credential storage, manual setup, or using a different disposable workspace.
+
+**Verified in ChatGPT:** On one personal workspace with custom MCP access and a Linux x86‑64 VPS, Dot used the managed tunnel to read `sums.py`, reproduce the failing test, and fix the addition. `dot.py export` confirmed the passing test and that only `sums.py` changed.
 
 ## Get the base image
 
