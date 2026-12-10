@@ -22,7 +22,7 @@ GOOD = b'fixture-runtime-accepted'
 REJECTED = b'fixture-runtime-rejected'
 MOCK = r'''#!/usr/bin/env python3
 from http.server import BaseHTTPRequestHandler, HTTPServer
-import json, os, pathlib, sys
+import json, os, pathlib, shlex, subprocess, sys
 args = sys.argv[1:]
 key = os.environ['CONTROL_PLANE_API_KEY']
 assert key not in args and 'LOG_HTTP_RAW_UNSAFE' not in os.environ and 'OPENAI_ADMIN_KEY' not in os.environ
@@ -30,7 +30,24 @@ profile = pathlib.Path(args[args.index('--profile-dir') + 1])
 if args[0] == 'init':
     command = args[args.index('--mcp-command') + 1]
     assert command.startswith('env -u CONTROL_PLANE_API_KEY DOT_SANDBOX_IMAGE=')
-    assert command.endswith('/demo/workspace')
+    assert command.endswith(('/demo/workspace', '/prepared/workspace'))
+    if command.endswith('/prepared/workspace'):
+        calls = [
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {
+                'protocolVersion': '2025-11-25', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}}},
+            {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {
+                'name': 'read_file', 'arguments': {'path': 'TASK.md'}}},
+        ]
+        with subprocess.Popen(shlex.split(command), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as mcp:
+            for call in calls:
+                mcp.stdin.write(json.dumps(call) + '\n')
+                mcp.stdin.flush()
+                if 'id' in call:
+                    result = json.loads(mcp.stdout.readline())['result']
+            mcp.stdin.close()
+            assert mcp.wait(timeout=7) == 0
+        assert not result.get('isError') and 'fixture task' in json.dumps(result)
     print(key)  # Deliberately noisy fixture: the wizard must never forward this.
     (profile / 'init.ok').touch()
 elif args[0] == 'doctor':
@@ -159,6 +176,25 @@ class ConnectTest(unittest.TestCase):
         self.assertEqual(p.returncode, 1)
         self.assertIn(b'interactive terminal', p.stderr)
         self.assertFalse((self.state / 'settings.secret').exists())
+
+    def test_prepared_task_and_reject_arbitrary_directory(self):
+        path = Path(self.tmp.name)
+        children = [path, ROOT]
+        for directory in children:
+            rejected = sp.run([*DOT, '--task', str(directory)], env=self.env, capture_output=True, timeout=15)
+            self.assertEqual(rejected.returncode, 1)
+            self.assertIn(b'Not a protected task from prepare/demo', rejected.stderr)
+        task = path / 'prepared'
+        sp.run([*DOT[:-1], 'prepare', str(ROOT), str(task), '--include', 'dot.py',
+                '--task', 'fixture task', '--check', 'test -f dot.py'], check=True, capture_output=True, timeout=15)
+        with self.terminal('--task', str(task)) as terminal:
+            terminal.until(b'Tunnel ID (hidden):')
+            terminal.enter(TUNNEL)
+            terminal.until(b'Platform runtime key (hidden):')
+            terminal.enter(GOOD)
+            terminal.until(b'Read TASK.md and summarize')
+            self.assertFalse((self.state / 'demo').exists())
+            self.assertNotIn(GOOD, terminal.output)
 
     def test_rejects_symlink_for_saved_secret(self):
         self.state.mkdir(mode=0o700, parents=True)

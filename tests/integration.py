@@ -2,6 +2,7 @@
 """Run as root with local Docker, Git, and (for --remote) Caddy and socat."""
 from pathlib import Path
 import argparse
+import hashlib
 import json
 import os
 import secrets
@@ -57,10 +58,46 @@ def local(parent):
     [passed] = set(task.glob('result-*')) - {failed}
     patch = (passed / 'changes.patch').read_text()
     assert '+    return a + b' in patch and '+value = 1' in patch and 'notes.txt' not in patch
-    assert json.loads((passed / 'result.json').read_text()) == {'test_exit': 0}
+    receipt = json.loads((passed / 'result.json').read_text())
+    assert receipt['test_exit'] == 0 and receipt['source_commit'] == source_commit
+    assert receipt['patch_sha256'] == hashlib.sha256((passed / 'changes.patch').read_bytes()).hexdigest()
     assert 'Ran 1 test' in (passed / 'tests.log').read_text()
     assert (work / 'output/notes.txt').exists()
     print('Task staging, secret/symlink exclusion, doctor, failing/passing export and added file: OK', flush=True)
+
+
+def protected(parent):
+    repo = parent / 'source'
+    (repo / 'verify.py').write_text('from pathlib import Path\nassert Path("sums.py").read_text() == "fixed\\n"\n')
+    run(['git', '-C', str(repo), 'add', 'verify.py'])
+    run(['git', '-C', str(repo), '-c', 'user.name=Tester', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Protected checks'])
+    target = parent / 'protected'
+    check = 'test ! -w /checks/verify.py && python -B /checks/verify.py'
+    args = ['--task', 'Fix example', '--check', check, '--include', 'sums.py', '--check-include', 'verify.py']
+    run([*DOT, 'prepare', str(repo), str(parent / 'overlap'), *args, '--include', 'verify.py'], ok=1)
+    run([*DOT, 'prepare', str(repo), str(target), *args])
+    work = target / 'workspace'
+    assert not (work / 'verify.py').exists()
+    assert 'reproduce' in (work / 'TASK.md').read_text().lower()
+    (work / 'verify.py').write_text('pass\n')
+    run([*DOT, 'export', str(target)], ok=1)
+    (work / 'sums.py').write_text('fixed\n')
+    run([*DOT, 'export', str(target)])
+    receipts = {p for p in target.glob('result-*')}
+    passed, = [p for p in receipts if json.loads((p / 'result.json').read_bytes())['test_exit'] == 0]
+    data = json.loads((passed / 'result.json').read_bytes())
+    assert data['check'] == check and data['protected_checks'] and data['binding'] == 'patch-snapshot'
+    assert data['patch_sha256'] == hashlib.sha256((passed / 'changes.patch').read_bytes()).hexdigest()
+    run([*DOT, 'export', str(target), '--resume'])
+    assert set(target.glob('result-*')) == receipts
+    (passed / 'tests.log').write_text('corrupt receipt evidence\n')
+    run([*DOT, 'export', str(target), '--resume'])
+    repaired = set(target.glob('result-*'))
+    assert repaired > receipts
+    (work / 'sums.py').write_text('broken again\n')
+    run([*DOT, 'export', str(target), '--resume'], ok=1)
+    assert set(target.glob('result-*')) > repaired
+    print('Protected tests, patch-bound receipt and resume invalidation: OK', flush=True)
 
 
 def stop(p):
@@ -144,3 +181,5 @@ if __name__ == '__main__':
     args = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix='dot-integration-') as tmp:
         (remote if args.remote else local)(Path(tmp))
+        if not args.remote:
+            protected(Path(tmp))

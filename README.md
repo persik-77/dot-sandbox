@@ -120,11 +120,37 @@ Use the loaded profile image with `DOT_SANDBOX_IMAGE`, e.g. `sudo env DOT_SANDBO
 ```sh
 sudo python3 -I -B dot.py prepare /path/to/source ./my-task \
   --include sums.py --include test_sums.py \
+  --operator-gid "$(id -g)" \
   --task 'Fix the addition regression' --check 'python -B -m unittest -q'
 ```
 
 Each `--include` must name one regular file in the selected commit (`--revision` defaults to `HEAD`). This copies committed bytes, not your working tree, and creates a fresh Git baseline, `TASK.md`, and `output/`. The source commit and frozen check are recorded out of reach of the executor. Common credential paths, Git metadata, symlinks, and submodules are rejected. **Read the selected files before sharing**: a credential in an ordinary source file will still be copied.
 
-Run against `my-task/workspace`, not the original. `dot.py export ./my-task` produces `changes.patch`, `tests.log`, and `result.json` in a new result directory. It compares with the original baseline (including added files) and runs the check in an offline container with a read-only workspace. Checks that need temp files should use `/tmp`. Stop the worker before exporting for a consistent snapshot. `output/` and `TASK.md` are excluded from the patch; notes stay in `workspace/output/`. Review patches and logs before applying or sharing them.
+Run the same setup wizard as your normal Docker user. The group in `--operator-gid` must be trusted; omit the flag if you will only access the task as root. The wizard accepts a prepared task directory, not the original project or its `workspace/` subdirectory.
+
+```sh
+python3 -I -B dot.py connect --task ./my-task
+```
+
+In Dot, select the plugin and ask it to read `TASK.md`. Stop the tunnel and other writers before exporting:
+
+```sh
+sudo python3 -I -B dot.py export ./my-task
+```
+
+The export contains `changes.patch`, `tests.log`, and `result.json`. For new tasks it applies the patch to a fresh copy of the prepared baseline and runs the saved command in an offline, read-only snapshot. That snapshot contains source files, not project Git metadata or task notes. Write temporary test files to `/tmp`. The receipt records the source commit, patch SHA-256, command, image ID, and result. `export ./my-task --resume` reuses a passing receipt only if the inputs and artifacts still match; otherwise it runs the check again. For tasks prepared by older versions, export still works; prepare a new task for snapshot verification and resume.
+
+### Keep control tests separate
+
+Use `--check-include` when the final test itself should not be editable by Dot. For example, with a committed `test_sums.py` that imports `sums`:
+
+```sh
+sudo python3 -I -B dot.py prepare /path/to/source ./my-verified-task \
+  --include sums.py --check-include test_sums.py \
+  --operator-gid "$(id -g)" --task 'Fix the addition regression' \
+  --check 'cd /checks && PYTHONPATH=/workspace python -B -m unittest -q test_sums'
+```
+
+Those files are not visible to the agent during editing. Export mounts them read-only at `/checks`; the check command must use them from there. This prevents edits to the test files themselves, not all ways for a bad patch to pass a test. Review the patch and log before applying them. `TASK.md` and `output/` are excluded from patches.
 
 Do not mount host home, a live checkout, production state, credentials, or the Docker socket. Give UID/GID `65532:65532` write access to the copy only. Never share that mount between mutually untrusted jobs.

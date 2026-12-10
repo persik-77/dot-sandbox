@@ -6,7 +6,7 @@ Start with the demo, not a real project. The tool catalog can edit files and run
 
 Use this path when your ChatGPT workspace supports custom MCP servers and your Platform account has **Tunnels Read + Use**. You need a configured tunnel associated with the right ChatGPT workspace and a Platform runtime key. A ChatGPT subscription alone does not provision either. See [OpenAI's setup and permissions guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) and install [tunnel-client](https://github.com/openai/tunnel-client/releases/latest) outside the sandbox.
 
-### Guided setup (demo)
+### Guided setup (demo or prepared task)
 
 After loading the Base image and putting the official full `tunnel-client` on `PATH`, run this from the current source checkout in an interactive terminal:
 
@@ -17,6 +17,8 @@ python3 -I -B dot.py connect
 The wizard checks Docker and the image, creates a disposable demo, and asks for the existing tunnel ID and **runtime** key without echoing either. For a non-root Docker operator, it uses `sudo` only to set up demo file ownership. It waits for the local readiness endpoint **and** a successful OpenAI poll, then prints the connector settings link and a demo prompt. Keep the terminal open while using the connector. Press Ctrl-C to stop the tunnel. This does not sign in to ChatGPT or create a tunnel on Platform.
 
 Run the same command again to reuse the saved tunnel and demo. Use `dot.py connect --reconfigure` to replace the ID or key; new settings are saved only after successful startup. The key stays in an owner-only file (`$XDG_CONFIG_HOME/dot-sandbox/settings.secret`, or `~/.config/dot-sandbox/settings.secret`) outside the checkout. It is not sent to the MCP process or mounted into Docker. Keep it out of backups you share. The previous `v0.1.0` image is sufficient; the wizard is in the host-side Python source.
+
+To switch to [a prepared task](../README.md#prepare-a-task-from-your-own-repo), stop the current wizard and run `python3 -I -B dot.py connect --task ./my-task`. This uses the same saved tunnel for the selected task. In Dot, start by reading `TASK.md` instead of `sums.py`. A new wizard does not change who can use an existing ChatGPT connector; use a private connector for tasks you do not intend to share.
 
 ### Manual setup (demo or another disposable task)
 
