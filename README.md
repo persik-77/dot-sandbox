@@ -25,6 +25,8 @@ sh run.sh /absolute/path/to/disposable-copy
 
 Point a local stdio MCP client at that command. The container runs with no external network; tests that need dependencies should use a deliberately built image or an approved offline fixture.
 
+If the Docker daemon runs with `--bridge=none` (for example a hardened host), build with `docker build --network=host`. The build needs the network; the executor still gets `--network=none`.
+
 ## About ChatGPT Dot
 
 ChatGPT is a remote MCP client, so it cannot launch the stdio command above. It needs an authenticated HTTPS MCP endpoint. Use the upstream [remote MCP guide](https://coding-tools-mcp.github.io/docs/) for connector details. Do not publish a direct unauthenticated container port or give the executor an external interface simply to make the connector work. Put authentication in front of a dedicated relay and verify an unauthorized request is rejected before connecting Dot. Remote HTTPS ingress and ChatGPT onboarding are not part of this starter's smoke test.
