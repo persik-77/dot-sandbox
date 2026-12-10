@@ -165,46 +165,73 @@ def wait_ready(process, url_file, *, seconds=45):
     raise ConnectError('No successful OpenAI poll and readiness response. Check VPS connectivity, the runtime key and tunnel permissions.')
 
 
+def remove_session_containers(label, env):
+    selector = f'label=io.dot-sandbox.session={label}'
+    base = ['docker', 'ps', '-aq', '--no-trunc', '--filter', selector]
+    try:
+        running = sp.check_output(base, env=env, text=True, timeout=8).split()
+        if any(not re.fullmatch(r'[a-f0-9]{64}', cid) for cid in running):
+            raise ConnectError('Docker returned an invalid session container ID.')
+        if running:
+            # A container can auto-remove concurrently with docker rm. Check the
+            # label again instead of treating that race as a cleanup failure.
+            sp.run(['docker', 'rm', '-f', *running], env=env, stdout=sp.DEVNULL,
+                   stderr=sp.DEVNULL, timeout=12, check=False)
+            if sp.check_output(base, env=env, text=True, timeout=8).strip():
+                raise ConnectError('Could not remove the stopped tunnel session containers.')
+    except (OSError, sp.SubprocessError):
+        raise ConnectError('Could not verify session container cleanup; check Docker.') from None
+
+
 def session(client, root, work, image, data, state, *, persist, demo):
     env = subprocess_env(data)
     # The official CLI splits the command string. Reject punctuation that would change its structure.
     if not all(SAFE_ARG.fullmatch(value) for value in (str(root), str(work), image)):
         raise ConnectError('Paths and image names used by connect must not contain spaces or shell punctuation.')
-    command = f'env -u CONTROL_PLANE_API_KEY DOT_SANDBOX_IMAGE={image} sh {root}/run.sh {work}'
     with tempfile.TemporaryDirectory(prefix='run-', dir=state) as d:
         workdir = Path(d)
+        label = workdir.name
+        command = (f'env -u CONTROL_PLANE_API_KEY DOT_SANDBOX_IMAGE={image} '
+                   f'DOT_SANDBOX_SESSION={label} sh {root}/run.sh {work}')
         profile = ['--profile', 'dot-sandbox', '--profile-dir', d]
-        quiet_call([client, 'init', '--sample', 'sample_mcp_stdio_local', *profile,
-                    '--tunnel-id', data['tunnel_id'], '--mcp-command', command, '--health-listen-addr', '127.0.0.1:0'],
-                   env, 'Could not create a private tunnel-client profile. Install a supported full tunnel-client release.')
-        quiet_call([client, 'doctor', *profile], env,
-                   'The official tunnel-client preflight failed. Check Docker access, the client version and the runtime key.')
-        url_file = workdir / 'health.url'
-        with sp.Popen([client, 'run', *profile, '--health.listen-addr', '127.0.0.1:0', '--health.url-file', str(url_file),
-                       '--control-plane.poll-channel=main', '--control-plane.exit-on-required-upgrade', '--log.level', 'warn'],
-                      env=env, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True) as process:
-            try:
-                wait_ready(process, url_file)
-                if persist:
-                    write_settings(state / 'settings.secret', data)
-                prompt = ('Read sums.py and quote the return line.' if demo
-                          else 'Read TASK.md and summarize the task before editing.')
-                print(f'Tunnel ready and OpenAI polling succeeded. Keep this terminal open.\n'
-                      f'Open ChatGPT: {CHATGPT}\n'
-                      f'Add custom MCP server → Tunnel → {data["tunnel_id"]}\n'
-                      f'In a Dot chat with the plugin selected, ask: {prompt}\n'
-                      'The ChatGPT tool call is a separate check. Ctrl-C stops this tunnel.', flush=True)
-                code = process.wait()
-                if code:
-                    raise ConnectError('The tunnel stopped unexpectedly. Run connect to reconnect.')
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=8)
-                    except sp.TimeoutExpired:
-                        process.kill()
-                        process.wait()
+        try:
+            run_tunnel(client, profile, command, workdir, data, env, state, persist, demo)
+        finally:
+            remove_session_containers(label, {k: v for k, v in env.items() if k != 'CONTROL_PLANE_API_KEY'})
+
+
+def run_tunnel(client, profile, command, workdir, data, env, state, persist, demo):
+    quiet_call([client, 'init', '--sample', 'sample_mcp_stdio_local', *profile,
+                '--tunnel-id', data['tunnel_id'], '--mcp-command', command, '--health-listen-addr', '127.0.0.1:0'],
+               env, 'Could not create a private tunnel-client profile. Install a supported full tunnel-client release.')
+    quiet_call([client, 'doctor', *profile], env,
+               'The official tunnel-client preflight failed. Check Docker access, the client version and the runtime key.')
+    url_file = workdir / 'health.url'
+    with sp.Popen([client, 'run', *profile, '--health.listen-addr', '127.0.0.1:0', '--health.url-file', str(url_file),
+                   '--control-plane.poll-channel=main', '--control-plane.exit-on-required-upgrade', '--log.level', 'warn'],
+                  env=env, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True) as process:
+        try:
+            wait_ready(process, url_file)
+            if persist:
+                write_settings(state / 'settings.secret', data)
+            prompt = ('Read sums.py and quote the return line.' if demo
+                      else 'Read TASK.md and summarize the task before editing.')
+            print(f'Tunnel ready and OpenAI polling succeeded. Keep this terminal open.\n'
+                  f'Open ChatGPT: {CHATGPT}\n'
+                  f'Add custom MCP server → Tunnel → {data["tunnel_id"]}\n'
+                  f'In a Dot chat with the plugin selected, ask: {prompt}\n'
+                  'The ChatGPT tool call is a separate check. Ctrl-C stops this tunnel.', flush=True)
+            code = process.wait()
+            if code:
+                raise ConnectError('The tunnel stopped unexpectedly. Run connect to reconnect.')
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=8)
+                except sp.TimeoutExpired:
+                    process.kill()
+                    process.wait()
 
 
 def connect(root, image, local_doctor, reconfigure, *, work=None):

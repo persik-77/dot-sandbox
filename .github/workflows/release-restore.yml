@@ -1,0 +1,86 @@
+name: Release restore
+
+on:
+  push:
+    branches: ['release/v*']
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and freeze the release from this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#release/}
+          [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir -p bundle restore
+          images=()
+          for profile in base python-tests pdf-ocr; do
+            suffix="-$profile"
+            if [ "$profile" = base ]; then suffix=''; fi
+            image="ghcr.io/${GITHUB_REPOSITORY,,}:$version$suffix"
+            docker build --target "$profile" --build-arg "DOT_REVISION=$GITHUB_SHA" -t "$image" .
+            images+=("$image")
+          done
+          docker save "${images[@]}" | gzip -n > "bundle/dot-sandbox-$version-linux-amd64.tar.gz"
+          git archive --prefix="dot-sandbox-$version/" "$GITHUB_SHA" | gzip -n > "bundle/dot-sandbox-$version-source.tar.gz"
+          (cd bundle && sha256sum ./*.tar.gz > SHA256SUMS)
+          sudo python3 -I -B dot.py prepare "$PWD" "$RUNNER_TEMP/own-task" --include examples/demo/sums.py \
+            --check-include examples/demo/test_sums.py --task 'Fix the addition regression in the disposable repository' \
+            --check 'cd /workspace/examples/demo && PYTHONPATH=. python -B -m unittest discover -s /checks/examples/demo -q'
+          printf '%s\n' 'def total(a, b):' '    return a + b' | \
+            sudo tee "$RUNNER_TEMP/own-task/workspace/examples/demo/sums.py" >/dev/null
+          sudo tar -C "$RUNNER_TEMP" -czf restore/task.tar.gz own-task
+          sudo chown "$(id -u):$(id -g)" restore/task.tar.gz
+          (cd restore && sha256sum task.tar.gz > TASK-SHA256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: bundle/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: restore-fixture
+          path: restore/*
+          if-no-files-found: error
+  restore:
+    needs: bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-bundle
+          path: bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: restore-fixture
+          path: fixture
+      - name: Restore only the archived release and task on a fresh VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#release/}
+          base="ghcr.io/${GITHUB_REPOSITORY,,}:$version"
+          ! docker image inspect "$base" >/dev/null 2>&1
+          (cd bundle && sha256sum -c SHA256SUMS)
+          (cd fixture && sha256sum -c TASK-SHA256)
+          docker load -i "bundle/dot-sandbox-$version-linux-amd64.tar.gz"
+          tar xzf "bundle/dot-sandbox-$version-source.tar.gz"
+          sudo tar --numeric-owner -xzf fixture/task.tar.gz -C "$RUNNER_TEMP"
+          cd "dot-sandbox-$version"
+          for suffix in '' '-python-tests' '-pdf-ocr'; do
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$base$suffix")" = "$GITHUB_SHA"
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$base$suffix")" = "${version#v}"
+          done
+          docker tag "$base" dot-sandbox:local
+          sudo python3 -I -B dot.py doctor "$RUNNER_TEMP/own-task/workspace" --version "${version#v}"
+          sudo python3 -I -B dot.py export "$RUNNER_TEMP/own-task"
+          sudo python3 -I -B dot.py export "$RUNNER_TEMP/own-task" --resume | tee resume.txt
+          grep -q '^Reusing verified result:' resume.txt
+          sudo python3 -I -B smoke.py
+          sudo python3 -I -B tests/connect_integration.py -v
