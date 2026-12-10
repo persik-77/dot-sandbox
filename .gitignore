@@ -1,6 +1,28 @@
-*.log
+# Secrets and local runtime state — never commit these
 .env
 .env.*
-endpoint.private
+*.pem
+*.key
+*.p12
+*.session
+*.sqlite
+*.sqlite3
+*.db
+*.token
+*.secret
+auth/
+secrets/
 work/
+*.log
+
+# Python / Node / editor leftovers
 __pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+dist/
+build/
+.DS_Store
+.idea/
+.vscode/
