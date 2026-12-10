@@ -1,5 +1,7 @@
 # Dot Sandbox Starter
 
+[![smoke](https://github.com/persik-77/dot-sandbox-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/persik-77/dot-sandbox-starter/actions/workflows/ci.yml)
+
 Run [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) against a disposable Git workspace in a restricted Linux container. This is a deployment template, not an inference gateway or an official OpenAI project. The default transport is **local stdio** and opens no network port.
 
 The build and smoke test were exercised on a clean Debian 12 host (Docker 20.10, no system Docker install required for the trial) and run in CI on GitHub-hosted Ubuntu.

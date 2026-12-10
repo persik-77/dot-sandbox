@@ -11,7 +11,7 @@ jobs:
   isolation:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build pinned image
         run: docker build -t dot-sandbox-starter:local .
       - name: Run isolation and MCP smoke test
