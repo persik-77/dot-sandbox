@@ -8,34 +8,21 @@ Connect ChatGPT Dot to a disposable Git workspace on your PC or VPS. [Coding Too
 
 ### Before you start
 
-- **On your machine:** Linux x86‑64, Docker Engine, Git, Python 3.11+, the [base image](#get-the-base-image), and the official full [tunnel-client](https://github.com/openai/tunnel-client/releases/latest) on your `PATH`. Use an account that can run Docker and can use `sudo` to set ownership on the disposable demo if needed. Docker access is effectively host admin access.
-- **In OpenAI Platform:** a [Secure MCP Tunnel](https://platform.openai.com/settings/organization/tunnels) linked to your ChatGPT workspace. Copy its **tunnel ID** and create a [runtime API key](https://platform.openai.com/settings/organization/api-keys) with **Tunnels Read + Use**. The wizard does not need an admin key.
+- **On your machine:** Linux x86‑64, Docker Engine, Git, Python 3.11+, and the official full [tunnel-client](https://github.com/openai/tunnel-client/releases/latest) on your `PATH`. Use an account that can run Docker and can use `sudo` to set ownership on the disposable demo if needed. Docker access is effectively host admin access.
 - **In ChatGPT:** sign in to a workspace that allows custom MCP servers. A ChatGPT subscription alone does not set up the tunnel.
 
-### Run the setup wizard
+### Clone the repository
 
-Use the current source checkout and [load or build the base image](#get-the-base-image) before running `connect`. The `v0.1.0` image works, but the `v0.1.0` source tag does not include the wizard.
+Use the current checkout: the `v0.1.0` image works, but the `v0.1.0` source tag does not include the wizard.
 
 ```sh
 git clone https://github.com/persik-77/dot-sandbox.git
 cd dot-sandbox
 ```
 
-Run this in an interactive terminal on the PC or VPS running Docker:
+### Get the base image
 
-```sh
-python3 -I -B dot.py connect
-```
-
-The wizard creates a disposable demo. Enter the tunnel ID and runtime key at the hidden prompts. Once it reports that the tunnel is ready, open [ChatGPT Plugins](https://chatgpt.com/plugins) and choose **Add → Add custom MCP server → Tunnel**. Select your tunnel and connect the plugin. In Dot, select the plugin with `@` and ask: “Read `sums.py` and quote the return line.” The demo starts with `return a - b`.
-
-Keep the terminal open while you use the tunnel. To reconnect later, run the same command; it reuses the saved credentials. Use `connect --reconfigure` to replace them. See the [remote setup guide](remote/README.md) for credential storage, manual setup, or using a different disposable workspace.
-
-**Verified in ChatGPT:** On one personal workspace with custom MCP access and a Linux x86‑64 VPS, Dot used the managed tunnel to read `sums.py`, reproduce the failing test, and fix the addition. `dot.py export` confirmed the passing test and that only `sums.py` changed.
-
-## Get the base image
-
-### Download — no build or registry login
+No build or registry login is needed for the download.
 
 Download the [Linux x86‑64 image bundle](https://github.com/persik-77/dot-sandbox/releases/download/v0.1.0/dot-sandbox-v0.1.0-linux-amd64.tar.gz) and [SHA256SUMS](https://github.com/persik-77/dot-sandbox/releases/download/v0.1.0/SHA256SUMS) into the checkout. The archive contains all three profiles:
 
@@ -45,9 +32,35 @@ sudo docker load -i dot-sandbox-v0.1.0-linux-amd64.tar.gz
 sudo docker tag ghcr.io/persik-77/dot-sandbox:v0.1.0 dot-sandbox:local
 ```
 
+To pull the image from GHCR or build it yourself, see [alternative ways to get the image](#alternative-ways-to-get-the-image).
+
+### Prepare the OpenAI tunnel
+
+In OpenAI Platform, create a [Secure MCP Tunnel](https://platform.openai.com/settings/organization/tunnels) linked to your ChatGPT workspace. Copy its **tunnel ID** and create a [runtime API key](https://platform.openai.com/settings/organization/api-keys) with **Tunnels Read + Use**. The wizard does not need an admin key.
+
+### Run the setup wizard
+
+Run this in an interactive terminal on the PC or VPS running Docker:
+
+```sh
+python3 -I -B dot.py connect
+```
+
+The wizard creates a disposable demo. Enter the tunnel ID and runtime key at the hidden prompts. Keep the terminal open while you use the tunnel.
+
+### Connect the plugin in ChatGPT
+
+Once the wizard reports that the tunnel is ready, open [ChatGPT Plugins](https://chatgpt.com/plugins) and choose **Add → Add custom MCP server → Tunnel**. Select your tunnel and connect the plugin. In Dot, select the plugin with `@` and ask: “Read `sums.py` and quote the return line.” The demo starts with `return a - b`.
+
+To reconnect later, run the same command; it reuses the saved credentials. Use `connect --reconfigure` to replace them. See the [remote setup guide](remote/README.md) for credential storage, manual setup, or using a different disposable workspace.
+
+**Verified in ChatGPT:** On one personal workspace with custom MCP access and a Linux x86‑64 VPS, Dot used the managed tunnel to read `sums.py`, reproduce the failing test, and fix the addition. `dot.py export` confirmed the passing test and that only `sums.py` changed.
+
+### Alternative ways to get the image
+
 If you have access to the [GHCR package](https://github.com/users/persik-77/packages/container/package/dot-sandbox), you can pull `ghcr.io/persik-77/dot-sandbox:v0.1.0` instead and tag it the same way.
 
-### Or build from source
+#### Or build from source
 
 ```sh
 docker build -t dot-sandbox:local .
