@@ -6,6 +6,20 @@ Start with the demo, not a real project. The tool catalog can edit files and run
 
 Use this path when your ChatGPT workspace supports custom MCP servers and your Platform account has **Tunnels Read + Use**. You need a configured tunnel associated with the right ChatGPT workspace and a Platform runtime key. A ChatGPT subscription alone does not provision either. See [OpenAI's setup and permissions guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) and install [tunnel-client](https://github.com/openai/tunnel-client/releases/latest) outside the sandbox.
 
+### Guided setup (demo)
+
+After loading the Base image and putting the official full `tunnel-client` on `PATH`, run this from the current source checkout in an interactive terminal:
+
+```sh
+python3 -I -B dot.py connect
+```
+
+The wizard checks Docker and the image, creates a disposable demo, and asks for the existing tunnel ID and **runtime** key without echoing either. For a non-root Docker operator, it uses `sudo` only to set up demo file ownership. It waits for the local readiness endpoint **and** a successful OpenAI poll, then prints the connector settings link and a demo prompt. Keep the terminal open while using the connector. Press Ctrl-C to stop the tunnel. This does not sign in to ChatGPT or create a tunnel on Platform.
+
+Run the same command again to reuse the saved tunnel and demo. Use `dot.py connect --reconfigure` to replace the ID or key; new settings are saved only after successful startup. The key stays in an owner-only file (`$XDG_CONFIG_HOME/dot-sandbox/settings.secret`, or `~/.config/dot-sandbox/settings.secret`) outside the checkout. It is not sent to the MCP process or mounted into Docker. Keep it out of backups you share. The previous `v0.1.0` image is sufficient; the wizard is in the host-side Python source.
+
+### Manual setup (demo or another disposable task)
+
 1. Create a demo with `sudo python3 -I -B dot.py demo ./demo-task`. Give the trusted non-root Docker operator traverse access to the demo task directory if needed, e.g. `sudo setfacl -m "u:$(id -un):--x" ./demo-task`. Keep the manifest private.
 2. Load `CONTROL_PLANE_API_KEY` from your private secret store and set `DOT_TUNNEL_ID` to your tunnel ID. Run `sh remote/tunnel.sh /absolute/path/to/demo-task/workspace`. The helper configures, checks, and starts the official client. It uses `run.sh` locally over stdio; no public VPS port is opened. Reuse an existing configured profile with `tunnel-client run --profile dot-sandbox` rather than initializing it again.
 3. In ChatGPT Plugins add a custom MCP server, choose **Tunnel**, and select the tunnel. Follow your workspace policy. If choosing **No authentication** for the *local stdio server*, the managed tunnel still authenticates the connection and controls workspace access. Do not paste the Platform key into ChatGPT.

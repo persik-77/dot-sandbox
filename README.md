@@ -4,6 +4,8 @@
 
 Run [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) in a Docker container with a disposable copy of your Git workspace. The default uses stdio and opens no port. For ChatGPT, see the [optional remote setup](remote/README.md).
 
+Already have the image and the official `tunnel-client`? On the current main branch, run `python3 -I -B dot.py connect` to connect a disposable demo to ChatGPT through a private OpenAI tunnel.
+
 ## Quickstart (Linux x86-64)
 
 You need Docker Engine, Git, and Python 3.11+. Docker access is effectively host admin access. These examples use `sudo` to set ownership on the disposable copy.
