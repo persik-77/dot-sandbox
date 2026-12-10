@@ -58,7 +58,8 @@ class Protocol:
 
 
 def git(args, work):
-    return sp.check_output(['git', '-c', f'safe.directory={work}', '-C', str(work), *args], text=True)
+    return sp.check_output(['git', '-c', f'safe.directory={work}', '-c', 'maintenance.auto=false',
+                            '-c', 'gc.auto=0', '-C', str(work), *args], text=True)
 
 
 def verify():
