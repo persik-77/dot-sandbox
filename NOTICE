@@ -3,12 +3,17 @@ Copyright 2026 the Dot Sandbox Starter contributors
 
 This project is an independent deployment template. It installs and runs
 Coding Tools MCP (https://github.com/xyTom/coding-tools-mcp), licensed under
-the Apache License 2.0. Coding Tools MCP is not bundled or modified here; it is
-installed from PyPI at a pinned version with hash verification.
+the Apache License 2.0. This source repository does not vendor or modify Coding
+Tools MCP. The built images install the pinned PyPI package with hash verification
+and include its upstream license alongside the installed package.
 
 The container base image is Debian bookworm slim Python, distributed under
 applicable Debian and Python licenses. Docker Engine is a prerequisite and is
 not distributed with this repository.
+
+Each package retains its own terms. See /usr/share/doc in the images for Debian
+package notices and https://sources.debian.org/ for Debian source packages. Python
+packages carry their respective licenses in their installed metadata directories.
 
 This project is not affiliated with or endorsed by OpenAI. ChatGPT, Codex and
 Dot are products of their respective owners.
