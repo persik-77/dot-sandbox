@@ -6,8 +6,10 @@ import json
 import os
 from pathlib import Path
 import pty
+import runpy
 import select
 import shlex
+import shutil
 import signal
 import stat
 import subprocess as sp
@@ -15,7 +17,6 @@ import sys
 import tempfile
 import time
 import unittest
-import runpy
 
 ROOT = Path(__file__).resolve().parents[1]
 DOT = [sys.executable, '-I', '-B', str(ROOT / 'dot.py'), 'connect']
@@ -121,6 +122,19 @@ class ConnectTest(unittest.TestCase):
                         LOG_HTTP_RAW_UNSAFE='true', OPENAI_ADMIN_KEY='fake-admin-must-not-be-inherited')
         self.state = path / 'config' / 'dot-sandbox'
 
+    def fixture_repo(self, *files):
+        repo = Path(self.tmp.name) / 'source'
+        for name in files:
+            target = repo / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, target)
+        cmd = ['git', '-C', str(repo)]
+        sp.run([*cmd, 'init', '-q', '-b', 'main'], check=True, timeout=8)
+        sp.run([*cmd, 'add', '--', *files], check=True, timeout=8)
+        sp.run([*cmd, '-c', 'user.name=Connect fixture', '-c', 'user.email=fixture@example.invalid',
+                'commit', '-qm', 'Fixture source'], check=True, timeout=8)
+        return repo
+
     @contextmanager
     def terminal(self, *args):
         master, slave = pty.openpty()
@@ -189,7 +203,8 @@ class ConnectTest(unittest.TestCase):
             self.assertEqual(rejected.returncode, 1)
             self.assertIn(b'Not a protected task from prepare/demo', rejected.stderr)
         task = path / 'prepared'
-        sp.run([*DOT[:-1], 'prepare', str(ROOT), str(task), '--include', 'dot.py',
+        repo = self.fixture_repo('dot.py')
+        sp.run([*DOT[:-1], 'prepare', str(repo), str(task), '--include', 'dot.py',
                 '--task', 'fixture task', '--check', 'test -f dot.py'], check=True, capture_output=True, timeout=15)
         with self.terminal('--task', str(task)) as terminal:
             terminal.until(b'Tunnel ID (hidden):')
@@ -208,7 +223,8 @@ class ConnectTest(unittest.TestCase):
         os.chown(other_work, 65532, 65532)
         other_work.chmod(0o700)
         task = path / 'prepared'
-        sp.run([*DOT[:-1], 'prepare', str(ROOT), str(task), '--include', 'examples/demo/sums.py',
+        repo = self.fixture_repo('examples/demo/sums.py', 'examples/demo/test_sums.py')
+        sp.run([*DOT[:-1], 'prepare', str(repo), str(task), '--include', 'examples/demo/sums.py',
                 '--check-include', 'examples/demo/test_sums.py', '--task', 'fixture task',
                 '--check', 'cd /workspace/examples/demo && PYTHONPATH=. python -B -m unittest discover -s /checks/examples/demo -q'],
                check=True, capture_output=True, timeout=15)
