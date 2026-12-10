@@ -7,7 +7,7 @@ import selectors
 import subprocess as sp
 import tempfile
 
-IMAGE = os.environ.get("DOT_SANDBOX_IMAGE", "dot-sandbox-starter:local")
+IMAGE = os.environ.get("DOT_SANDBOX_IMAGE", "dot-sandbox:local")
 BOUNDARY_ARGS = ['--network=none', '--read-only', '--cap-drop=ALL',
                  '--security-opt=no-new-privileges', '--pids-limit=64',
                  '--memory=256m', '--cpus=1', '--user=65532:65532',

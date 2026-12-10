@@ -12,4 +12,4 @@ exec docker run --rm --pull=never -i --network=none --read-only --cap-drop=ALL \
     --security-opt=no-new-privileges --pids-limit=64 --memory=256m --cpus=1 \
     --user=65532:65532 --tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m \
     --mount "type=bind,src=$work,dst=/workspace" \
-    "${DOT_SANDBOX_IMAGE:-dot-sandbox-starter:local}" --stdio
+    "${DOT_SANDBOX_IMAGE:-dot-sandbox:local}" --stdio

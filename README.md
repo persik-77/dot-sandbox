@@ -1,6 +1,6 @@
 # Dot Sandbox Starter
 
-[![smoke](https://github.com/persik-77/dot-sandbox-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/persik-77/dot-sandbox-starter/actions/workflows/ci.yml)
+[![smoke](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml)
 
 Run [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) against a disposable Git workspace in a restricted Linux container. This is a deployment template, not an inference gateway or an official OpenAI project. The default transport is **local stdio** and opens no network port.
 
@@ -20,7 +20,7 @@ This is a small companion template around Coding Tools MCP, not a fork or an ext
 Prerequisites: Linux x86-64, Docker Engine, Git, Python 3.11+, and permission to use Docker. Building pulls a pinned base image and pinned Python wheels. It also installs Git and ripgrep from Debian; the build is not byte-for-byte reproducible. Internet access is needed for the build, not for the executor.
 
 ```sh
-docker build -t dot-sandbox-starter:local .
+docker build -t dot-sandbox:local .
 sudo python3 -I -B smoke.py
 ```
 
