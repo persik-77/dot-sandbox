@@ -2,24 +2,40 @@
 
 [![smoke](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml)
 
-Run [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) in a Docker container with a disposable copy of your Git workspace. The default uses stdio and opens no port. For ChatGPT, see the [optional remote setup](remote/README.md).
+Connect ChatGPT Dot to a disposable Git workspace on your PC or VPS. [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) runs in an offline Docker container; OpenAI Secure MCP Tunnel connects ChatGPT without opening an inbound port.
 
-Already have the image and the official `tunnel-client`? On the current main branch, run `python3 -I -B dot.py connect` to connect a disposable demo to ChatGPT through a private OpenAI tunnel.
+## Connect ChatGPT Dot
 
-## Quickstart (Linux x86-64)
+### Before you start
 
-You need Docker Engine, Git, and Python 3.11+. Docker access is effectively host admin access. These examples use `sudo` to set ownership on the disposable copy.
+- **On your machine:** Linux x86‑64, Docker Engine, Git, Python 3.11+, the [base image](#get-the-base-image), and the official full [tunnel-client](https://github.com/openai/tunnel-client/releases/latest) on your `PATH`. Use an account that can run Docker and can use `sudo` to set ownership on the disposable demo if needed. Docker access is effectively host admin access.
+- **In OpenAI Platform:** a [Secure MCP Tunnel](https://platform.openai.com/settings/organization/tunnels) linked to your ChatGPT workspace. Copy its **tunnel ID** and create a [runtime API key](https://platform.openai.com/settings/organization/api-keys) with **Tunnels Read + Use**. The wizard does not need an admin key.
+- **In ChatGPT:** sign in to a workspace that allows custom MCP servers. A ChatGPT subscription alone does not set up the tunnel.
 
-### Download the tested image — no build
+### Run the setup wizard
 
-Clone the release, or extract its source ZIP from [Releases](https://github.com/persik-77/dot-sandbox/releases/tag/v0.1.0) and open the extracted directory instead:
+Use the current source checkout and [load or build the base image](#get-the-base-image) before running `connect`. The `v0.1.0` image works, but the `v0.1.0` source tag does not include the wizard.
 
 ```sh
-git clone --branch v0.1.0 https://github.com/persik-77/dot-sandbox.git
+git clone https://github.com/persik-77/dot-sandbox.git
 cd dot-sandbox
 ```
 
-Download `dot-sandbox-v0.1.0-linux-amd64.tar.gz` and `SHA256SUMS` from the release into this directory. The archive has all three profiles and needs no registry login:
+Run this in an interactive terminal on the PC or VPS running Docker:
+
+```sh
+python3 -I -B dot.py connect
+```
+
+The wizard creates a disposable demo. Enter the tunnel ID and runtime key at the hidden prompts. Once it reports that the tunnel is ready, open [ChatGPT connector settings](https://chatgpt.com/#settings/Connectors) and choose **Add custom MCP server → Tunnel**. Select your tunnel, then select the plugin in a Dot chat and ask: “Read `sums.py` and quote the return line.” The demo starts with `return a - b`.
+
+Keep the terminal open while you use the tunnel. To reconnect later, run the same command; it reuses the saved credentials. Use `connect --reconfigure` to replace them. See the [remote setup guide](remote/README.md) for credential storage, manual setup, or using a different disposable workspace.
+
+## Get the base image
+
+### Download — no build or registry login
+
+Download the [Linux x86‑64 image bundle](https://github.com/persik-77/dot-sandbox/releases/download/v0.1.0/dot-sandbox-v0.1.0-linux-amd64.tar.gz) and [SHA256SUMS](https://github.com/persik-77/dot-sandbox/releases/download/v0.1.0/SHA256SUMS) into the checkout. The archive contains all three profiles:
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -37,7 +53,9 @@ docker build -t dot-sandbox:local .
 
 The build downloads Git and ripgrep from Debian and installs Python wheels pinned by version and hash. Debian packages are not pinned, so builds are not byte-for-byte reproducible. If Docker runs with `--bridge=none`, add `--network=host` to **the build only**.
 
-### Try the demo
+## Local checks and other MCP clients
+
+A client on the same machine can launch the sandbox directly. No ChatGPT account, tunnel ID, or OpenAI key is needed for the sandbox itself.
 
 ```sh
 sudo python3 -I -B smoke.py
