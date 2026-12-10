@@ -1,0 +1,6 @@
+*.log
+.env
+.env.*
+endpoint.private
+work/
+__pycache__/

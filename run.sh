@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
+    printf '%s\n' 'Usage: sh run.sh /path/to/disposable-workspace' >&2
+    exit 2
+fi
+work=$(cd "$1" && pwd -P)
+case "$work" in
+    /|/root|/home|/srv|/var|*,*) printf '%s\n' 'Use a dedicated workspace without commas in its path.' >&2; exit 2 ;;
+esac
+exec docker run --rm --pull=never -i --network=none --read-only --cap-drop=ALL \
+    --security-opt=no-new-privileges --pids-limit=64 --memory=256m --cpus=1 \
+    --user=65532:65532 --tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m \
+    --mount "type=bind,src=$work,dst=/workspace" \
+    "${DOT_SANDBOX_IMAGE:-dot-sandbox-starter:local}" --stdio
