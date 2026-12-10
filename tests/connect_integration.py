@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import shlex
 import signal
 import stat
 import subprocess as sp
@@ -14,9 +15,11 @@ import sys
 import tempfile
 import time
 import unittest
+import runpy
 
 ROOT = Path(__file__).resolve().parents[1]
 DOT = [sys.executable, '-I', '-B', str(ROOT / 'dot.py'), 'connect']
+Protocol = runpy.run_path(str(ROOT / 'smoke.py'))['Protocol']
 TUNNEL = b'tunnel_0123456789abcdef0123456789abcdef'
 GOOD = b'fixture-runtime-accepted'
 REJECTED = b'fixture-runtime-rejected'
@@ -31,6 +34,7 @@ if args[0] == 'init':
     command = args[args.index('--mcp-command') + 1]
     assert command.startswith('env -u CONTROL_PLANE_API_KEY DOT_SANDBOX_IMAGE=')
     assert command.endswith(('/demo/workspace', '/prepared/workspace'))
+    (profile / 'command').write_text(command)
     if command.endswith('/prepared/workspace'):
         calls = [
             {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {
@@ -195,6 +199,61 @@ class ConnectTest(unittest.TestCase):
             terminal.until(b'Read TASK.md and summarize')
             self.assertFalse((self.state / 'demo').exists())
             self.assertNotIn(GOOD, terminal.output)
+
+    def test_abrupt_tunnel_exit_keeps_patch_and_removes_only_session_container(self):
+        path = Path(self.tmp.name)
+        env = {**self.env, 'DOT_SANDBOX_SESSION': f'other-{path.name}'}
+        other_work = path / 'other'
+        other_work.mkdir()
+        os.chown(other_work, 65532, 65532)
+        other_work.chmod(0o700)
+        task = path / 'prepared'
+        sp.run([*DOT[:-1], 'prepare', str(ROOT), str(task), '--include', 'examples/demo/sums.py',
+                '--check-include', 'examples/demo/test_sums.py', '--task', 'fixture task',
+                '--check', 'cd /workspace/examples/demo && PYTHONPATH=. python -B -m unittest discover -s /checks/examples/demo -q'],
+               check=True, capture_output=True, timeout=15)
+        with sp.Popen(['sh', str(ROOT / 'run.sh'), str(other_work)], env=env,
+                      stdin=sp.PIPE, stdout=sp.PIPE, text=True) as other:
+            init = {'protocolVersion': '2025-11-25', 'capabilities': {},
+                    'clientInfo': {'name': 'interruption-fixture', 'version': '1'}}
+            Protocol(other).send('initialize', init)
+            with self.terminal('--task', str(task)) as terminal:
+                terminal.until(b'Tunnel ID (hidden):')
+                terminal.enter(TUNNEL)
+                terminal.until(b'Platform runtime key (hidden):')
+                terminal.enter(GOOD)
+                terminal.until(b'Tunnel ready and OpenAI polling succeeded')
+                profile, = self.state.glob('run-*')
+                command = shlex.split((profile / 'command').read_text())
+                selector = ['--filter', f'label=io.dot-sandbox.session={profile.name}']
+                with sp.Popen(command, env=self.env, stdin=sp.PIPE, stdout=sp.PIPE, text=True) as mcp:
+                    c = Protocol(mcp)
+                    c.send('initialize', init)
+                    c.send('notifications/initialized', {}, notify=True)
+                    tools = {t['name']: t for t in c.send('tools/list', {})['tools']}
+                    arg = tools['apply_patch']['inputSchema']['required'][0]
+                    patch = ('*** Begin Patch\n*** Update File: examples/demo/sums.py\n@@\n def total(a, b):\n'
+                             '-    return a - b\n+    return a + b\n*** End Patch\n')
+                    c.tool('apply_patch', {arg: patch})
+                    before, = sp.check_output(['docker', 'ps', '-q', *selector], timeout=8).split()
+                    self.assertTrue(before)
+                    os.kill(int((profile / 'pid').read_text()), signal.SIGKILL)
+                    self.assertEqual(terminal.process.wait(timeout=15), 1)
+                    self.assertFalse(sp.check_output(['docker', 'ps', '-aq', *selector], timeout=8).strip())
+                    mcp.wait(timeout=8)
+                self.assertIsNone(other.poll(), 'cleanup touched an unrelated executor')
+            assert other.stdin is not None
+            other.stdin.close()
+            other.wait(timeout=8)
+        self.assertIn('return a + b', (task / 'workspace/examples/demo/sums.py').read_text())
+        saved = sp.run([*DOT[:-1], 'export', str(task), '--resume'], check=True, capture_output=True, timeout=35)
+        self.assertIn(b'Results:', saved.stdout)
+        verified, = task.glob('result-*')
+        self.assertIn('+    return a + b', (verified / 'changes.patch').read_text())
+        self.assertFalse(list(self.state.glob('run-*')), 'export must not open another tunnel')
+        repeated = sp.run([*DOT[:-1], 'export', str(task), '--resume'], check=True, capture_output=True, timeout=12)
+        self.assertIn(b'Reusing verified result:', repeated.stdout)
+        self.assertEqual(list(task.glob('result-*')), [verified])
 
     def test_rejects_symlink_for_saved_secret(self):
         self.state.mkdir(mode=0o700, parents=True)

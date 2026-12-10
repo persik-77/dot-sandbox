@@ -8,8 +8,15 @@ work=$(cd "$1" && pwd -P)
 case "$work" in
     /|/root|/home|/srv|/var|*,*) printf '%s\n' 'Use a dedicated workspace without commas in its path.' >&2; exit 2 ;;
 esac
+set --
+if [ -n "${DOT_SANDBOX_SESSION:-}" ]; then
+    case "$DOT_SANDBOX_SESSION" in
+        *[!a-zA-Z0-9_-]*) printf '%s\n' 'Invalid session label.' >&2; exit 2 ;;
+    esac
+    set -- --label "io.dot-sandbox.session=$DOT_SANDBOX_SESSION"
+fi
 exec docker run --rm --pull=never -i --network=none --read-only --cap-drop=ALL \
     --security-opt=no-new-privileges --pids-limit=64 --memory=256m --cpus=1 \
     --user=65532:65532 --tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m \
-    --mount "type=bind,src=$work,dst=/workspace" \
+    "$@" --mount "type=bind,src=$work,dst=/workspace" \
     "${DOT_SANDBOX_IMAGE:-dot-sandbox:local}" --stdio

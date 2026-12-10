@@ -1,6 +1,6 @@
 # Connect from ChatGPT
 
-Start with the demo, not a real project. The tool catalog can edit files and run commands. Neither remote option grants the executor Internet access, a host shell, or access to connector credentials.
+Connect a prepared, disposable copy of your project; the demo is optional. The tool catalog can edit files and run commands. Neither remote option grants the executor Internet access, a host shell, or access to connector credentials.
 
 ## ChatGPT: use OpenAI Secure MCP Tunnel
 
@@ -11,14 +11,16 @@ Use this path when your ChatGPT workspace supports custom MCP servers and your P
 After loading the Base image and putting the official full `tunnel-client` on `PATH`, run this from the current source checkout in an interactive terminal:
 
 ```sh
-python3 -I -B dot.py connect
+python3 -I -B dot.py connect --task ./my-task
 ```
 
-The wizard checks Docker and the image, creates a disposable demo, and asks for the existing tunnel ID and **runtime** key without echoing either. For a non-root Docker operator, it uses `sudo` only to set up demo file ownership. It waits for the local readiness endpoint **and** a successful OpenAI poll, then prints the connector settings link and a demo prompt. Keep the terminal open while using the connector. Press Ctrl-C to stop the tunnel. This does not sign in to ChatGPT or create a tunnel on Platform.
+The wizard checks Docker and the image, opens the prepared copy, and asks for the existing tunnel ID and **runtime** key without echoing either. It waits for the local readiness endpoint **and** a successful OpenAI poll, then prints the connector settings link and a task prompt. Keep the terminal open while using the connector. Press Ctrl-C to stop the tunnel. This does not sign in to ChatGPT or create a tunnel on Platform.
 
-Run the same command again to reuse the saved tunnel and demo. Use `dot.py connect --reconfigure` to replace the ID or key; new settings are saved only after successful startup. The key stays in an owner-only file (`$XDG_CONFIG_HOME/dot-sandbox/settings.secret`, or `~/.config/dot-sandbox/settings.secret`) outside the checkout. It is not sent to the MCP process or mounted into Docker. Keep it out of backups you share. The previous `v0.1.0` image is sufficient; the wizard is in the host-side Python source.
+Run the same command again to reuse the saved tunnel and task. Use `dot.py connect --reconfigure` to replace the ID or key; new settings are saved only after successful startup. The key stays in an owner-only file (`$XDG_CONFIG_HOME/dot-sandbox/settings.secret`, or `~/.config/dot-sandbox/settings.secret`) outside the checkout. It is not sent to the MCP process or mounted into Docker. Keep it out of backups you share. The release README pairs the host-side wizard with the corresponding image bundle.
 
-To switch to [a prepared task](../README.md#prepare-a-task-from-your-own-repo), stop the current wizard and run `python3 -I -B dot.py connect --task ./my-task`. This uses the same saved tunnel for the selected task. In Dot, start by reading `TASK.md` instead of `sums.py`. A new wizard does not change who can use an existing ChatGPT connector; use a private connector for tasks you do not intend to share.
+Prepare your project using the [quick start](../README.md#prepare-a-task-from-your-own-repo). To verify the connection without sharing your code, omit `--task` to create the demo. Stop the current wizard before switching tasks. A new wizard does not change who can use an existing ChatGPT connector; use a private connector for tasks you do not intend to share.
+
+If the tunnel client exits, the wizard removes containers labeled for that invocation only. The task files stay on disk. Once the wizard has exited, run `dot.py export ./my-task --resume` to verify an already saved change without opening the tunnel or asking Dot again. Reconnect only when more editing is needed. This cleanup requires the wizard itself to remain alive until the tunnel stops; it does not cover killing the wizard or losing the host.
 
 ### Manual setup (demo or another disposable task)
 

@@ -1,5 +1,7 @@
 FROM docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS common
 LABEL org.opencontainers.image.licenses="Apache-2.0" org.opencontainers.image.source="https://github.com/persik-77/dot-sandbox"
+ARG DOT_REVISION=unknown
+LABEL org.opencontainers.image.version="0.2.0" org.opencontainers.image.revision="$DOT_REVISION"
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git ripgrep \
     && rm -rf /var/lib/apt/lists/*
