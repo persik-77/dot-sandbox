@@ -8,8 +8,31 @@ Connect ChatGPT Dot to a disposable Git workspace on your PC or VPS. [Coding Too
 
 ### Before you start
 
-- **On your machine:** Linux x86‑64, Docker Engine, Git, Python 3.11+, and the official full [tunnel-client](https://github.com/openai/tunnel-client/releases/latest) on your `PATH`. Use an account that can run Docker and can use `sudo` to set ownership on the disposable demo if needed. Docker access is effectively host admin access.
+- **On your machine:** Linux x86‑64, Git, and Python 3.11 or newer. Use an account that can run Docker and can use `sudo` to set ownership on the disposable demo if needed. Docker access is effectively host admin access.
 - **In ChatGPT:** sign in to a workspace that allows custom MCP servers. A ChatGPT subscription alone does not set up the tunnel.
+
+### Install Docker
+
+Run `docker info` without `sudo`. If it already works, skip the installation. For a fresh install on Ubuntu 24.04, run:
+
+```sh
+sudo apt update
+sudo apt install docker.io
+sudo systemctl enable --now docker
+```
+
+`docker.io` is the Ubuntu package for Docker Engine. Run `docker info` again without `sudo` to check that Docker works. If you get `permission denied`, see [Docker’s access setup](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user).
+
+### Install OpenAI’s tunnel client
+
+Open [Releases → Assets](https://github.com/openai/tunnel-client/releases/latest) and download the Linux x86‑64 ZIP named `tunnel-client-v…-linux-amd64.zip` (not a `runtime` ZIP). Extract it on the same Linux machine, open a terminal in the extracted folder, and run:
+
+```sh
+sudo install -m 755 ./tunnel-client /usr/local/bin/tunnel-client
+tunnel-client --version
+```
+
+If it prints a version, continue to **Clone the repository**.
 
 ### Clone the repository
 
