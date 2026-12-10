@@ -6,6 +6,7 @@ import os
 from pathlib import Path, PurePosixPath
 import platform
 import re
+import runpy
 import shutil
 import ssl
 import subprocess as sp
@@ -72,7 +73,7 @@ def source_files(repo, revision, names):
     return commit, blobs
 
 
-def stage(target, blobs, origin, request, check):
+def stage(target, blobs, origin, request, check, *, operator_gid=None):
     if os.getuid() != 0:
         raise SetupError('Run prepare/demo as root via sudo to set the isolated workspace UID')
     target = target.absolute()
@@ -98,6 +99,9 @@ def stage(target, blobs, origin, request, check):
         with open(manifest, 'x', encoding='utf-8', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
             f.write(json.dumps({'baseline': baseline, 'source_commit': origin,
                                 'files': [str(p) for p, _, _ in blobs], 'check': check}, indent=2) + '\n')
+        if operator_gid is not None:
+            os.chown(target, 0, operator_gid)
+            target.chmod(0o710)
     except BaseException:
         shutil.rmtree(target)
         raise
@@ -270,7 +274,11 @@ def main():
     prep.add_argument('--include', action='append', required=True)
     prep.add_argument('--task', required=True)
     prep.add_argument('--check', required=True)
-    sub.add_parser('demo').add_argument('target', type=Path)
+    demo = sub.add_parser('demo')
+    demo.add_argument('target', type=Path)
+    demo.add_argument('--operator-gid', type=int, help=argparse.SUPPRESS)
+    connect = sub.add_parser('connect', help='set up or reconnect the private ChatGPT tunnel')
+    connect.add_argument('--reconfigure', action='store_true', help='replace the saved tunnel ID or runtime key')
     sub.add_parser('workspace', help='print the validated disposable workspace path').add_argument('target', type=Path)
     sub.add_parser('export').add_argument('target', type=Path)
     doctor = sub.add_parser('doctor')
@@ -287,9 +295,13 @@ def main():
             commit, blobs = source_files(a.repo.resolve(strict=True), a.revision, a.include)
             stage(a.target, blobs, commit, a.task, a.check)
         elif a.operation == 'demo':
+            if a.operator_gid is not None and (a.operator_gid <= 0 or a.operator_gid >= 4294967295):
+                raise SetupError('Expected a non-root operator group')
             names = ('sums.py', 'test_sums.py', 'README.md')
             stage(a.target, [(Path(n), (FROM / 'examples/demo' / n).read_bytes(), False) for n in names],
-                  None, 'Fix the addition regression in sums.py.', 'python -B -m unittest -q')
+                  None, 'Fix the addition regression in sums.py.', 'python -B -m unittest -q', operator_gid=a.operator_gid)
+        elif a.operation == 'connect':
+            return runpy.run_path(str(FROM / 'remote/connect.py'))['connect'](FROM, IMAGE, local_doctor, a.reconfigure)
         elif a.operation == 'export':
             return export(a.target)
         elif a.operation == 'workspace':

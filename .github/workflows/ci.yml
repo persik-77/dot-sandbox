@@ -18,6 +18,8 @@ jobs:
         run: sudo python3 -I -B smoke.py
       - name: Prepare and export an offline task
         run: sudo python3 -I -B tests/integration.py
+      - name: Connect wizard (real Docker, local tunnel fixture)
+        run: sudo python3 -I -B tests/connect_integration.py -v
   profiles:
     runs-on: ubuntu-latest
     strategy:
