@@ -165,7 +165,7 @@ def wait_ready(process, url_file, *, seconds=45):
     raise ConnectError('No successful OpenAI poll and readiness response. Check VPS connectivity, the runtime key and tunnel permissions.')
 
 
-def session(client, root, work, image, data, state, *, persist):
+def session(client, root, work, image, data, state, *, persist, demo):
     env = subprocess_env(data)
     # The official CLI splits the command string. Reject punctuation that would change its structure.
     if not all(SAFE_ARG.fullmatch(value) for value in (str(root), str(work), image)):
@@ -187,10 +187,12 @@ def session(client, root, work, image, data, state, *, persist):
                 wait_ready(process, url_file)
                 if persist:
                     write_settings(state / 'settings.secret', data)
+                prompt = ('Read sums.py and quote the return line.' if demo
+                          else 'Read TASK.md and summarize the task before editing.')
                 print(f'Tunnel ready and OpenAI polling succeeded. Keep this terminal open.\n'
                       f'Open ChatGPT: {CHATGPT}\n'
                       f'Add custom MCP server → Tunnel → {data["tunnel_id"]}\n'
-                      'In a Dot chat with the plugin selected, ask: Read sums.py and quote the return line.\n'
+                      f'In a Dot chat with the plugin selected, ask: {prompt}\n'
                       'The ChatGPT tool call is a separate check. Ctrl-C stops this tunnel.', flush=True)
                 code = process.wait()
                 if code:
@@ -205,7 +207,7 @@ def session(client, root, work, image, data, state, *, persist):
                         process.wait()
 
 
-def connect(root, image, local_doctor, reconfigure):
+def connect(root, image, local_doctor, reconfigure, *, work=None):
     def interrupted(*_):
         raise KeyboardInterrupt
 
@@ -236,10 +238,12 @@ def connect(root, image, local_doctor, reconfigure):
             if sp.run(['docker', 'image', 'inspect', image], stdin=sp.DEVNULL, stdout=sp.DEVNULL,
                       stderr=sp.DEVNULL, timeout=10).returncode:
                 raise ConnectError(f'Image is not loaded. Download the release bundle or build the image: {RELEASES}')
-            work = demo_workspace(root, state)
+            demo = work is None
+            if demo:
+                work = demo_workspace(root, state)
             local_doctor(work, None)
             data = settings or prompt_settings()
-            session(client, root, work, image, data, state, persist=settings is None)
+            session(client, root, work, image, data, state, persist=settings is None, demo=demo)
     except KeyboardInterrupt:
         print('\nTunnel stopped.', flush=True)
         return 130

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepare disposable tasks, check Docker/MCP, and export offline results."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -9,6 +10,7 @@ import re
 import runpy
 import shutil
 import ssl
+import stat
 import subprocess as sp
 import tempfile
 import urllib.error
@@ -73,20 +75,38 @@ def source_files(repo, revision, names):
     return commit, blobs
 
 
-def stage(target, blobs, origin, request, check, *, operator_gid=None):
+def write_blobs(directory, blobs):
+    directory.mkdir(mode=0o755)
+    directory.chmod(0o755)
+    for path, data, executable in blobs:
+        dest = directory / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        for parent in dest.parents:
+            if parent == directory:
+                break
+            parent.chmod(0o755)
+        dest.write_bytes(data)
+        dest.chmod(0o755 if executable else 0o644)
+
+
+def stage(target, blobs, origin, request, check, *, operator_gid=None, checks=()):
     if os.getuid() != 0:
         raise SetupError('Run prepare/demo as root via sudo to set the isolated workspace UID')
     target = target.absolute()
     target.mkdir(mode=0o700)
     try:
         work = target / 'workspace'
-        work.mkdir()
-        for path, data, executable in blobs:
-            dest = work / path
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
-            dest.chmod(0o755 if executable else 0o644)
-        (work / 'TASK.md').write_text(f'# Task\n\n{request}\n\n## Check\n\n    {check}\n\nReview the Git diff and save notes in output/.\n', encoding='utf-8')
+        write_blobs(work, blobs)
+        write_blobs(target / 'baseline', blobs)
+        if checks:
+            write_blobs(target / 'checks', checks)
+        note = ('\nProtected checks are only mounted during export, not in this workspace.\n' if checks else '')
+        (work / 'TASK.md').write_text(
+            f'# Task\n\n{request}\n\n## Check\n\n'
+            + ''.join(f'    {line}\n' for line in check.splitlines()) + note
+            + '\n## Working rules\n\nStay within the task. For a bug, reproduce it before changing code. '
+              'Do not weaken checks to make them pass. Review the Git diff and save notes in output/: '
+              'what changed, which checks actually ran, and what was not verified.\n', encoding='utf-8')
         (work / 'output').mkdir()
         git(work, 'init', '-q', '-b', 'main', '--template=')
         git(work, 'add', '--all')
@@ -98,7 +118,9 @@ def stage(target, blobs, origin, request, check, *, operator_gid=None):
         manifest = target / 'task.json'
         with open(manifest, 'x', encoding='utf-8', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
             f.write(json.dumps({'baseline': baseline, 'source_commit': origin,
-                                'files': [str(p) for p, _, _ in blobs], 'check': check}, indent=2) + '\n')
+                                'files': [str(p) for p, _, _ in blobs], 'check': check,
+                                'snapshot': True, 'protected_checks': blob_hashes(checks),
+                                'baseline_files': blob_hashes(blobs)}, indent=2) + '\n')
         if operator_gid is not None:
             os.chown(target, 0, operator_gid)
             target.chmod(0o710)
@@ -109,30 +131,52 @@ def stage(target, blobs, origin, request, check, *, operator_gid=None):
     print(f'Baseline: {baseline}')
 
 
-def task_data(target):
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def blob_hashes(blobs):
+    return {str(path): {'sha256': sha(data), 'executable': executable} for path, data, executable in blobs}
+
+
+def protected_workspace(target):
+    if target.is_symlink():
+        raise SetupError('Use the prepared task directory, not a symlink')
     target = target.resolve(strict=True)
     work = target / 'workspace'
     manifest = target / 'task.json'
-    if (target.stat().st_uid != 0 or target.stat().st_mode & 0o022 or manifest.is_symlink()
-            or manifest.stat().st_uid != 0 or manifest.stat().st_mode & 0o022
-            or work.is_symlink() or not work.is_dir() or work.stat().st_uid != UID):
+    if not manifest.exists() or not work.exists():
         raise SetupError('Not a protected task from prepare/demo')
+    td, mf, ws = target.lstat(), manifest.lstat(), work.lstat()
+    if (not stat.S_ISDIR(td.st_mode) or td.st_uid != 0 or td.st_mode & 0o022
+            or not stat.S_ISREG(mf.st_mode) or mf.st_uid != 0 or mf.st_mode & 0o077
+            or not stat.S_ISDIR(ws.st_mode) or ws.st_uid != UID):
+        raise SetupError('Not a protected task from prepare/demo')
+    return work
+
+
+def task_data(target):
+    work = protected_workspace(target)
+    manifest = work.parent / 'task.json'
     data = json.loads(manifest.read_text())
     if not isinstance(data.get('baseline'), str) or not OID.fullmatch(data['baseline']) or not isinstance(data.get('check'), str):
         raise SetupError('Invalid task manifest')
     return work, data
 
 
-def docker(work, command, *, writable=False, timeout=35):
-    if ',' in str(work):
-        raise SetupError('Workspace path must not contain commas')
+def docker(work, command, *, writable=False, timeout=35, image=None, checks=None, input_bytes=None):
+    if any(',' in str(path) for path in (work, checks) if path is not None):
+        raise SetupError('Mount paths must not contain commas')
     mount = f'type=bind,src={work},dst=/workspace' + ('' if writable else ',readonly')
+    extra = [] if checks is None else ['--mount', f'type=bind,src={checks},dst=/checks,readonly']
+    interactive = [] if input_bytes is None else ['-i']
     with tempfile.TemporaryDirectory(prefix='dot-container-') as tmp:
         cid = Path(tmp) / 'cid'
         try:
-            return sp.run(['docker', 'run', '--rm', '--pull=never', '--cidfile', str(cid), *FLAGS,
-                           '--mount', mount, '--entrypoint', '/bin/sh', IMAGE, '-c', CAPTURE, 'dot-sandbox', command],
-                          capture_output=True, timeout=timeout)
+            return sp.run(['docker', 'run', '--rm', *interactive, '--pull=never', '--cidfile', str(cid), *FLAGS,
+                           '--mount', mount, *extra, '--entrypoint', '/bin/sh', image or IMAGE,
+                           '-c', CAPTURE, 'dot-sandbox', command],
+                          input=input_bytes, capture_output=True, timeout=timeout)
         finally:
             if cid.exists():
                 identifier = cid.read_text().strip()
@@ -164,24 +208,100 @@ git diff --cached --no-ext-diff --no-textconv --binary BASELINE -- . ':!output' 
 '''
 
 
-def export(target):
+def verify_inputs(directory, entries):
+    if not directory.is_dir() or directory.is_symlink() or not isinstance(entries, dict):
+        raise SetupError('Missing prepared verification files')
+    found = {}
+    for path in directory.rglob('*'):
+        meta = path.lstat()
+        if meta.st_uid != 0 or meta.st_mode & 0o022 or not (stat.S_ISDIR(meta.st_mode) or stat.S_ISREG(meta.st_mode)):
+            raise SetupError('Unsafe prepared verification files')
+        if stat.S_ISREG(meta.st_mode):
+            found[path.relative_to(directory).as_posix()] = {
+                'sha256': sha(path.read_bytes()), 'executable': bool(meta.st_mode & 0o111)}
+    if found != entries:
+        raise SetupError('Prepared verification files have changed; prepare a new task')
+
+
+def image_id():
+    result = sp.run(['docker', 'image', 'inspect', '--format', '{{.Id}}', IMAGE],
+                    capture_output=True, text=True, timeout=10)
+    digest = result.stdout.strip()
+    if result.returncode or not re.fullmatch(r'sha256:[a-f0-9]{64}', digest):
+        raise SetupError('Load the sandbox image before exporting')
+    return digest
+
+
+def matching_receipt(task, identity):
+    for path in sorted(task.glob('result-*')):
+        if path.is_symlink() or not path.is_dir():
+            continue
+        try:
+            record = json.loads((path / 'result.json').read_bytes())
+            if (isinstance(record, dict) and record.get('test_exit') == 0
+                    and all(record.get(key) == value for key, value in identity.items())
+                    and sha((path / 'changes.patch').read_bytes()) == identity['patch_sha256']
+                    and sha((path / 'tests.log').read_bytes()) == record.get('test_log_sha256')):
+                return path
+        except (OSError, ValueError):
+            continue  # Incomplete or damaged results are never reused.
+    return None
+
+
+def check_patch(task, work, diff, data, image, checks):
+    if not data.get('snapshot'):
+        return docker(work, data['check'], timeout=90, image=image)
+    with tempfile.TemporaryDirectory(prefix='dot-verify-', dir=task) as temp:
+        candidate = Path(temp) / 'candidate'
+        shutil.copytree(task / 'baseline', candidate)
+        for path in (candidate, *candidate.rglob('*')):
+            os.chown(path, UID, UID)
+        if diff:
+            applied = docker(candidate, 'git apply --no-index --binary -', writable=True,
+                             image=image, input_bytes=diff)
+            if applied.returncode:
+                raise SetupError('The exported patch could not be applied to the prepared baseline')
+        return docker(candidate, data['check'], timeout=90, image=image, checks=checks)
+
+
+def export(target, *, resume=False):
     work, data = task_data(target)
-    out = Path(tempfile.mkdtemp(prefix='result-', dir=work.parent))
-    diff = docker(work, DIFF.replace('BASELINE', data['baseline']))
+    task = work.parent
+    checks = None
+    if data.get('snapshot'):
+        verify_inputs(task / 'baseline', data['baseline_files'])
+        if data['protected_checks']:
+            checks = task / 'checks'
+            verify_inputs(checks, data['protected_checks'])
+    elif resume:
+        raise SetupError('Resume requires a task created by the current prepare/demo command')
+    image = image_id()
+    diff = docker(work, DIFF.replace('BASELINE', data['baseline']), image=image)
     if diff.returncode:
         raise SetupError(f'Could not export Git patch (exit {diff.returncode}); workspace was not changed')
+    identity = {'schema': 1, 'source_commit': data.get('source_commit'), 'baseline_commit': data['baseline'],
+                'patch_sha256': sha(diff.stdout), 'check': data['check'], 'image_id': image,
+                'verifier_sha256': sha(Path(__file__).read_bytes()),
+                'binding': 'patch-snapshot' if data.get('snapshot') else 'legacy-live-workspace',
+                'baseline_files': data.get('baseline_files', {}), 'protected_checks': data.get('protected_checks', {})}
+    if resume and (previous := matching_receipt(task, identity)) is not None:
+        print(f'Reusing verified result: {previous}')
+        return 0
+    out = Path(tempfile.mkdtemp(prefix='result-', dir=task))
     (out / 'changes.patch').write_bytes(diff.stdout)
     try:
-        result = docker(work, data['check'], timeout=90)
+        result = check_patch(task, work, diff.stdout, data, image, checks)
+        log = result.stdout + result.stderr
+        outcome = {'test_exit': result.returncode}
     except sp.TimeoutExpired as exc:
-        (out / 'tests.log').write_bytes((exc.stdout or b'') + (exc.stderr or b'') + b'\nTest timed out.\n')
-        (out / 'result.json').write_text(json.dumps({'test_exit': None, 'timed_out': True}) + '\n')
-        print(f'Results: {out} (test timed out)')
-        return 1
-    (out / 'tests.log').write_bytes(result.stdout + result.stderr)
-    (out / 'result.json').write_text(json.dumps({'test_exit': result.returncode}) + '\n')
-    print(f'Results: {out} (test exit {result.returncode})')
-    return int(result.returncode != 0)
+        log = (exc.stdout or b'') + (exc.stderr or b'') + b'\nVerification timed out.\n'
+        outcome = {'test_exit': None, 'timed_out': True}
+    (out / 'tests.log').write_bytes(log)
+    receipt = out / '.result.tmp'
+    receipt.write_text(json.dumps({**identity, **outcome, 'test_log_sha256': sha(log)}, indent=2) + '\n')
+    receipt.replace(out / 'result.json')
+    print(f"Results: {out} (test exit {outcome['test_exit']})")
+    return int(outcome['test_exit'] != 0)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -272,15 +392,20 @@ def main():
     prep.add_argument('target', type=Path)
     prep.add_argument('--revision', default='HEAD')
     prep.add_argument('--include', action='append', required=True)
+    prep.add_argument('--check-include', action='append', default=[], help='copy a committed test file for export only')
     prep.add_argument('--task', required=True)
     prep.add_argument('--check', required=True)
+    prep.add_argument('--operator-gid', type=int, help='allow this trusted group to open the task with connect')
     demo = sub.add_parser('demo')
     demo.add_argument('target', type=Path)
     demo.add_argument('--operator-gid', type=int, help=argparse.SUPPRESS)
     connect = sub.add_parser('connect', help='set up or reconnect the private ChatGPT tunnel')
     connect.add_argument('--reconfigure', action='store_true', help='replace the saved tunnel ID or runtime key')
+    connect.add_argument('--task', type=Path, help='use a protected task from prepare instead of the demo')
     sub.add_parser('workspace', help='print the validated disposable workspace path').add_argument('target', type=Path)
-    sub.add_parser('export').add_argument('target', type=Path)
+    export_parser = sub.add_parser('export')
+    export_parser.add_argument('target', type=Path)
+    export_parser.add_argument('--resume', action='store_true', help='reuse a verified receipt only for unchanged inputs')
     doctor = sub.add_parser('doctor')
     doctor.add_argument('workspace', type=Path, nargs='?')
     doctor.add_argument('--version')
@@ -291,19 +416,31 @@ def main():
     doctor.add_argument('--expect', default='def total(a, b):')
     a = parser.parse_args()
     try:
+        gid = getattr(a, 'operator_gid', None)
+        if gid is not None and not 0 < gid < 2**32 - 1:
+            raise SetupError('Expected a non-root operator group')
         if a.operation == 'prepare':
-            commit, blobs = source_files(a.repo.resolve(strict=True), a.revision, a.include)
-            stage(a.target, blobs, commit, a.task, a.check)
+            if {n.casefold() for n in a.include} & {n.casefold() for n in a.check_include}:
+                raise SetupError('Working files and protected check files must not overlap')
+            if not a.check.strip():
+                raise SetupError('Provide a nonempty check command')
+            repo = a.repo.resolve(strict=True)
+            commit, blobs = source_files(repo, a.revision, a.include)
+            checks = source_files(repo, commit, a.check_include)[1] if a.check_include else ()
+            stage(a.target, blobs, commit, a.task, a.check, operator_gid=gid, checks=checks)
         elif a.operation == 'demo':
-            if a.operator_gid is not None and (a.operator_gid <= 0 or a.operator_gid >= 4294967295):
-                raise SetupError('Expected a non-root operator group')
             names = ('sums.py', 'test_sums.py', 'README.md')
             stage(a.target, [(Path(n), (FROM / 'examples/demo' / n).read_bytes(), False) for n in names],
                   None, 'Fix the addition regression in sums.py.', 'python -B -m unittest -q', operator_gid=a.operator_gid)
         elif a.operation == 'connect':
-            return runpy.run_path(str(FROM / 'remote/connect.py'))['connect'](FROM, IMAGE, local_doctor, a.reconfigure)
+            try:
+                work = protected_workspace(a.task) if a.task is not None else None
+            except PermissionError as exc:
+                raise SetupError('Cannot access the task; prepare it with --operator-gid for this user') from exc
+            return runpy.run_path(str(FROM / 'remote/connect.py'))['connect'](
+                FROM, IMAGE, local_doctor, a.reconfigure, work=work)
         elif a.operation == 'export':
-            return export(a.target)
+            return export(a.target, resume=a.resume)
         elif a.operation == 'workspace':
             print(task_data(a.target)[0])
         else:
