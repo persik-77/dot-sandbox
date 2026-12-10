@@ -13,6 +13,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Build pinned image
-        run: docker build -t dot-sandbox-starter:local .
+        run: docker build -t dot-sandbox:local .
       - name: Run isolation and MCP smoke test
         run: sudo python3 -I -B smoke.py
