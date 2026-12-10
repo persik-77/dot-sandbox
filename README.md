@@ -4,6 +4,15 @@ Run [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) against a disp
 
 The build and smoke test were exercised on a clean Debian 12 host (Docker 20.10, no system Docker install required for the trial) and run in CI on GitHub-hosted Ubuntu.
 
+## What this adds
+
+This is a small companion template around Coding Tools MCP, not a fork or an extension of it. Upstream already supports remote MCP, bearer/OAuth and tunnels; this repository adds four deployment details:
+
+- a pinned image (base digest, hashed Python dependencies) so tool schemas do not drift between releases;
+- hardened run flags: non-root, read-only container root, no external network, one bind mount, no Docker socket;
+- `smoke.py` — an executable proof that the boundary exists (patch/test/diff plus denied outside reads and writes);
+- a checklist for what must never be mounted or published.
+
 ## Build and smoke-test
 
 Prerequisites: Linux x86-64, Docker Engine, Git, Python 3.11+, and permission to use Docker. Building pulls a pinned base image and pinned Python wheels. It also installs Git and ripgrep from Debian; the build is not byte-for-byte reproducible. Internet access is needed for the build, not for the executor.
