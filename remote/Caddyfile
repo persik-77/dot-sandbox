@@ -1,0 +1,24 @@
+# Dedicated virtual host. Do not enable credential-bearing request logs.
+{
+	admin off
+	persist_config off
+}
+
+{$DOT_MCP_SITE} {
+	@mcp path /mcp
+	handle @mcp {
+		@authorized header Authorization "Bearer {$DOT_MCP_BEARER}"
+		handle @authorized {
+			request_body {
+				max_size 512KB
+			}
+			reverse_proxy unix//run/dot-sandbox-mcp/relay/mcp.sock {
+				header_up Host 127.0.0.1:8765
+				header_up -Authorization
+			}
+		}
+		header WWW-Authenticate Bearer
+		respond 401
+	}
+	respond 404
+}

@@ -1,4 +1,7 @@
 *
 !Dockerfile
 !requirements.lock
+!requirements-test.lock
 !.dockerignore
+!LICENSE
+!NOTICE

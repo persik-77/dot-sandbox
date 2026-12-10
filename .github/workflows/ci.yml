@@ -16,3 +16,20 @@ jobs:
         run: docker build -t dot-sandbox:local .
       - name: Run isolation and MCP smoke test
         run: sudo python3 -I -B smoke.py
+      - name: Prepare and export an offline task
+        run: sudo python3 -I -B tests/integration.py
+  profiles:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        profile: [python-tests, pdf-ocr]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build profile
+        run: docker build --target "${{ matrix.profile }}" -t dot-profile:ci .
+      - name: Exercise profile without a network or project mounts
+        run: >-
+          docker run --rm --pull=never --network=none --read-only --cap-drop=ALL
+          --security-opt=no-new-privileges --pids-limit=64 --memory=256m --cpus=1 --user=65532:65532
+          --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m --entrypoint python -i dot-profile:ci
+          - "${{ matrix.profile }}" < examples/profile-smoke.py

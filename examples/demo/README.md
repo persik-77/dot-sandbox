@@ -1,0 +1,1 @@
+This is a disposable demo for Dot. Read `sums.py`, fix the failing addition test, and run `python -m unittest -q`. The initial Git commit intentionally contains the bug.

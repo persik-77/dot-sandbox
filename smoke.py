@@ -76,7 +76,8 @@ def verify():
         for p in (work, *work.rglob('*')):
             os.chown(p, 65532, 65532)
         print('Fixture and clean Git baseline created', flush=True)
-        with sp.Popen(docker(work, ['--stdio']), stdin=sp.PIPE, stdout=sp.PIPE, text=True) as process:
+        launch = ['sh', str(Path(__file__).resolve().with_name('run.sh')), str(work)]
+        with sp.Popen(launch, stdin=sp.PIPE, stdout=sp.PIPE, text=True) as process:
             try:
                 c = Protocol(process)
                 init = c.send('initialize', {'protocolVersion': '2025-11-25', 'capabilities': {},
