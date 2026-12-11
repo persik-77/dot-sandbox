@@ -51,7 +51,7 @@ git clone --branch v0.2.0 https://github.com/persik-77/dot-sandbox.git
 cd dot-sandbox
 ```
 
-### Get the base image
+### Download the Dot Sandbox Docker image
 
 No build or registry login is needed for the download.
 
@@ -71,6 +71,10 @@ To build the image yourself, see [build from source](#build-from-source).
 2. **Create a runtime key.** In [API keys](https://platform.openai.com/settings/organization/api-keys), create a restricted key with **Tunnels Read + Use**. Do not use an admin key.
 
 Enter both values in the terminal the first time you run `dot.py connect`, not in ChatGPT.
+
+## Try Dot on your own repo (optional)
+
+If you only want to check the connection, skip this section and [run the demo](#test-your-dot-connection).
 
 ### Prepare a task from your own repo
 
