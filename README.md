@@ -72,9 +72,29 @@ To build the image yourself, see [build from source](#build-from-source).
 
 Enter both values in the terminal the first time you run `dot.py connect`, not in ChatGPT.
 
-## Try Dot on your own repo (optional)
+## Test your Dot connection
 
-If you only want to check the connection, skip this section and [run the demo](#test-your-dot-connection).
+Try the demo before sharing your own code. Finish the Docker, image, and tunnel setup above first.
+
+1. **On your PC or VPS**, open a terminal in the `dot-sandbox` folder and run:
+
+   ```sh
+   python3 -I -B dot.py connect
+   ```
+
+   On the first run, enter your tunnel ID and runtime key **in the terminal**, not in ChatGPT. Wait for `Tunnel ready and OpenAI polling succeeded`, then leave the terminal open.
+
+2. **In [ChatGPT Plugins](https://chatgpt.com/plugins)**, choose **Add → Add custom MCP server → Tunnel** and select your tunnel. If the plugin is already connected, skip this step.
+
+3. **In your Dot chat**, type `@`, select your plugin, and send:
+
+   > Read `sums.py` and run `python -B -m unittest -q`. Fix the bug in `sums.py`, then run the test again. Do not edit the test.
+
+4. **Check the result.** On a fresh demo, the first test run should fail. Dot should change `return a - b` to `return a + b`, and the second run should report `OK`. Press **Ctrl+C** in the terminal when you’re done.
+
+For reconnecting, replacing a key, or troubleshooting, see the [remote guide](remote/README.md). The managed connection was verified on Linux x86‑64 with one personal ChatGPT workspace that allowed custom MCP access. The sandbox does not create that access for you.
+
+## Try Dot on your own repo (optional)
 
 ### Prepare a task from your own repo
 
@@ -136,28 +156,6 @@ sudo python3 -I -B dot.py prepare /path/to/source ./my-verified-task \
 Those files are not visible to the agent during editing. Export mounts them read-only at `/checks`; the check command must use them from there. This prevents edits to the test files themselves, not all ways for a bad patch to pass a test. Review the patch and log before applying them. `TASK.md` and `output/` are excluded from patches.
 
 Do not mount host home, a live checkout, production state, credentials, or the Docker socket. Give UID/GID `65532:65532` write access to the copy only. Never share that mount between mutually untrusted jobs.
-
-## Test your Dot connection
-
-Try the demo before sharing your own code. Finish the Docker, image, and tunnel setup above first.
-
-1. **On your PC or VPS**, open a terminal in the `dot-sandbox` folder and run:
-
-   ```sh
-   python3 -I -B dot.py connect
-   ```
-
-   On the first run, enter your tunnel ID and runtime key **in the terminal**, not in ChatGPT. Wait for `Tunnel ready and OpenAI polling succeeded`, then leave the terminal open.
-
-2. **In [ChatGPT Plugins](https://chatgpt.com/plugins)**, choose **Add → Add custom MCP server → Tunnel** and select your tunnel. If the plugin is already connected, skip this step.
-
-3. **In your Dot chat**, type `@`, select your plugin, and send:
-
-   > Read `sums.py` and run `python -B -m unittest -q`. Fix the bug in `sums.py`, then run the test again. Do not edit the test.
-
-4. **Check the result.** On a fresh demo, the first test run should fail. Dot should change `return a - b` to `return a + b`, and the second run should report `OK`. Press **Ctrl+C** in the terminal when you’re done.
-
-For reconnecting, replacing a key, or troubleshooting, see the [remote guide](remote/README.md). The managed connection was verified on Linux x86‑64 with one personal ChatGPT workspace that allowed custom MCP access. The sandbox does not create that access for you.
 
 ## Build from source
 
