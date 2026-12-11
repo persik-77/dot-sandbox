@@ -16,6 +16,8 @@ Let ChatGPT Dot read, edit, and test a copy of your code on your Linux PC or VPS
 
 ## Connect ChatGPT Dot to your project
 
+**Before installing anything:** Open [OpenAI Platform → Tunnels](https://platform.openai.com/settings/organization/tunnels) and check that you can create a tunnel or use an existing one linked to your ChatGPT workspace. If you see **Tunnels access required**, ask your organization owner or RBAC admin for access.
+
 Want to check the connection without sharing any code? [Run the optional demo](#test-your-dot-connection).
 
 ### Install Docker
