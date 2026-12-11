@@ -16,11 +16,24 @@ Let ChatGPT Dot read, edit, and test a copy of your code on your Linux PC or VPS
 
 ## Connect ChatGPT Dot to your project
 
-**Before installing anything:** Open [OpenAI Platform → Tunnels](https://platform.openai.com/settings/organization/tunnels) and check that you can create a tunnel or use an existing one linked to your ChatGPT workspace. If you see **Tunnels access required**, first make sure you’ve selected the right organization in OpenAI Platform. If you’re not the owner, ask the owner for access. If you are the owner and still see the error, [contact OpenAI Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
+[Clone the repo](#clone-the-repository) → [Check dependencies](#check-dependencies) → [Run the demo](#run-the-local-demo) → [Connect Dot](#connect-dot)
 
-Want to check the connection without sharing any code? [Run the optional demo](#test-your-dot-connection).
+The first three steps run on your machine, with no ChatGPT account or OpenAI key. If you want to use Dot, [check your tunnel access](#prepare-the-openai-tunnel) before installing dependencies so you can catch account restrictions early.
 
-### Install Docker
+### Clone the repository
+
+Use the same release tag for the source and images.
+
+```sh
+git clone --branch v0.2.0 https://github.com/persik-77/dot-sandbox.git
+cd dot-sandbox
+```
+
+### Check dependencies
+
+Check that `python3 --version` reports Python 3.11 or newer and that `docker info` works without `sudo`. Then load the release image below. You don't need the OpenAI tunnel client for the local demo.
+
+#### Install Docker
 
 Use an account that can run Docker and can use `sudo` to prepare a disposable task if needed. Docker access is effectively host admin access.
 
@@ -34,28 +47,7 @@ sudo systemctl enable --now docker
 
 `docker.io` is the Ubuntu package for Docker Engine. Run `docker info` again without `sudo` to check that Docker works. If you get `permission denied`, see [Docker’s access setup](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user).
 
-### Install OpenAI’s tunnel client
-
-1. **Download.** Open [Releases → Assets](https://github.com/openai/tunnel-client/releases/latest) and download `tunnel-client-v…-linux-amd64.zip` for Linux x86‑64. Do not select a ZIP with `runtime` in its name.
-2. **Extract.** Unzip it on the Linux machine that will run the sandbox, then open a terminal in the extracted folder.
-3. **Install.** Run:
-
-   ```sh
-   sudo install -m 755 ./tunnel-client /usr/local/bin/tunnel-client
-   ```
-
-4. **Check.** Run `tunnel-client --version`. If it prints a version, continue to **Clone the repository**.
-
-### Clone the repository
-
-Use the same release tag for the source and images.
-
-```sh
-git clone --branch v0.2.0 https://github.com/persik-77/dot-sandbox.git
-cd dot-sandbox
-```
-
-### Download the Dot Sandbox Docker image
+#### Download the Dot Sandbox Docker image
 
 No build or registry login is needed for the download.
 
@@ -69,16 +61,44 @@ sudo docker tag ghcr.io/persik-77/dot-sandbox:v0.2.0 dot-sandbox:local
 
 To build the image yourself, see [build from source](#build-from-source).
 
-### Prepare the OpenAI tunnel
+### Run the local demo
+
+From the `dot-sandbox` folder, run:
+
+```sh
+sudo python3 -I -B smoke.py
+```
+
+The smoke test creates a disposable example. It reads a file through MCP, reproduces a failing test, fixes the example, reruns the test, and checks the exact Git diff. It doesn't touch your project or ask for a tunnel ID or key. Look for `read -> failing test -> patch -> passing test -> Git diff` in the output.
+
+### Connect Dot
+
+Once the local demo passes, connect ChatGPT Dot to a fresh copy of the demo. This is the first step that needs the OpenAI tunnel client and a runtime key. If you prefer to work on your own code, [prepare a task copy](#try-dot-on-your-own-repo-optional) and use `connect --task` instead.
+
+#### Prepare the OpenAI tunnel
+
+Open [OpenAI Platform → Tunnels](https://platform.openai.com/settings/organization/tunnels) and check that you can create a tunnel or use an existing one linked to your ChatGPT workspace. If you see **Tunnels access required**, first make sure you’ve selected the right organization in OpenAI Platform. If you’re not the owner, ask the owner for access. If you are the owner and still see the error, [contact OpenAI Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
 
 1. **Get a tunnel ID.** In OpenAI Platform, create a [Secure MCP Tunnel](https://platform.openai.com/settings/organization/tunnels) linked to your ChatGPT workspace and copy its ID.
 2. **Create a runtime key.** In [API keys](https://platform.openai.com/settings/organization/api-keys), create a restricted key with **Tunnels Read + Use**. Do not use an admin key.
 
 Enter both values in the terminal the first time you run `dot.py connect`, not in ChatGPT.
 
-## Test your Dot connection
+#### Install OpenAI’s tunnel client
 
-Try the demo before sharing your own code. Finish the Docker, image, and tunnel setup above first.
+1. **Download.** Open [Releases → Assets](https://github.com/openai/tunnel-client/releases/latest) and download `tunnel-client-v…-linux-amd64.zip` for Linux x86‑64. Do not select a ZIP with `runtime` in its name.
+2. **Extract.** Unzip it on the Linux machine that will run the sandbox, then open a terminal in the extracted folder.
+3. **Install.** Run:
+
+   ```sh
+   sudo install -m 755 ./tunnel-client /usr/local/bin/tunnel-client
+   ```
+
+4. **Check.** Run `tunnel-client --version` to confirm it's on your `PATH`.
+
+#### Test your Dot connection
+
+This checks the live ChatGPT connection separately from the local smoke test.
 
 1. **On your PC or VPS**, open a terminal in the `dot-sandbox` folder and run:
 
