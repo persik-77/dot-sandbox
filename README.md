@@ -32,14 +32,15 @@ sudo systemctl enable --now docker
 
 ### Install OpenAI’s tunnel client
 
-Open [Releases → Assets](https://github.com/openai/tunnel-client/releases/latest) and download the Linux x86‑64 ZIP named `tunnel-client-v…-linux-amd64.zip` (not a `runtime` ZIP). Extract it on the same Linux machine, open a terminal in the extracted folder, and run:
+1. **Download.** Open [Releases → Assets](https://github.com/openai/tunnel-client/releases/latest) and download `tunnel-client-v…-linux-amd64.zip` for Linux x86‑64. Do not select a ZIP with `runtime` in its name.
+2. **Extract.** Unzip it on the Linux machine that will run the sandbox, then open a terminal in the extracted folder.
+3. **Install.** Run:
 
-```sh
-sudo install -m 755 ./tunnel-client /usr/local/bin/tunnel-client
-tunnel-client --version
-```
+   ```sh
+   sudo install -m 755 ./tunnel-client /usr/local/bin/tunnel-client
+   ```
 
-If it prints a version, continue to **Clone the repository**.
+4. **Check.** Run `tunnel-client --version`. If it prints a version, continue to **Clone the repository**.
 
 ### Clone the repository
 
@@ -66,7 +67,10 @@ To build the image yourself, see [build from source](#build-from-source).
 
 ### Prepare the OpenAI tunnel
 
-In OpenAI Platform, create a [Secure MCP Tunnel](https://platform.openai.com/settings/organization/tunnels) linked to your ChatGPT workspace. Copy its **tunnel ID** and create a [runtime API key](https://platform.openai.com/settings/organization/api-keys) with **Tunnels Read + Use**. The wizard does not need an admin key.
+1. **Get a tunnel ID.** In OpenAI Platform, create a [Secure MCP Tunnel](https://platform.openai.com/settings/organization/tunnels) linked to your ChatGPT workspace and copy its ID.
+2. **Create a runtime key.** In [API keys](https://platform.openai.com/settings/organization/api-keys), create a restricted key with **Tunnels Read + Use**. Do not use an admin key.
+
+Enter both values in the terminal the first time you run `dot.py connect`, not in ChatGPT.
 
 ### Prepare a task from your own repo
 
@@ -77,23 +81,42 @@ sudo python3 -I -B dot.py prepare /path/to/source ./my-task \
   --task 'Fix the addition regression' --check 'python -B -m unittest -q'
 ```
 
-Each `--include` must name one regular file in the selected commit (`--revision` defaults to `HEAD`). This copies committed bytes, not your working tree, and creates a fresh Git baseline, `TASK.md`, and `output/`. The source commit and frozen check are recorded out of reach of the executor. Common credential paths, Git metadata, symlinks, and submodules are rejected. **Read the selected files before sharing**: a credential in an ordinary source file will still be copied.
+- **Files.** Each `--include` selects one regular file from the commit chosen by `--revision` (`HEAD` by default). Uncommitted changes are not copied.
+- **Task copy.** `prepare` creates a fresh Git baseline, `TASK.md`, and `output/`. Dot cannot change the saved source commit or verification command.
+- **Before sharing.** Common credential paths, Git metadata, symlinks, and submodules are rejected. Read the selected files anyway: a credential in an ordinary source file will still be copied.
 
-Run the same setup wizard as your normal Docker user. The group in `--operator-gid` must be trusted; omit the flag if you will only access the task as root. The wizard accepts a prepared task directory, not the original project or its `workspace/` subdirectory.
+The group in `--operator-gid` must be trusted. Omit the flag if you will only access the task as root.
 
-```sh
-python3 -I -B dot.py connect --task ./my-task
-```
+### Connect Dot and run the task
 
-Keep the terminal open. Open [ChatGPT Plugins](https://chatgpt.com/plugins), choose **Add → Add custom MCP server → Tunnel**, and connect your private tunnel. In Dot, select the plugin with `@` and ask it to read `TASK.md`. Review the instructions and ask Dot to fix the issue in the copy.
+1. **Start the tunnel.** As your normal Docker user, run:
 
-Stop the tunnel and other writers before exporting:
+   ```sh
+   python3 -I -B dot.py connect --task ./my-task
+   ```
+
+   Pass the prepared task directory, not your original repo or the `workspace/` subdirectory. Wait for `Tunnel ready and OpenAI polling succeeded`, then leave the terminal open.
+
+2. **Connect the plugin.** In [ChatGPT Plugins](https://chatgpt.com/plugins), choose **Add → Add custom MCP server → Tunnel** and select your private tunnel. Skip this step if the plugin is already connected.
+3. **Send the task.** In Dot, type `@`, select the plugin, and ask Dot to read `TASK.md`. Review the instructions, then ask Dot to fix the issue in the copy.
+
+### Export and verify the patch
+
+Press **Ctrl+C** in the terminal to stop the tunnel. Make sure nothing else is writing to the task, then run:
 
 ```sh
 sudo python3 -I -B dot.py export ./my-task
 ```
 
-The export contains `changes.patch`, `tests.log`, and `result.json`. For new tasks it applies the patch to a fresh copy of the prepared baseline and runs the saved command in an offline, read-only snapshot. That snapshot contains source files, not project Git metadata or task notes. Write temporary test files to `/tmp`. The receipt records the source commit, patch SHA-256, command, image ID, and result. `export ./my-task --resume` reuses a passing receipt only if the inputs and artifacts still match; otherwise it runs the check again. For tasks prepared by older versions, export still works; prepare a new task for snapshot verification and resume.
+The command prints the results directory. It contains:
+
+- `changes.patch` — what Dot changed.
+- `tests.log` — output from the verification command.
+- `result.json` — the result, source commit, patch SHA-256, check command, and image ID.
+
+For new tasks, export applies the patch to a fresh copy of the prepared baseline and runs the saved check in an offline, read-only snapshot. The snapshot contains source files, not project Git metadata or task notes. If a test needs to write temporary files, use `/tmp`.
+
+Run `sudo python3 -I -B dot.py export ./my-task --resume` to reuse a passing result if the inputs and artifacts still match. Otherwise, export runs the check again. Older tasks can still be exported; prepare a new task for snapshot verification and resume.
 
 ### Keep control tests separate
 
