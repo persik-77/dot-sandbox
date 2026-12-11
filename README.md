@@ -2,7 +2,9 @@
 
 [![smoke](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml)
 
-Connect ChatGPT Dot to a disposable Git workspace on your PC or VPS. [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) runs in an offline Docker container; OpenAI Secure MCP Tunnel connects ChatGPT without opening an inbound port.
+Let ChatGPT Dot read, edit, and test a copy of your code on your Linux PC or VPS. Review the patch and test results before applying any changes to your original files.
+
+[Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) runs in an offline Docker container; OpenAI Secure MCP Tunnel connects ChatGPT without opening an inbound port.
 
 > **Tested with ChatGPT Dot:** In one run, Dot fixed a bug through MCP without launching Codex. All four tests passed on an independent rerun. The shared 5-hour and weekly usage limits showed no visible change. [See the test notes](docs/dot-mcp-usage.md).
 
