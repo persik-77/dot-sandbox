@@ -181,6 +181,14 @@ Those files are not visible to the agent during editing. Export mounts them read
 
 Do not mount host home, a live checkout, production state, credentials, or the Docker socket. Give UID/GID `65532:65532` write access to the copy only. Never share that mount between mutually untrusted jobs.
 
+## Use Dot Sandbox with Hermes (optional)
+
+Tell Hermes: “Fix the failing parser test using Dot Sandbox. Give me the verified patch and don’t modify my checkout.”
+
+With this workflow configured, Hermes prepares a disposable copy of the selected files, sends the task to your Dot, and independently verifies the returned patch. You review the diff and test results in Hermes. No need to open ChatGPT yourself for each task.
+
+**One-time setup:** connect Dot Sandbox in ChatGPT, sign in through a browser Hermes can control, and select the Dot chat and sandbox plugin Hermes should use. Hermes sends the message through the browser, not through a Dot API. This repository does not install or configure the Hermes browser workflow for you.
+
 ## Build from source
 
 ```sh
