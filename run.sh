@@ -1,5 +1,21 @@
 #!/bin/sh
 set -eu
+if [ "${1:-}" = "--review-snapshot" ]; then
+    [ "$#" -eq 2 ] && [ -d "$2" ] || exit 2
+    work=$(cd "$2" && pwd -P)
+    code=$(cd "$(dirname "$0")" && pwd -P)/review.py
+    case "$work:$code" in
+        *,*) printf '%s\n' 'Review bind paths must not contain commas.' >&2; exit 2 ;;
+    esac
+    [ -f "$work/manifest.json" ] && [ -f "$code" ] || exit 2
+    exec docker run --rm --pull=never -i --network=none --read-only --cap-drop=ALL \
+        --security-opt=no-new-privileges --pids-limit=64 --memory=256m --cpus=1 \
+        --user=65532:65532 --tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m \
+        --mount "type=bind,src=$work,dst=/snapshot,readonly" \
+        --mount "type=bind,src=$code,dst=/review.py,readonly" \
+        --entrypoint python "${DOT_SANDBOX_IMAGE:-dot-sandbox:local}" \
+        -I -B /review.py --mcp /snapshot
+fi
 if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
     printf '%s\n' 'Usage: sh run.sh /path/to/disposable-workspace' >&2
     exit 2

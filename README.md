@@ -181,6 +181,10 @@ Those files are not visible to the agent during editing. Export mounts them read
 
 Do not mount host home, a live checkout, production state, credentials, or the Docker socket. Give UID/GID `65532:65532` write access to the copy only. Never share that mount between mutually untrusted jobs.
 
+## Review a project without edits (optional)
+
+Use the [read-only Review guide](docs/review.md) to let Dot list, read, and search a manually approved Git snapshot of one project. Review does not expose the live checkout, file edits, or command execution.
+
 ## Use Dot Sandbox with Hermes (optional)
 
 Tell Hermes: “Fix the failing parser test using Dot Sandbox. Give me the verified patch and don’t modify my checkout.”

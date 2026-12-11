@@ -20,6 +20,8 @@ jobs:
         run: sudo python3 -I -B tests/integration.py
       - name: Connect wizard (real Docker, local tunnel fixture)
         run: sudo python3 -I -B tests/connect_integration.py -v
+      - name: Review MCP rehandshake and legacy writable regression
+        run: sudo python3 -I -B tests/review_integration.py -v
   profiles:
     runs-on: ubuntu-latest
     strategy:
