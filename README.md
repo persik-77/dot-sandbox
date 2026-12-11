@@ -4,16 +4,21 @@
 
 Connect ChatGPT Dot to a disposable Git workspace on your PC or VPS. [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) runs in an offline Docker container; OpenAI Secure MCP Tunnel connects ChatGPT without opening an inbound port.
 
+> **Tested with ChatGPT Dot:** In one run, Dot fixed a bug through MCP without launching Codex. All four tests passed on an independent rerun. The shared 5-hour and weekly usage limits showed no visible change. [See the test notes](docs/dot-mcp-usage.md).
+
+## Requirements
+
+- **PC or VPS:** Linux x86‑64, Docker, Git, and Python 3.11+.
+- **Small VPS:** 1 vCPU, 2 GB RAM, and a 10 GB SSD is a suggested starting point for small Python projects. No GPU needed: the model runs in ChatGPT.
+- **ChatGPT:** You need a [ChatGPT Plus or Pro subscription with Dot access](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot). Your workspace must also allow custom MCP servers.
+
 ## Connect ChatGPT Dot to your project
-
-### Before you start
-
-- **On your machine:** Linux x86‑64, Git, and Python 3.11 or newer. Use an account that can run Docker and can use `sudo` to prepare a disposable task if needed. Docker access is effectively host admin access.
-- **In ChatGPT:** sign in to a workspace that allows custom MCP servers. A ChatGPT subscription alone does not set up the tunnel.
 
 Want to check the connection without sharing any code? [Run the optional demo](#optional-connection-demo).
 
 ### Install Docker
+
+Use an account that can run Docker and can use `sudo` to prepare a disposable task if needed. Docker access is effectively host admin access.
 
 Run `docker info` without `sudo`. If it already works, skip the installation. For a fresh install on Ubuntu 24.04, run:
 
