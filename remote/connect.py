@@ -203,8 +203,13 @@ def session(client, root, work, image, data, state, *, persist, demo, review_pro
         profile = ['--profile', 'dot-sandbox', '--profile-dir', d]
         sessions.journal(state, label, workdir)
         try:
+            (state/'probe.json').unlink(missing_ok=True)
+            if not review_profile:
+                from connect_guide import create
+                create(work,image,state)
             run_tunnel(client, profile, command, workdir, data, env, state, persist, demo, review_profile)
         finally:
+            (state/'probe.json').unlink(missing_ok=True)
             sessions.recover(state, lambda label: remove_session_containers(
                 label, {k: v for k, v in env.items() if k != 'CONTROL_PLANE_API_KEY'}))
 
@@ -233,6 +238,20 @@ def run_tunnel(client, profile, command, workdir, data, env, state, persist, dem
                   f'Add custom MCP server → Tunnel → {data["tunnel_id"]}\n'
                   f'In a Dot chat with the plugin selected, ask: {prompt}\n'
                   'The ChatGPT tool call is a separate check. Ctrl-C stops this tunnel.', flush=True)
+            if not review_profile and (state/'probe.json').exists():
+                from core import bounded_read
+                path = json.loads(bounded_read(state/'probe.json',1024,private_file=True))['path']
+                print(f'[4/5] Select your plugin. Ask Dot: Use read_file on {path} and quote the contents.\n'
+                      '[5/5] Waiting for a successful MCP read.',flush=True)
+                while process.poll() is None:
+                    try:
+                        receipt = json.loads(bounded_read(state/'access.json',1024,private_file=True))
+                        if receipt == {'path':path}:
+                            print('[5/5] Confirmed MCP read through the tunnel.',flush=True)
+                            break
+                    except FileNotFoundError:
+                        pass
+                    time.sleep(.5)
             code = process.wait()
             if code:
                 raise ConnectError('The tunnel stopped unexpectedly. Run connect to reconnect.')
@@ -282,6 +301,7 @@ def connect(root, image, local_doctor, reconfigure, *, work=None, session_name=N
                       stderr=sp.DEVNULL, timeout=10).returncode:
                 raise ConnectError(f'Image is not loaded. Build it from this source checkout or load an independently verified matching bundle.')
             demo = work is None and not review_profile
+            print('[1/5] Linux Docker and local image available.',flush=True)
             if demo:
                 work = demo_workspace(root, state)
             if review_profile:
@@ -292,12 +312,17 @@ def connect(root, image, local_doctor, reconfigure, *, work=None, session_name=N
                 policy.workspace(work)
                 local_doctor(work, None)
             data = settings or prompt_settings()
+            print('[2/5] Workspace preflight passed. [3/5] Checking tunnel and MCP transport.',flush=True)
             try:
-                with sessions.tunnel_guard(base, data['tunnel_id'], owner=state):
+                from contextlib import nullcontext
+                from storage import workspace_lease
+                if not review_profile and not demo and os.getuid()!=0:
+                    print('For automatic snapshots start a separate administrator dot observe TASK --operator-uid UID before the relay connects.',flush=True)
+                with sessions.tunnel_guard(base, data['tunnel_id'], owner=state), (nullcontext() if review_profile else workspace_lease(work)):
                     session(client, root, work, image, data, state, persist=settings is None,
                             demo=demo, review_profile=review_profile)
             except BlockingIOError:
-                raise ConnectError('That tunnel is already active in another local session.') from None
+                raise ConnectError('That tunnel is already active in another local session or the workspace is locked for maintenance.') from None
     except KeyboardInterrupt:
         print('\nTunnel stopped.', flush=True)
         return 130

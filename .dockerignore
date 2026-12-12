@@ -1,8 +1,17 @@
-*
+**
 !Dockerfile
 !requirements.lock
 !requirements-test.lock
 !.dockerignore
 !LICENSE
 !NOTICE
+!profiles/package.json
+!examples/react/package.json
+!examples/react/index.html
+!examples/react/src/main.jsx
+!examples/fullstack/package.json
+!examples/fullstack/index.html
+!examples/fullstack/src/main.jsx
+!examples/fullstack/api.py
+!examples/fullstack/test_api.py
 # Deny by default; project dependency contexts are constructed separately.

@@ -14,15 +14,17 @@ from policy import MAX_FILE, MAX_TREE, scan
 def collect(root, *, notes=False):
     import dot
     files, total = {}, 0
-    if not root.exists():
+    if not os.path.lexists(root):
         return files
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Unsafe checkpoint source")
-    for folder, dirs, names in os.walk(root, followlinks=False):
+    def failed(error):
+        raise error
+    for folder, dirs, names, descriptor in os.fwalk(root, follow_symlinks=False, onerror=failed):
         for d in dirs[:]:
             if Path(folder) == root and not notes and d in {".git", "output"}:
                 dirs.remove(d)
-            elif (Path(folder) / d).is_symlink():
+            elif stat.S_ISLNK(os.stat(d, dir_fd=descriptor, follow_symlinks=False).st_mode):
                 raise ValueError("Checkpoint cannot contain a directory symlink")
         for filename in names:
             path = Path(folder) / filename
@@ -32,16 +34,23 @@ def collect(root, *, notes=False):
             if notes and rel not in {"PROGRESS.md", "TASKS.md", "RESULTS.md", "REPORT.md", "RESUME.md"}:
                 continue
             dot.clean_path(rel)
-            data = bounded_read(path, MAX_FILE)
+            # Anchor reads to the directory already opened by fwalk during live snapshots.
+            with os.fdopen(os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                   dir_fd=descriptor), "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_FILE
+                        or info.st_uid not in (0,root.stat().st_uid)):
+                    raise ValueError("Unsafe checkpoint member")
+                data = stream.read(MAX_FILE+1)
             scan(data)
             total += len(data)
             if total > MAX_TREE or len(files) >= 500:
                 raise ValueError("Checkpoint exceeds its bounded size")
-            files[rel] = data, bool(path.stat().st_mode & 0o111)
+            files[rel] = data, bool(info.st_mode & 0o111)
     return files
 
 
-def snapshot(task, label):
+def snapshot(task, label, *, tested=None):
     import dot
     work, state = dot.task_data(task)
     root = private(work.parent / "checkpoints")
@@ -50,7 +59,9 @@ def snapshot(task, label):
     with locked(root / ".lock"):
         if name_path.exists():
             raise ValueError("Checkpoint name already exists")
-        files = collect(work)
+        if label.endswith('tests-passed') and tested is None:
+            raise ValueError('A passing snapshot requires a frozen test candidate')
+        files = collect(work) if tested is None else tested
         notes = collect(work / "output", notes=True)
         if state.get("scopes") is not None:
             dot.verify_inputs(work.parent / "baseline", state["baseline_files"])
@@ -98,7 +109,7 @@ def restore(task, key, target):
     source, state, directory, data = resume(task, key)
     parent = source.parent
     target = target.absolute()
-    if target.is_relative_to(parent) or target.exists() or target.is_symlink():
+    if target.resolve()!=target or target.is_relative_to(parent) or target.exists() or target.is_symlink():
         raise ValueError("Restore requires a new separate disposable task path")
     baseline = parent / "baseline"
     dot.verify_inputs(baseline, state["baseline_files"])

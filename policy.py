@@ -34,6 +34,12 @@ def scan(data):
         raise ValueError("Only UTF-8 source can pass the content preflight") from None
 
 
+def patch_scan(patch):
+    """Scan both the wire form and payload lines without Git hunk markers."""
+    scan(patch)
+    scan(b"\n".join(line[1:] for line in patch.splitlines() if line.startswith((b"+", b"-", b" "))))
+
+
 def unreadable_workspace(_error):
     raise ValueError("Cannot inspect the disposable workspace. Stop its editor and have the trusted operator restore read/traverse permission on the copy, or prepare a fresh task.") from None
 

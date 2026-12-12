@@ -2,97 +2,218 @@ name: Release restore
 
 on:
   push:
-    branches: ['release/v*']
+    branches: ['release/v0.4.0']
 
 permissions:
   contents: read
 
+env:
+  VERSION: '0.4.0'
+  DOT_BASE_IMAGE: docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+
 jobs:
-  bundle:
-    strategy:
-      matrix:
-        include:
-          - {runner: ubuntu-latest, arch: amd64, base: 'docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64'}
-          - {runner: ubuntu-24.04-arm, arch: arm64, base: 'docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64'}
-    runs-on: ${{ matrix.runner }}
+  unsigned:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - name: Build and freeze the release from this commit
+        with:
+          persist-credentials: false
+      - name: Reproduce unsigned updater files from commit objects
         shell: bash
         run: |
           set -euo pipefail
-          version=${GITHUB_REF_NAME#release/}
-          [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          mkdir -p bundle restore
+          python3 -IB -m unittest discover -s tests -p test_release_pack.py -v
+          python3 -IB release_pack.py "$GITHUB_SHA" unsigned
+          python3 -IB release_pack.py "$GITHUB_SHA" "$RUNNER_TEMP/repeat"
+          diff -r unsigned "$RUNNER_TEMP/repeat"
+          (cd unsigned && sha256sum manifest.json *.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-updater
+          path: unsigned/*
+          if-no-files-found: error
+          retention-days: 2
+
+  bundle:
+    strategy: &lanes
+      fail-fast: false
+      matrix:
+        host:
+          - {runner: ubuntu-24.04, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+        group:
+          - {suffix: '', profiles: 'base python-tests pdf-ocr'}
+          - {suffix: '-web', profiles: 'javascript typescript frontend browser fullstack'}
+          - {suffix: '-tools', profiles: 'python telegram go rust database'}
+    runs-on: ${{ matrix.host.runner }}
+    env: &lane_env
+      ARCH: ${{ matrix.host.arch }}
+      SUFFIX: ${{ matrix.group.suffix }}
+      PROFILES: ${{ matrix.group.profiles }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build native targets and stream shared layers once per set
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s .dockerignore
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          mkdir bundle
+          base="ghcr.io/${GITHUB_REPOSITORY,,}:v$VERSION"
           images=()
-          for profile in base python-tests pdf-ocr; do
-            suffix="-$profile"
-            if [ "$profile" = base ]; then suffix=''; fi
-            image="ghcr.io/${GITHUB_REPOSITORY,,}:$version$suffix"
-            docker build --target "$profile" --build-arg "DOT_REVISION=$GITHUB_SHA" --build-arg "DOT_VERSION=${version#v}" --build-arg 'DOT_BASE_IMAGE=${{ matrix.base }}' -t "$image" .
+          for profile in $PROFILES; do
+            image="$base-$profile"
+            if [[ $profile == base ]]; then image=$base; fi
+            docker build --target "$profile" --build-arg DOT_BASE_IMAGE \
+              --build-arg "DOT_VERSION=$VERSION" --build-arg "DOT_REVISION=$GITHUB_SHA" -t "$image" .
             images+=("$image")
           done
-          docker save "${images[@]}" | gzip -n > "bundle/dot-sandbox-$version-linux-${{ matrix.arch }}.tar.gz"
-          git archive --prefix="dot-sandbox-$version/" "$GITHUB_SHA" | gzip -n > "bundle/dot-sandbox-$version-source.tar.gz"
-          (cd bundle && sha256sum ./*.tar.gz > SHA256SUMS)
-          sudo python3 -I -B dot.py prepare "$PWD" "$RUNNER_TEMP/own-task" --include examples/demo/sums.py \
-            --check-include examples/demo/test_sums.py --task 'Fix the addition regression in the disposable repository' \
-            --check 'cd /workspace/examples/demo && PYTHONPATH=. python -B -m unittest discover -s /checks/examples/demo -q'
-          printf '%s\n' 'def total(a, b):' '    return a + b' | \
-            sudo tee "$RUNNER_TEMP/own-task/workspace/examples/demo/sums.py" >/dev/null
-          sudo tar -C "$RUNNER_TEMP" -czf restore/task.tar.gz own-task
-          sudo chown "$(id -u):$(id -g)" restore/task.tar.gz
-          (cd restore && sha256sum task.tar.gz > TASK-SHA256)
+          file="bundle/dot-sandbox-v$VERSION-linux-$ARCH$SUFFIX.tar.gz"
+          if [[ -z $SUFFIX ]]; then
+            docker save "${images[@]}" | gzip -n > "$file"
+            test "$(stat -c %s "$file")" -lt 2000000000
+          else
+            docker save "${images[@]}" | gzip -n | split -b 1500M -d -a 3 - "$file.part-"
+          fi
+          git archive --prefix="dot-sandbox-v$VERSION/" "$GITHUB_SHA" | gzip -n > "bundle/dot-sandbox-v$VERSION-source.tar.gz"
+          (cd bundle && sha256sum ./* > SHA256SUMS)
+      - name: Freeze a separate protected demo task
+        if: matrix.group.suffix == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir fixture
+          sudo python3 -IB dot.py prepare "$PWD" "$RUNNER_TEMP/own-task" --revision "$GITHUB_SHA" \
+            --include examples/demo/sums.py --check-include examples/demo/test_sums.py \
+            --task 'Fix the addition regression in the disposable repository' \
+            --check 'cd /workspace/examples/demo && PYTHONPATH=. python -B -m unittest discover -s /checks/examples/demo -v'
+          printf '%s\n' 'def total(a, b):' '    return a + b' | sudo tee "$RUNNER_TEMP/own-task/workspace/examples/demo/sums.py" >/dev/null
+          sudo tar -C "$RUNNER_TEMP" -czf - own-task > fixture/task.tar.gz
+          (cd fixture && sha256sum task.tar.gz > TASK-SHA256)
       - uses: actions/upload-artifact@v4
         with:
-          name: release-bundle-${{ matrix.arch }}
+          name: release-bundle-${{ matrix.host.arch }}${{ matrix.group.suffix }}
           path: bundle/*
+          compression-level: 0
           if-no-files-found: error
+          retention-days: 2
       - uses: actions/upload-artifact@v4
+        if: matrix.group.suffix == ''
         with:
-          name: restore-fixture-${{ matrix.arch }}
-          path: restore/*
+          name: restore-fixture-${{ matrix.host.arch }}
+          path: fixture/*
           if-no-files-found: error
+          retention-days: 1
+
   restore:
-    needs: bundle
-    strategy:
-      matrix:
-        include:
-          - {runner: ubuntu-latest, arch: amd64, base: 'docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64'}
-          - {runner: ubuntu-24.04-arm, arch: arm64, base: 'docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64'}
-    runs-on: ${{ matrix.runner }}
+    needs: [bundle, unsigned]
+    strategy: *lanes
+    runs-on: ${{ matrix.host.runner }}
+    env: *lane_env
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: release-bundle-${{ matrix.arch }}
+          name: release-bundle-${{ matrix.host.arch }}${{ matrix.group.suffix }}
           path: bundle
-      - uses: actions/download-artifact@v4
-        with:
-          name: restore-fixture-${{ matrix.arch }}
-          path: fixture
-      - name: Restore only the archived release and task on a fresh VM
+      - name: Check every file and restore on a fresh native VM without checkout
         shell: bash
         run: |
           set -euo pipefail
-          version=${GITHUB_REF_NAME#release/}
-          base="ghcr.io/${GITHUB_REPOSITORY,,}:$version"
-          ! docker image inspect "$base" >/dev/null 2>&1
-          (cd bundle && sha256sum -c SHA256SUMS)
-          (cd fixture && sha256sum -c TASK-SHA256)
-          docker load -i "bundle/dot-sandbox-$version-linux-${{ matrix.arch }}.tar.gz"
-          tar xzf "bundle/dot-sandbox-$version-source.tar.gz"
-          sudo tar --numeric-owner -xzf fixture/task.tar.gz -C "$RUNNER_TEMP"
-          cd "dot-sandbox-$version"
-          for suffix in '' '-python-tests' '-pdf-ocr'; do
-            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$base$suffix")" = "$GITHUB_SHA"
-            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$base$suffix")" = "${version#v}"
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          base="ghcr.io/${GITHUB_REPOSITORY,,}:v$VERSION"
+          images=()
+          for profile in $PROFILES; do
+            image="$base-$profile"
+            if [[ $profile == base ]]; then image=$base; fi
+            if docker image inspect "$image" >/dev/null 2>&1; then exit 1; fi
+            images+=("$image")
           done
-          docker tag "$base" dot-sandbox:local
-          sudo python3 -I -B dot.py doctor "$RUNNER_TEMP/own-task/workspace" --version "${version#v}"
-          sudo python3 -I -B dot.py export "$RUNNER_TEMP/own-task"
-          sudo python3 -I -B dot.py export "$RUNNER_TEMP/own-task" --resume | tee resume.txt
-          grep -q '^Reusing verified result:' resume.txt
-          sudo python3 -I -B smoke.py
-          sudo python3 -I -B tests/connect_integration.py -v
-          sudo python3 -I -B tests/review_integration.py -v
-          sudo python3 -I -B tests/project_integration.py -v
+          (cd bundle && sha256sum --strict -c SHA256SUMS && sha256sum ./*.tar.gz* | cmp - SHA256SUMS)
+          source="bundle/dot-sandbox-v$VERSION-source.tar.gz"
+          # get-tar-commit-id reads just the header; drain gzip under pipefail.
+          gzip -dc "$source" | { git get-tar-commit-id > source.rev; cat >/dev/null; }
+          test "$(<source.rev)" = "$GITHUB_SHA"
+          tar xzf "$source"
+          test -s "dot-sandbox-v$VERSION/.dockerignore"
+          file="bundle/dot-sandbox-v$VERSION-linux-$ARCH$SUFFIX.tar.gz"
+          if [[ -z $SUFFIX ]]; then
+            gzip -dc "$file" | docker load
+          else
+            cat "$file".part-* | gzip -dc | docker load
+          fi
+          cd "dot-sandbox-v$VERSION"
+          for profile in $PROFILES; do
+            image=${images[0]}
+            images=("${images[@]:1}")
+            test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" = "linux/$ARCH"
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA"
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = "$VERSION"
+            if [[ $profile == base ]]; then
+              docker tag "$image" dot-sandbox:local
+              continue
+            fi
+            limits=(--pids-limit=64)
+            if [[ $profile == browser || $profile == fullstack ]]; then limits=(--init --pids-limit=192); fi
+            docker run --rm --pull=never --network=none --read-only --cap-drop=ALL \
+              --security-opt=no-new-privileges "${limits[@]}" --memory=256m --cpus=1 --user=65532:65532 \
+              --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --entrypoint python -i "$image" \
+              - "$profile" < examples/profile-smoke.py
+          done
+      - uses: actions/download-artifact@v4
+        if: matrix.group.suffix == ''
+        with:
+          name: restore-fixture-${{ matrix.host.arch }}
+          path: fixture
+      - uses: actions/download-artifact@v4
+        if: matrix.group.suffix == ''
+        with:
+          name: unsigned-updater
+          path: unsigned
+      - name: Validate updater layout and a fresh user launcher (no activation)
+        if: matrix.group.suffix == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd unsigned && sha256sum --strict -c SHA256SUMS)
+          export HOME=$(mktemp -d) DOT_HOME="$RUNNER_TEMP/fresh-state"
+          cd "dot-sandbox-v$VERSION"
+          python3 -IB - <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path.cwd()))
+          import updater
+          src = Path('../unsigned')
+          m = json.loads((src/'manifest.json').read_bytes())
+          assert (m['revision'], m['version'], m['settings_schema']) == (os.environ['GITHUB_SHA'], os.environ['VERSION'], 1)
+          for arch in ('amd64', 'arm64'):
+              data = (src/f'dot-sandbox-linux-{arch}.zip').read_bytes()
+              assert hashlib.sha256(data).hexdigest() == m['sha256'][arch]
+              if arch == os.environ['ARCH']:
+                  dest = Path.home()/'app'
+                  dest.mkdir()
+                  updater.extract(data, dest)
+                  updater.validate_tree(dest)
+          PY
+          sh "$HOME/app/install.sh"
+          cd "$HOME"
+          test "$(.local/bin/dot-sandbox --version)" = "Dot Sandbox $VERSION"
+          .local/bin/dot-sandbox env list
+      - name: Restore task ownership, verify offline, then reuse the suite receipt
+        if: matrix.group.suffix == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd fixture && sha256sum --strict -c TASK-SHA256)
+          sudo tar --numeric-owner -xzf fixture/task.tar.gz -C "$RUNNER_TEMP"
+          cd "dot-sandbox-v$VERSION"
+          sudo python3 -IB dot.py doctor "$RUNNER_TEMP/own-task/workspace" --version "$VERSION"
+          sudo python3 -IB dot.py export "$RUNNER_TEMP/own-task"
+          sudo python3 -IB dot.py export "$RUNNER_TEMP/own-task" --resume | tee resume.txt
+          grep -q '^Reusing verified result:.*(suite)' resume.txt
+          sudo python3 -IB smoke.py
+          sudo python3 -IB tests/connect_integration.py -v
+          sudo python3 -IB tests/review_integration.py -v
+          sudo python3 -IB tests/project_integration.py -v

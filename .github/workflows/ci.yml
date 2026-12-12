@@ -17,8 +17,14 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Build pinned image
         run: docker build --build-arg 'DOT_BASE_IMAGE=${{ matrix.base }}' -t dot-sandbox:local .
+      - name: Offline acceptance, cleanup fixtures and CLI regressions
+        run: python3 -IB -m unittest discover -s tests -p 'test_040*.py' -v
+      - name: Unsigned release packaging contract
+        run: python3 -IB -m unittest discover -s tests -p test_release_pack.py -v
       - name: Run isolation and MCP smoke test
         run: sudo python3 -I -B smoke.py
       - name: Prepare and export an offline task
@@ -32,16 +38,20 @@ jobs:
   profiles:
     strategy:
       matrix:
-        profile: [python-tests, pdf-ocr]
+        profile: [python-tests, pdf-ocr, python, telegram, javascript, typescript, frontend, browser, fullstack, go, rust, database]
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Build profile
         run: docker build --target "${{ matrix.profile }}" --build-arg DOT_BASE_IMAGE=docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 -t dot-profile:ci .
       - name: Exercise profile without a network or project mounts
         run: >-
           docker run --rm --pull=never --network=none --read-only --cap-drop=ALL
-          --security-opt=no-new-privileges --pids-limit=64 --memory=256m --cpus=1 --user=65532:65532
-          --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m --entrypoint python -i dot-profile:ci
+          --security-opt=no-new-privileges
+          ${{ (matrix.profile == 'browser' || matrix.profile == 'fullstack') && '--init --pids-limit=192' || '--pids-limit=64' }}
+          --memory=256m --cpus=1 --user=65532:65532
+          --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --entrypoint python -i dot-profile:ci
           - "${{ matrix.profile }}" < examples/profile-smoke.py

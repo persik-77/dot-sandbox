@@ -8,7 +8,7 @@ Use this path when your ChatGPT workspace supports custom MCP servers and your P
 
 ### Guided setup (demo or prepared task)
 
-After loading the [Dot Sandbox Docker image](../README.md#download-the-dot-sandbox-docker-image) and putting the official full `tunnel-client` on `PATH`, run this from the current source checkout in an interactive terminal:
+After building the [Dot Sandbox Docker image](../README.md#check-out-the-source-and-build-the-matching-image) and putting the official full `tunnel-client` on `PATH`, run this from the current source checkout in an interactive terminal:
 
 ```sh
 sh ./dot-sandbox connect --task ./my-task
