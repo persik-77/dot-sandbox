@@ -4,12 +4,18 @@ Let an MCP client work on a disposable copy of selected Git files. Review the pa
 
 ## Quick start · v0.4.0
 
-From a trusted v0.4.0 checkout on Linux amd64 or arm64, with Python 3.11+, Git, Docker and sudo:
+Open a terminal on your Linux PC or VPS (amd64 or arm64). You'll need Python 3.11+, Git, Docker and sudo. Start in a folder that doesn't already contain a `dot-sandbox` directory.
 
 ```sh
+git clone --branch v0.4.0 https://github.com/persik-77/dot-sandbox.git
+cd dot-sandbox
 sh ./dot-sandbox --version
 sh ./dot-sandbox setup --build --smoke
 ```
+
+**Run the remaining commands from inside the `dot-sandbox` folder** unless a step says otherwise. If you already downloaded the project, skip `git clone` and open that folder first. Git's `detached HEAD` message is normal when downloading a specific release.
+
+The version command should print `Dot Sandbox 0.4.0`. [No output or “No such file or directory”?](docs/troubleshooting.md#check-your-folder)
 
 The demo needs no account. It should show a failing test, a fix, a passing test and the Git diff. Docker access is privileged; inspect the source first. Prefer a prebuilt image? See [verified archive restore](docs/compatibility.md#optional-offline-archives) if matching files are available. For signed upgrades and rollback, read the [v0.4.0 release notes](RELEASE_NOTES.md). Never trust a signing key just because it came with a download.
 

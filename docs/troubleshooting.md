@@ -1,5 +1,20 @@
 # Troubleshooting
 
+## Check your folder
+
+If `sh ./dot-sandbox --version` prints nothing or says `No such file or directory` or `cannot open ./dot-sandbox`, check where you are:
+
+```sh
+pwd
+ls -ld ./dot-sandbox
+```
+
+`./` means “in the current folder.” If the listing starts with `d`, `dot-sandbox` is a directory, not the launcher. If it's the repository you just cloned, run `cd dot-sandbox`. If the file is missing, open the folder where you downloaded or extracted the project.
+
+Inside the project, `ls -ld ./dot-sandbox` should start with `-` (a file). Run `sh ./dot-sandbox --version` again. For v0.4.0, expect `Dot Sandbox 0.4.0`.
+
+## Other issues
+
 |Symptom|Next check|
 |---|---|
 |Wrong dot program|Use sh ./dot-sandbox --help or the project shell.|
