@@ -21,7 +21,8 @@ class SumTest(unittest.TestCase):
     def test_total(self):
         self.assertEqual(total(3, 5), 8)
 """
-READ_ONLY_TOOLS = {"list_dir", "read_file", "search_text"}
+READ_ONLY_TOOLS = {"list_dir", "read_file", "search_text", "project_map", "find_symbol",
+                   "find_references", "get_dependencies", "impact_analysis", "get_outline", "review_coverage"}
 
 
 def git(repo, *args):
@@ -156,7 +157,7 @@ class ReviewIntegration(unittest.TestCase):
         self.assertEqual(rows[1]["result"]["serverInfo"], rows[3]["result"]["serverInfo"])
         for ident in (2, 4):
             tools = rows[ident]["result"]["tools"]
-            self.assertEqual(len(tools), 3)
+            self.assertEqual(len(tools), len(READ_ONLY_TOOLS))
             self.assertEqual({tool["name"] for tool in tools}, READ_ONLY_TOOLS)
             for tool in tools:
                 annotations = tool["annotations"]

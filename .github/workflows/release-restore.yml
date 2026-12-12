@@ -9,7 +9,12 @@ permissions:
 
 jobs:
   bundle:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {runner: ubuntu-latest, arch: amd64, base: 'docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64'}
+          - {runner: ubuntu-24.04-arm, arch: arm64, base: 'docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64'}
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
       - name: Build and freeze the release from this commit
@@ -24,10 +29,10 @@ jobs:
             suffix="-$profile"
             if [ "$profile" = base ]; then suffix=''; fi
             image="ghcr.io/${GITHUB_REPOSITORY,,}:$version$suffix"
-            docker build --target "$profile" --build-arg "DOT_REVISION=$GITHUB_SHA" -t "$image" .
+            docker build --target "$profile" --build-arg "DOT_REVISION=$GITHUB_SHA" --build-arg "DOT_VERSION=${version#v}" --build-arg 'DOT_BASE_IMAGE=${{ matrix.base }}' -t "$image" .
             images+=("$image")
           done
-          docker save "${images[@]}" | gzip -n > "bundle/dot-sandbox-$version-linux-amd64.tar.gz"
+          docker save "${images[@]}" | gzip -n > "bundle/dot-sandbox-$version-linux-${{ matrix.arch }}.tar.gz"
           git archive --prefix="dot-sandbox-$version/" "$GITHUB_SHA" | gzip -n > "bundle/dot-sandbox-$version-source.tar.gz"
           (cd bundle && sha256sum ./*.tar.gz > SHA256SUMS)
           sudo python3 -I -B dot.py prepare "$PWD" "$RUNNER_TEMP/own-task" --include examples/demo/sums.py \
@@ -40,25 +45,30 @@ jobs:
           (cd restore && sha256sum task.tar.gz > TASK-SHA256)
       - uses: actions/upload-artifact@v4
         with:
-          name: release-bundle
+          name: release-bundle-${{ matrix.arch }}
           path: bundle/*
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: restore-fixture
+          name: restore-fixture-${{ matrix.arch }}
           path: restore/*
           if-no-files-found: error
   restore:
     needs: bundle
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {runner: ubuntu-latest, arch: amd64, base: 'docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64'}
+          - {runner: ubuntu-24.04-arm, arch: arm64, base: 'docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64'}
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: release-bundle
+          name: release-bundle-${{ matrix.arch }}
           path: bundle
       - uses: actions/download-artifact@v4
         with:
-          name: restore-fixture
+          name: restore-fixture-${{ matrix.arch }}
           path: fixture
       - name: Restore only the archived release and task on a fresh VM
         shell: bash
@@ -69,7 +79,7 @@ jobs:
           ! docker image inspect "$base" >/dev/null 2>&1
           (cd bundle && sha256sum -c SHA256SUMS)
           (cd fixture && sha256sum -c TASK-SHA256)
-          docker load -i "bundle/dot-sandbox-$version-linux-amd64.tar.gz"
+          docker load -i "bundle/dot-sandbox-$version-linux-${{ matrix.arch }}.tar.gz"
           tar xzf "bundle/dot-sandbox-$version-source.tar.gz"
           sudo tar --numeric-owner -xzf fixture/task.tar.gz -C "$RUNNER_TEMP"
           cd "dot-sandbox-$version"
@@ -84,3 +94,5 @@ jobs:
           grep -q '^Reusing verified result:' resume.txt
           sudo python3 -I -B smoke.py
           sudo python3 -I -B tests/connect_integration.py -v
+          sudo python3 -I -B tests/review_integration.py -v
+          sudo python3 -I -B tests/project_integration.py -v

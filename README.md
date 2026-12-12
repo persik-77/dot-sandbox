@@ -10,56 +10,28 @@ Let ChatGPT Dot read, edit, and test a copy of your code on your Linux PC or VPS
 
 ## Requirements
 
-- **PC or VPS:** Linux x86‑64, Docker, Git, and Python 3.11+.
+- **PC or VPS:** Linux amd64 or arm64, Docker, Git, and Python 3.11+.
 - **Small VPS:** 1 vCPU, 2 GB RAM, and a 10 GB SSD is a suggested starting point for small Python projects. No GPU needed: the model runs in ChatGPT.
 - **ChatGPT:** You need a [ChatGPT Plus or Pro subscription with Dot access](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot). Your workspace must also allow custom MCP servers.
 
 ## Connect ChatGPT Dot to your project
 
-[Clone the repo](#clone-the-repository) → [Check dependencies](#check-dependencies) → [Run the demo](#run-the-local-demo) → [Connect Dot](#connect-dot)
+[Build from the checkout](#check-out-the-source-and-build-the-matching-image) → [Run the demo](#run-the-local-demo) → [Connect Dot](#connect-dot)
 
 The first three steps run on your machine, with no ChatGPT account or OpenAI key. If you want to use Dot, [check your tunnel access](#prepare-the-openai-tunnel) before installing dependencies so you can catch account restrictions early.
 
-### Clone the repository
+### Check out the source and build the matching image
 
-Use the same release tag for the source and images.
-
-```sh
-git clone --branch v0.2.0 https://github.com/persik-77/dot-sandbox.git
-cd dot-sandbox
-```
-
-### Check dependencies
-
-Check that `python3 --version` reports Python 3.11 or newer and that `docker info` works without `sudo`. Then load the release image below. You don't need the OpenAI tunnel client for the local demo.
-
-#### Install Docker
-
-Use an account that can run Docker and can use `sudo` to prepare a disposable task if needed. Docker access is effectively host admin access.
-
-Run `docker info` without `sudo`. If it already works, skip the installation. For a fresh install on Ubuntu 24.04, run:
+Start from this repository's trusted source checkout on Linux amd64 or arm64. Verify Python 3.11+ is available and run:
 
 ```sh
-sudo apt update
-sudo apt install docker.io
-sudo systemctl enable --now docker
+sh ./dot-sandbox setup --check
+sh ./dot-sandbox setup --build
 ```
 
-`docker.io` is the Ubuntu package for Docker Engine. Run `docker info` again without `sudo` to check that Docker works. If you get `permission denied`, see [Docker’s access setup](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user).
+If `python3` is 3.10, the launcher selects an available newer Python (for example `python3.11`). Use the preflight diagnostics; on Debian/Ubuntu, `sh ./dot-sandbox setup --install` explicitly opts in to installing prerequisites. See [Docker's access setup](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user). Docker access is effectively host admin access.
 
-#### Download the Dot Sandbox Docker image
-
-No build or registry login is needed for the download.
-
-Download the [Linux x86‑64 image bundle](https://github.com/persik-77/dot-sandbox/releases/download/v0.2.0/dot-sandbox-v0.2.0-linux-amd64.tar.gz) and [SHA256SUMS](https://github.com/persik-77/dot-sandbox/releases/download/v0.2.0/SHA256SUMS) into the checkout. The bundle contains all three profiles. If you also downloaded the release source archive, verify its entry the same way.
-
-```sh
-grep -F '  dot-sandbox-v0.2.0-linux-amd64.tar.gz' SHA256SUMS | sha256sum -c -
-sudo docker load -i dot-sandbox-v0.2.0-linux-amd64.tar.gz
-sudo docker tag ghcr.io/persik-77/dot-sandbox:v0.2.0 dot-sandbox:local
-```
-
-To build the image yourself, see [build from source](#build-from-source).
+An independently verified, matching bundle can instead be loaded with `setup --image-url HTTPS_URL --sha256 VERIFIED_DIGEST`. Both local/CI architecture lanes use the same pinned multi-architecture base by default. No future release artifact is assumed.
 
 ### Run the local demo
 
@@ -86,7 +58,7 @@ Enter both values in the terminal the first time you run `dot.py connect`, not i
 
 #### Install OpenAI’s tunnel client
 
-1. **Download.** Open [Releases → Assets](https://github.com/openai/tunnel-client/releases/latest) and download `tunnel-client-v…-linux-amd64.zip` for Linux x86‑64. Do not select a ZIP with `runtime` in its name.
+1. **Download.** Open [Releases → Assets](https://github.com/openai/tunnel-client/releases/latest) and choose the full Linux archive for your native amd64 or arm64 machine. Do not select the runtime-only ZIP.
 2. **Extract.** Unzip it on the Linux machine that will run the sandbox, then open a terminal in the extracted folder.
 3. **Install.** Run:
 
@@ -103,7 +75,7 @@ This checks the live ChatGPT connection separately from the local smoke test.
 1. **On your PC or VPS**, open a terminal in the `dot-sandbox` folder and run:
 
    ```sh
-   python3 -I -B dot.py connect
+   sh ./dot-sandbox connect
    ```
 
    On the first run, enter your tunnel ID and runtime key **in the terminal**, not in ChatGPT. Wait for `Tunnel ready and OpenAI polling succeeded`, then leave the terminal open.
@@ -116,14 +88,14 @@ This checks the live ChatGPT connection separately from the local smoke test.
 
 4. **Check the result.** On a fresh demo, the first test run should fail. Dot should change `return a - b` to `return a + b`, and the second run should report `OK`. Press **Ctrl+C** in the terminal when you’re done.
 
-For reconnecting, replacing a key, or troubleshooting, see the [remote guide](remote/README.md). The managed connection was verified on Linux x86‑64 with one personal ChatGPT workspace that allowed custom MCP access. The sandbox does not create that access for you.
+For reconnecting, replacing a key, or troubleshooting, see the [remote guide](remote/README.md). The managed connection was verified on Linux amd64 or arm64 with one personal ChatGPT workspace that allowed custom MCP access. The sandbox does not create that access for you.
 
 ## Try Dot on your own repo (optional)
 
 ### Prepare a task from your own repo
 
 ```sh
-sudo python3 -I -B dot.py prepare /path/to/source ./my-task \
+sudo sh ./dot-sandbox prepare /path/to/source ./my-task \
   --include sums.py --include test_sums.py \
   --operator-gid "$(id -g)" \
   --task 'Fix the addition regression' --check 'python -B -m unittest -q'
@@ -140,7 +112,7 @@ The group in `--operator-gid` must be trusted. Omit the flag if you will only ac
 1. **Start the tunnel.** As your normal Docker user, run:
 
    ```sh
-   python3 -I -B dot.py connect --task ./my-task
+   sh ./dot-sandbox connect --task ./my-task
    ```
 
    Pass the prepared task directory, not your original repo or the `workspace/` subdirectory. Wait for `Tunnel ready and OpenAI polling succeeded`, then leave the terminal open.
@@ -153,7 +125,7 @@ The group in `--operator-gid` must be trusted. Omit the flag if you will only ac
 Press **Ctrl+C** in the terminal to stop the tunnel. Make sure nothing else is writing to the task, then run:
 
 ```sh
-sudo python3 -I -B dot.py export ./my-task
+sudo sh ./dot-sandbox export ./my-task
 ```
 
 The command prints the results directory. It contains:
@@ -164,14 +136,14 @@ The command prints the results directory. It contains:
 
 For new tasks, export applies the patch to a fresh copy of the prepared baseline and runs the saved check in an offline, read-only snapshot. The snapshot contains source files, not project Git metadata or task notes. If a test needs to write temporary files, use `/tmp`.
 
-Run `sudo python3 -I -B dot.py export ./my-task --resume` to reuse a passing result if the inputs and artifacts still match. Otherwise, export runs the check again. Older tasks can still be exported; prepare a new task for snapshot verification and resume.
+Run `sudo sh ./dot-sandbox export ./my-task --resume` to reuse a passing result if the inputs and artifacts still match. Otherwise, export runs the check again. Older tasks can still be exported; prepare a new task for snapshot verification and resume.
 
 ### Keep control tests separate
 
 Use `--check-include` when the final test itself should not be editable by Dot. For example, with a committed `test_sums.py` that imports `sums`:
 
 ```sh
-sudo python3 -I -B dot.py prepare /path/to/source ./my-verified-task \
+sudo sh ./dot-sandbox prepare /path/to/source ./my-verified-task \
   --include sums.py --check-include test_sums.py \
   --operator-gid "$(id -g)" --task 'Fix the addition regression' \
   --check 'cd /checks && PYTHONPATH=/workspace python -B -m unittest -q test_sums'
@@ -180,6 +152,45 @@ sudo python3 -I -B dot.py prepare /path/to/source ./my-verified-task \
 Those files are not visible to the agent during editing. Export mounts them read-only at `/checks`; the check command must use them from there. This prevents edits to the test files themselves, not all ways for a bad patch to pass a test. Review the patch and log before applying them. `TASK.md` and `output/` are excluded from patches.
 
 Do not mount host home, a live checkout, production state, credentials, or the Docker socket. Give UID/GID `65532:65532` write access to the copy only. Never share that mount between mutually untrusted jobs.
+
+## Named project shell, scopes and checkpoints
+
+Register a repository with explicit committed paths, protected checks, scopes and a task. A trailing slash on a scope means descendants; without it the scope matches one exact path. `--profile` selects a local image family; override the tag with `--image`. Run the following in the project shell of this checkout, substituting your absolute repository path:
+
+```sh
+sh ./dot-sandbox shell
+# Inside the project-only shell:
+dot project add my-bot /absolute/path/to/repo \
+  --include src/bot.py --edit src/bot.py --new src/helpers/ \
+  --check-include tests/test_bot.py --check 'PYTHONPATH=/workspace/src python -B -m unittest discover -s /checks/tests -q' \
+  --profile base --mode fix --task 'Reproduce and fix the reported behavior'
+dot project list
+dot start my-bot --local
+```
+
+Exit the shell to return to your original command resolution, including Graphviz `dot`. Nothing changes your login shell, its startup files, or a global alias. To opt in to an independent user command, run `sh ./dot-sandbox setup --install-cli` without sudo. It installs only `dot-sandbox` in your user bin, never overwrites an existing file, and does not edit PATH. Then `dot-sandbox shell my-bot` opens at the saved checkout; use `dot start my-bot` inside it.
+
+`start --local` prepares a new protected copy; other starts open its named connector session. Prepare uses sudo when needed to set the isolated UID. Fix/Build/Optimize/Research provide mode-specific task rules. Review uses `--mode review --review-profile PROFILE` and no edit or creation scopes; see [Review](docs/review.md). Legacy `prepare`, `demo`, `connect`, `workspace`, `doctor` and `export` remain available.
+
+Scope checks at export are authoritative; they do not prevent an agent from editing its disposable worktree during a task. Export does not apply the agent's changes to your repository. Private token formats and obvious credential assignments are checked before sharing; there is no guarantee of finding every secret. Review selected committed bytes and stop the editor before reconnecting or checkpointing.
+
+## Sessions, checkpoints and receipts
+
+Use distinct names and distinct tunnels for simultaneous tasks. See the [remote guide](remote/README.md) for private onboarding and recovery. No credentials are needed to prepare, checkpoint, or review locally.
+
+```sh
+sudo sh ./dot-sandbox checkpoint save /absolute/task first
+sudo sh ./dot-sandbox checkpoint history /absolute/task
+sudo sh ./dot-sandbox checkpoint restore /absolute/task first /absolute/new-task
+sudo sh ./dot-sandbox export /absolute/task
+sudo sh ./dot-sandbox compare /absolute/task/result-A /absolute/other-task/result-B --verify
+sudo sh ./dot-sandbox branch /absolute/task/result-A /absolute/repo review-fix --confirm review-fix
+```
+
+Restore requires a new disposable path. Reopen the restored task and read `output/RESUME.md` and the saved progress, tasks, results and report notes if present. Notes are not a test receipt. `compare --verify` replays each saved patch in its own protected candidate with equivalent inputs, image, test command and verifier. `branch` checks the protected passing receipt and uses an isolated Git index; it creates a new local ref only after exact confirmation. It does not check out the branch or push. Use privileged task commands only as a trusted operator.
+
+Export produces `changes.patch`, `tests.log` and `result.json`. Read automatically recorded relay measurements with `dot-sandbox metrics --session my-bot`. Use `export --metrics-session my-bot` for standard configuration, or pass `--metrics` the path printed by `dot-sandbox metrics --session my-bot --path` (use this for a custom XDG directory under sudo). No metric is fabricated if no validated record is supplied. Response bytes are not tokens or billing data.
+
 
 ## Review a project without edits (optional)
 
@@ -207,11 +218,11 @@ A client on the same machine can launch the sandbox directly. No ChatGPT account
 
 ```sh
 sudo python3 -I -B smoke.py
-sudo python3 -I -B dot.py demo ./demo-task
-sudo python3 -I -B dot.py doctor ./demo-task/workspace
+sudo sh ./dot-sandbox demo ./demo-task
+sudo sh ./dot-sandbox doctor ./demo-task/workspace
 ```
 
-Point a local stdio MCP client at `sh /absolute/path/to/run.sh /absolute/path/to/demo-task/workspace`. The client must be able to traverse the host path and run Docker. Ask it to read `TASK.md`, fix the addition bug, and run the test. Then run `sudo python3 -I -B dot.py export ./demo-task` to get the patch and test log.
+Point a local stdio MCP client at `sh /absolute/path/to/run.sh /absolute/path/to/demo-task/workspace`. The client must be able to traverse the host path and run Docker. Ask it to read `TASK.md`, fix the addition bug, and run the test. Then run `sudo sh ./dot-sandbox export ./demo-task` to get the patch and test log.
 
 The smoke test checks read → failing test → patch → passing test → exact Git diff. It also checks denied reads and writes outside the workspace, a non-root UID, a read-only container root, loopback-only networking, and absence of the Docker socket. It does not configure a ChatGPT account.
 
@@ -223,4 +234,8 @@ The smoke test checks read → failing test → patch → passing test → exact
 | `python-tests` | pytest and its pinned Python dependencies | `-python-tests` |
 | `pdf-ocr` | Poppler and English Tesseract OCR | `-pdf-ocr` |
 
-Use the loaded profile image with `DOT_SANDBOX_IMAGE`, e.g. `sudo env DOT_SANDBOX_IMAGE=ghcr.io/persik-77/dot-sandbox:v0.2.0-python-tests sh run.sh /absolute/path/to/workspace`. For a source build, use `docker build --target python-tests -t dot-sandbox:python-tests .` and substitute that tag. The executor never installs dependencies at runtime. CI runs a real pytest test and renders and recognizes a fixture PDF with networking disabled. ARM64 is not tested or published.
+Use the loaded profile image with `DOT_SANDBOX_IMAGE`, e.g. `sudo env DOT_SANDBOX_IMAGE=dot-sandbox:python-tests sh run.sh /absolute/path/to/workspace`. For a source build, use `docker build --target python-tests -t dot-sandbox:python-tests .` and substitute that tag. The executor never installs dependencies at runtime. CI runs a real pytest test and renders and recognizes a fixture PDF with networking disabled. The native CI workflow exercises both amd64 and arm64; use a native image on your machine.
+
+### Offline project dependency image
+
+Point `sh ./dot-sandbox build-env --lock LOCK --wheel WHEEL --image my-bot:local` at an already available exact SHA-256 lock and explicit wheel files (repeat `--wheel` as needed). The build uses a temporary wheel-only context, an already loaded base, disabled build networking, no index and no project checkout or credentials. Select the image via `project add --image my-bot:local`. Runtime remains offline.

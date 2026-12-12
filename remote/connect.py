@@ -15,6 +15,10 @@ import tempfile
 import time
 import warnings
 
+from core import ARCHES, private
+import policy
+import sessions
+
 PLATFORM = 'https://platform.openai.com/settings/organization'
 CHATGPT = 'https://chatgpt.com/#settings/Connectors'
 DOWNLOAD = 'https://github.com/openai/tunnel-client/releases/latest'
@@ -183,24 +187,29 @@ def remove_session_containers(label, env):
         raise ConnectError('Could not verify session container cleanup; check Docker.') from None
 
 
-def session(client, root, work, image, data, state, *, persist, demo):
+def session(client, root, work, image, data, state, *, persist, demo, review_profile=None):
     env = subprocess_env(data)
     # The official CLI splits the command string. Reject punctuation that would change its structure.
-    if not all(SAFE_ARG.fullmatch(value) for value in (str(root), str(work), image)):
+    if not all(SAFE_ARG.fullmatch(value) for value in (str(root), str(work), image, str(state), sys.executable)):
         raise ConnectError('Paths and image names used by connect must not contain spaces or shell punctuation.')
     with tempfile.TemporaryDirectory(prefix='run-', dir=state) as d:
         workdir = Path(d)
         label = workdir.name
+        target = (f'{sys.executable} -I -B {root}/review.py serve {work}' if review_profile
+                  else f'sh {root}/run.sh {work}')
+        meter = f'{state}/metrics.json'
         command = (f'env -u CONTROL_PLANE_API_KEY DOT_SANDBOX_IMAGE={image} '
-                   f'DOT_SANDBOX_SESSION={label} sh {root}/run.sh {work}')
+                   f'DOT_SANDBOX_SESSION={label} {sys.executable} -I -B {root}/wire_meter.py {meter} {target}')
         profile = ['--profile', 'dot-sandbox', '--profile-dir', d]
+        sessions.journal(state, label, workdir)
         try:
-            run_tunnel(client, profile, command, workdir, data, env, state, persist, demo)
+            run_tunnel(client, profile, command, workdir, data, env, state, persist, demo, review_profile)
         finally:
-            remove_session_containers(label, {k: v for k, v in env.items() if k != 'CONTROL_PLANE_API_KEY'})
+            sessions.recover(state, lambda label: remove_session_containers(
+                label, {k: v for k, v in env.items() if k != 'CONTROL_PLANE_API_KEY'}))
 
 
-def run_tunnel(client, profile, command, workdir, data, env, state, persist, demo):
+def run_tunnel(client, profile, command, workdir, data, env, state, persist, demo, review_profile):
     quiet_call([client, 'init', '--sample', 'sample_mcp_stdio_local', *profile,
                 '--tunnel-id', data['tunnel_id'], '--mcp-command', command, '--health-listen-addr', '127.0.0.1:0'],
                env, 'Could not create a private tunnel-client profile. Install a supported full tunnel-client release.')
@@ -211,11 +220,14 @@ def run_tunnel(client, profile, command, workdir, data, env, state, persist, dem
                    '--control-plane.poll-channel=main', '--control-plane.exit-on-required-upgrade', '--log.level', 'warn'],
                   env=env, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True) as process:
         try:
+            sessions.journal(state, workdir.name, workdir, process.pid)
             wait_ready(process, url_file)
             if persist:
                 write_settings(state / 'settings.secret', data)
             prompt = ('Read sums.py and quote the return line.' if demo
                       else 'Read TASK.md and summarize the task before editing.')
+            if review_profile:
+                prompt = 'List the snapshot and read a selected source file; do not edit or execute.'
             print(f'Tunnel ready and OpenAI polling succeeded. Keep this terminal open.\n'
                   f'Open ChatGPT: {CHATGPT}\n'
                   f'Add custom MCP server → Tunnel → {data["tunnel_id"]}\n'
@@ -234,7 +246,7 @@ def run_tunnel(client, profile, command, workdir, data, env, state, persist, dem
                     process.wait()
 
 
-def connect(root, image, local_doctor, reconfigure, *, work=None):
+def connect(root, image, local_doctor, reconfigure, *, work=None, session_name=None, review_profile=None):
     def interrupted(*_):
         raise KeyboardInterrupt
 
@@ -253,33 +265,57 @@ def connect(root, image, local_doctor, reconfigure, *, work=None):
         info = state.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
             raise ConnectError('Dot Sandbox settings directory must be owned by you and mode 700.')
+        base = state
+        state = sessions.state_for(base, session_name)
         with os.fdopen(private_open(state / 'connect.lock', os.O_RDWR | os.O_CREAT), 'r+') as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ConnectError('A connect session is already running for this settings directory.') from None
             settings = None if reconfigure else read_settings(state / 'settings.secret')
-            if sp.run(['docker', 'info', '--format', '{{.OSType}}/{{.Architecture}}'], stdin=sp.DEVNULL,
-                      capture_output=True, timeout=10).stdout.strip() not in (b'linux/amd64', b'linux/x86_64'):
-                raise ConnectError('Cannot reach a Linux x86-64 Docker daemon as this user.')
+            host = sp.run(['docker', 'info', '--format', '{{.OSType}}/{{.Architecture}}'], stdin=sp.DEVNULL,
+                          capture_output=True, text=True, timeout=10).stdout.strip().split('/')
+            if len(host) != 2 or host[0] != 'linux' or ARCHES.get(host[1]) is None:
+                raise ConnectError('Cannot reach a Linux amd64 or arm64 Docker daemon as this user.')
+            sessions.recover(state, lambda label: remove_session_containers(label, subprocess_env_without_key()))
             if sp.run(['docker', 'image', 'inspect', image], stdin=sp.DEVNULL, stdout=sp.DEVNULL,
                       stderr=sp.DEVNULL, timeout=10).returncode:
-                raise ConnectError(f'Image is not loaded. Download the release bundle or build the image: {RELEASES}')
-            demo = work is None
+                raise ConnectError(f'Image is not loaded. Build it from this source checkout or load an independently verified matching bundle.')
+            demo = work is None and not review_profile
             if demo:
                 work = demo_workspace(root, state)
-            local_doctor(work, None)
+            if review_profile:
+                import review
+                review.selected_snapshot(review.load_profile(review_profile))
+                work = Path(review_profile)
+            else:
+                policy.workspace(work)
+                local_doctor(work, None)
             data = settings or prompt_settings()
-            session(client, root, work, image, data, state, persist=settings is None, demo=demo)
+            try:
+                with sessions.tunnel_guard(base, data['tunnel_id'], owner=state):
+                    session(client, root, work, image, data, state, persist=settings is None,
+                            demo=demo, review_profile=review_profile)
+            except BlockingIOError:
+                raise ConnectError('That tunnel is already active in another local session.') from None
     except KeyboardInterrupt:
         print('\nTunnel stopped.', flush=True)
         return 130
     except ConnectError as exc:
         print(f'dot-sandbox connect: {exc}', file=sys.stderr)
         return 1
-    except (OSError, ValueError, sp.SubprocessError) as exc:
+    except ValueError as exc:
+        print(f'dot-sandbox connect: {exc}', file=sys.stderr)
+        return 1
+    except (OSError, sp.SubprocessError) as exc:
         print(f'dot-sandbox connect: {type(exc).__name__}; check the local tools and private settings directory.', file=sys.stderr)
         return 1
     finally:
         signal.signal(signal.SIGTERM, previous)
     return 0
+def subprocess_env_without_key():
+    return {k: os.environ[k] for k in ('HOME', 'PATH', 'LANG', 'LC_ALL', 'DOCKER_HOST', 'DOCKER_CONTEXT') if k in os.environ}
+
+
+def connect_review(root, image, name, profile, reconfigure=False):
+    return connect(root, image, None, reconfigure, session_name=name, review_profile=profile)
