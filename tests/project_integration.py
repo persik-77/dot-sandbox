@@ -41,6 +41,10 @@ PATCH = (b"diff --git a/src/app.py b/src/app.py\n--- a/src/app.py\n+++ b/src/app
 
 class Local(unittest.TestCase):
     def setUp(self):
+        # Default fixtures belong to the test process. Operator tests set their own IDs.
+        self.enterContext(patch.dict(os.environ))
+        for key in ("SUDO_UID", "SUDO_GID", "SUDO_USER"):
+            os.environ.pop(key, None)
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="dot-project-ci-")))
         self.repo = self.base / "repo"
         self.repo.mkdir()
