@@ -189,6 +189,37 @@ class ConnectTest(unittest.TestCase):
         self.assertEqual(json.loads(config.read_text())['runtime_key'].encode(), GOOD)
         self.assertFalse(list(self.state.glob('run-*')))
 
+    def test_named_sessions_overlap_and_preserve_unrelated_client(self):
+        def start(terminal, tunnel):
+            terminal.until(b'Tunnel ID (hidden):')
+            terminal.enter(tunnel)
+            terminal.until(b'Platform runtime key (hidden):')
+            terminal.enter(GOOD)
+            terminal.until(b'Tunnel ready and OpenAI polling succeeded')
+
+        alternate = b'tunnel_1123456789abcdef0123456789abcdef'
+        with self.terminal('--session', 'first') as first:
+            start(first, TUNNEL)
+            first_state = self.state / 'sessions/first'
+            first_run, = first_state.glob('run-*/pid')
+            with self.terminal('--session', 'second') as second:
+                start(second, alternate)
+                second_state = self.state / 'sessions/second'
+                second_run, = second_state.glob('run-*/pid')
+                self.assertNotEqual(first_run.parent, second_run.parent)
+                self.assertTrue((first_state / 'settings.secret').exists())
+                self.assertTrue((second_state / 'settings.secret').exists())
+                with self.terminal('--session', 'third') as third:
+                    third.until(b'Tunnel ID (hidden):')
+                    third.enter(TUNNEL)
+                    third.until(b'Platform runtime key (hidden):')
+                    third.enter(GOOD)
+                    third.until(b'already active')
+                    self.assertEqual(third.process.wait(timeout=10), 1)
+                self.assertIsNone(first.process.poll())
+            self.assertTrue(first_run.exists())
+            self.assertIsNone(first.process.poll())
+
     def test_non_interactive_setup_refuses_prompt(self):
         p = sp.run(DOT, stdin=sp.DEVNULL, env=self.env, capture_output=True, timeout=30)
         self.assertEqual(p.returncode, 1)

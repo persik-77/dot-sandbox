@@ -97,7 +97,14 @@ def protected(parent):
     (work / 'sums.py').write_text('broken again\n')
     run([*DOT, 'export', str(target), '--resume'], ok=1)
     assert set(target.glob('result-*')) > repaired
-    print('Protected tests, patch-bound receipt and resume invalidation: OK', flush=True)
+    assert all({f.name for f in directory.iterdir()} == {'changes.patch', 'tests.log', 'result.json'} for directory in receipts)
+    clean, = repaired - receipts
+    failed, = [p for p in receipts if p != passed]
+    compared = run([*DOT, 'compare', str(failed), str(clean), '--verify'], ok=1,
+                   capture_output=True, text=True)
+    records = json.loads(compared.stdout)
+    assert records['same_inputs'] and [v['reverified_exit'] for v in records['variants']] == [1, 0]
+    print('Protected tests, patch-bound receipt, compare and resume invalidation: OK', flush=True)
 
 
 def stop(p):

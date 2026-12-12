@@ -5,3 +5,4 @@
 !.dockerignore
 !LICENSE
 !NOTICE
+# Deny by default; project dependency contexts are constructed separately.

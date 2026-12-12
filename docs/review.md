@@ -1,10 +1,10 @@
 # Review a committed snapshot in ChatGPT Dot
 
-Review exposes a manually published, read-only snapshot of **one** Git project. It exposes `list_dir`, `read_file`, and `search_text` only. It cannot run commands, edit files, or see your live checkout. An answer is limited to the snapshot and the paths and lines actually read.
+Review exposes a manually published, read-only snapshot of **one** Git project. It exposes only read-only tools: `list_dir`, `read_file`, `search_text`, `project_map`, `find_symbol`, `find_references`, `get_dependencies`, `impact_analysis`, `get_outline`, and `review_coverage`. It cannot run commands, edit files, or see your live checkout. An answer is limited to the snapshot and the paths and lines actually read.
 
 ## 1. Publish the tiny demo locally
 
-Start with a fresh checkout that contains `review.py` and `run.sh`. Follow the [README](../README.md#download-the-dot-sandbox-docker-image) to verify and load the published Linux x86-64 image as `dot-sandbox:local`. You need Git, Python 3.11+, and Docker access as your local operator. The runner mounts only the published snapshot and its own server script, read-only, with networking disabled inside the container.
+Start from this source checkout. Follow the [README](../README.md#local-setup) to build the matching native Linux amd64 or arm64 image locally as `dot-sandbox:local`. Use `python3.11` (or later) explicitly if `python3` still points to 3.10. You need Git, Python 3.11+, and Docker access as your local operator. The runner mounts only the published snapshot and trusted Review code, read-only, with networking disabled inside the container.
 
 From the checkout root, check the exact files and bytes at the current commit:
 
@@ -90,7 +90,22 @@ The profile directory is temporary and owner-only. The runtime key is passed onl
 ## 3. Verify in ChatGPT and stop
 
 1. In [ChatGPT Plugins](https://chatgpt.com/plugins), choose **Add → Add custom MCP server**, set **Connection → Tunnel**, and select the new Review tunnel. Set **Authentication → No authentication** for this tunneled stdio target: the private Secure MCP Tunnel already authenticates the connection and the local target has no HTTP endpoint or OAuth layer. Do not use this setting for a public Server URL. Name the connector distinctly (for example **Dot Sandbox Review**), confirm the warning, choose **Create as a plugin**, then **Connect** if prompted. Do not edit the existing writable connector.
-2. In your private Dot chat, select only that connector and ask: “List `examples/demo`, read up to eight lines of `examples/demo/sums.py`, and search that file for `return`. Quote only the return line and give its path, line number and snapshot revision. Do not edit or run anything.” Compare the response to `git show` and the published revision. Only `list_dir`, `read_file` and `search_text` should be available.
+2. In your private Dot chat, select only that connector and ask: “List `examples/demo`, read up to eight lines of `examples/demo/sums.py`, and search that file for `return`. Quote only the return line and give its path, line number and snapshot revision. Do not edit or run anything.” Compare the response to `git show` and the published revision. All listed tools should be read-only; calls to patch or exec should be unavailable.
 3. When finished, disable or disconnect the test connector, press **Ctrl+C** in the terminal to stop the client and its stdio session, and revoke the dedicated test key in Platform. Remove the test connector/tunnel if no longer needed. No persistent local key file needs to be kept.
 
 To refresh Review, commit the intended source, inspect the exact selected bytes, set `approved_revision` to that full commit hash, and run `update` again. The running process will not switch snapshots. Stop and restart the tunnel client to make a new session use the newly published revision; use a new dedicated restricted key if you revoked the old one.
+
+
+## Evidence and handing a finding to Fix
+
+Python declarations and imports use AST when parsing succeeds. JavaScript, TypeScript, Go, and Rust use lexical evidence; references are candidates, not a resolved runtime call graph. `review_coverage` returns observed full line ranges, snippet bytes, prior MCP response bytes and elapsed seconds for the current process. Listing and indexing do not count as a file read. Exclusions and missing selections are reported by `update`, with reasons such as unsupported extension, symlink, excluded path or non-text content; an identical approved snapshot is reused. Serve refuses a profile whose revision or include set differs from the published manifest. A failed update leaves its prior generation on disk; restore that generation's approved profile to serve it again.
+
+To hand off selected findings from the published revision into a new disposable Fix task, run:
+
+```sh
+sudo sh ./dot-sandbox review-fix /absolute/review.json /absolute/new-task \
+  --finding examples/demo/sums.py:2 --task 'Correct the return value' \
+  --check-include tests/independent_check.py --check 'python -I -B /checks/tests/independent_check.py'
+```
+
+Substitute actual committed protected checks outside the selected Review files. The handoff verifies snapshot bytes against the approved commit and scopes edits to files containing the chosen findings. Use a separate writable tunnel for that new task.

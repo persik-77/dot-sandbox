@@ -13,11 +13,20 @@ import ssl
 import stat
 import subprocess as sp
 import tempfile
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 FROM = Path(__file__).resolve().parent
+if __name__ == '__main__' and sys.version_info < (3, 11):
+    os.execvp('sh', ['sh', str(FROM / 'dot-sandbox'), *sys.argv[1:]])
+sys.path.insert(0, str(FROM))
+if __name__ == '__main__':
+    sys.modules['dot'] = sys.modules[__name__]
+import policy
+from core import ARCHES, bounded_read
 IMAGE = os.environ.get('DOT_SANDBOX_IMAGE', 'dot-sandbox:local')
 UID = 65532
 FLAGS = ['--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
@@ -47,8 +56,11 @@ def clean_path(name):
 
 
 def git(workspace, *args, data=None):
-    return sp.run(['git', '-c', f'safe.directory={workspace}', '-c', 'core.hooksPath=/dev/null',
-                   '-C', str(workspace), *args], input=data, capture_output=True, check=True, timeout=30).stdout
+    return sp.run(['git', '--no-replace-objects', '-c', f'safe.directory={workspace}', '-c', 'core.hooksPath=/dev/null',
+                   '-C', str(workspace), *args], input=data, capture_output=True, check=True, timeout=30,
+                  env={**{k: v for k, v in os.environ.items() if not k.startswith('GIT_')},
+                       'GIT_ALLOW_PROTOCOL': '', 'GIT_CONFIG_NOSYSTEM': '1',
+                       'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_NO_LAZY_FETCH': '1'}).stdout
 
 
 def source_files(repo, revision, names):
@@ -69,6 +81,7 @@ def source_files(repo, revision, names):
         if not OID.fullmatch(oid) or int(git(repo, 'cat-file', '-s', oid)) > MAX_FILE:
             raise SetupError(f'Unexpected file size or object: {path}')
         data = git(repo, 'cat-file', 'blob', oid)
+        policy.scan(data)
         blobs.append((path, data, fields[0] == b'100755'))
         if sum(len(b) for _, b, _ in blobs) > 64 * 1024 * 1024:
             raise SetupError('Selected inputs exceed 64 MiB')
@@ -89,7 +102,13 @@ def write_blobs(directory, blobs):
         dest.chmod(0o755 if executable else 0o644)
 
 
-def stage(target, blobs, origin, request, check, *, operator_gid=None, checks=()):
+def stage(target, blobs, origin, request, check, *, operator_gid=None, checks=(),
+          scopes=None, image=None, mode='fix'):
+    from projects import rules
+    if mode == 'review':
+        raise SetupError('Use review.py for read-only Review tasks')
+    for _, data, _ in (*blobs, *checks):
+        policy.scan(data)
     if os.getuid() != 0:
         raise SetupError('Run prepare/demo as root via sudo to set the isolated workspace UID')
     target = target.absolute()
@@ -106,7 +125,9 @@ def stage(target, blobs, origin, request, check, *, operator_gid=None, checks=()
             + ''.join(f'    {line}\n' for line in check.splitlines()) + note
             + '\n## Working rules\n\nStay within the task. For a bug, reproduce it before changing code. '
               'Do not weaken checks to make them pass. Review the Git diff and save notes in output/: '
-              'what changed, which checks actually ran, and what was not verified.\n', encoding='utf-8')
+              'what changed, which checks actually ran, and what was not verified.\n\n'
+            + rules(mode) + ('\n\nEdit/create scopes: ' + json.dumps(scopes) if scopes is not None else '')
+            + '\n', encoding='utf-8')
         (work / 'output').mkdir()
         git(work, 'init', '-q', '-b', 'main', '--template=')
         git(work, 'add', '--all')
@@ -119,7 +140,8 @@ def stage(target, blobs, origin, request, check, *, operator_gid=None, checks=()
         with open(manifest, 'x', encoding='utf-8', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
             f.write(json.dumps({'baseline': baseline, 'source_commit': origin,
                                 'files': [str(p) for p, _, _ in blobs], 'check': check,
-                                'snapshot': True, 'protected_checks': blob_hashes(checks),
+                                'snapshot': True, 'binding': 'patch-snapshot', 'protected_checks': blob_hashes(checks),
+                                'scopes': scopes, 'image': image, 'mode': mode, 'request': request,
                                 'baseline_files': blob_hashes(blobs)}, indent=2) + '\n')
         if operator_gid is not None:
             os.chown(target, 0, operator_gid)
@@ -204,7 +226,7 @@ export GIT_INDEX_FILE=/tmp/index GIT_OBJECT_DIRECTORY=/tmp/objects
 export GIT_ALTERNATE_OBJECT_DIRECTORIES=/workspace/.git/objects
 git read-tree BASELINE
 git -c core.hooksPath=/dev/null add -A -- . ':!output' ':!TASK.md'
-git diff --cached --no-ext-diff --no-textconv --binary BASELINE -- . ':!output' ':!TASK.md'
+git diff --cached --no-ext-diff --no-textconv --no-renames --binary BASELINE -- . ':!output' ':!TASK.md'
 '''
 
 
@@ -223,8 +245,8 @@ def verify_inputs(directory, entries):
         raise SetupError('Prepared verification files have changed; prepare a new task')
 
 
-def image_id():
-    result = sp.run(['docker', 'image', 'inspect', '--format', '{{.Id}}', IMAGE],
+def image_id(image=None):
+    result = sp.run(['docker', 'image', 'inspect', '--format', '{{.Id}}', image or IMAGE],
                     capture_output=True, text=True, timeout=10)
     digest = result.stdout.strip()
     if result.returncode or not re.fullmatch(r'sha256:[a-f0-9]{64}', digest):
@@ -264,7 +286,18 @@ def check_patch(task, work, diff, data, image, checks):
         return docker(candidate, data['check'], timeout=90, image=image, checks=checks)
 
 
-def export(target, *, resume=False):
+def private_write(path, data):
+    with open(path, 'xb', opener=lambda value, flags: os.open(value, flags, 0o600)) as stream:
+        stream.write(data)
+
+
+def verifier_digest():
+    return sha(b''.join((FROM / module).read_bytes() for module in
+                        ('dot.py', 'policy.py', 'results.py', 'core.py')))
+
+
+def export(target, *, resume=False, metrics=None):
+    started = time.monotonic()
     work, data = task_data(target)
     task = work.parent
     checks = None
@@ -275,20 +308,24 @@ def export(target, *, resume=False):
             verify_inputs(checks, data['protected_checks'])
     elif resume:
         raise SetupError('Resume requires a task created by the current prepare/demo command')
-    image = image_id()
+    image = image_id(data.get('image'))
     diff = docker(work, DIFF.replace('BASELINE', data['baseline']), image=image)
     if diff.returncode:
         raise SetupError(f'Could not export Git patch (exit {diff.returncode}); workspace was not changed')
+    if data.get('scopes') is not None:
+        policy.scope_patch(diff.stdout, data['baseline_files'], **data['scopes'], cwd=task)
+    policy.scan(b'\n'.join(line[1:] for line in diff.stdout.splitlines()
+                          if line.startswith(b'+') and not line.startswith(b'+++')))
     identity = {'schema': 1, 'source_commit': data.get('source_commit'), 'baseline_commit': data['baseline'],
                 'patch_sha256': sha(diff.stdout), 'check': data['check'], 'image_id': image,
-                'verifier_sha256': sha(Path(__file__).read_bytes()),
+                'verifier_sha256': verifier_digest(),
                 'binding': 'patch-snapshot' if data.get('snapshot') else 'legacy-live-workspace',
                 'baseline_files': data.get('baseline_files', {}), 'protected_checks': data.get('protected_checks', {})}
-    if resume and (previous := matching_receipt(task, identity)) is not None:
+    if resume and metrics is None and (previous := matching_receipt(task, identity)) is not None:
         print(f'Reusing verified result: {previous}')
         return 0
     out = Path(tempfile.mkdtemp(prefix='result-', dir=task))
-    (out / 'changes.patch').write_bytes(diff.stdout)
+    private_write(out / 'changes.patch', diff.stdout)
     try:
         result = check_patch(task, work, diff.stdout, data, image, checks)
         log = result.stdout + result.stderr
@@ -296,9 +333,18 @@ def export(target, *, resume=False):
     except sp.TimeoutExpired as exc:
         log = (exc.stdout or b'') + (exc.stderr or b'') + b'\nVerification timed out.\n'
         outcome = {'test_exit': None, 'timed_out': True}
-    (out / 'tests.log').write_bytes(log)
+    private_write(out / 'tests.log', log)
     receipt = out / '.result.tmp'
-    receipt.write_text(json.dumps({**identity, **outcome, 'test_log_sha256': sha(log)}, indent=2) + '\n')
+    count = None
+    if metrics is not None:
+        measured = json.loads(bounded_read(metrics, 8192, private_file=True))
+        if (measured.get('workspace_sha256') != sha(os.fsencode(work))
+                or type(measured.get('mcp_context_bytes')) is not int or measured['mcp_context_bytes'] < 0):
+            raise SetupError('MCP metrics do not match this workspace')
+        count = measured['mcp_context_bytes']
+    row = {**identity, **outcome, 'test_log_sha256': sha(log), 'mcp_context_bytes': count,
+           'elapsed_seconds': round(time.monotonic() - started, 3)}
+    private_write(receipt, (json.dumps(row, indent=2) + '\n').encode())
     receipt.replace(out / 'result.json')
     print(f"Results: {out} (test exit {outcome['test_exit']})")
     return int(outcome['test_exit'] != 0)
@@ -367,25 +413,47 @@ def remote_doctor(url, token_file, ca, path, expected):
     print('Workspace: expected demo content read through authenticated MCP')
 
 
-def local_doctor(work, version):
-    if platform.machine() not in ('x86_64', 'amd64'):
-        raise SetupError('Host architecture is not x86-64; ARM64 has not been verified')
+def local_doctor(work, version, image=None):
+    arch = ARCHES.get(platform.machine())
+    if not arch:
+        raise SetupError('Expected an amd64 or arm64 host')
     host = sp.check_output(['docker', 'info', '--format', '{{.OSType}}/{{.Architecture}}'], text=True, timeout=10).strip()
-    if host not in ('linux/x86_64', 'linux/amd64'):
-        raise SetupError('Expected a Linux x86-64 Docker daemon')
-    info = json.loads(sp.check_output(['docker', 'image', 'inspect', IMAGE], timeout=10))[0]
+    components = host.split('/')
+    if len(components) != 2 or components[0] != 'linux' or ARCHES.get(components[1]) != arch:
+        raise SetupError('Expected a native Linux Docker daemon')
+    info = json.loads(sp.check_output(['docker', 'image', 'inspect', image or IMAGE], timeout=10))[0]
     tag = info['Config'].get('Labels', {}).get('org.opencontainers.image.version') if info['Config'].get('Labels') else None
-    if info['Architecture'] != 'amd64' or info['Os'] != 'linux' or (version is not None and tag != version):
+    if info['Architecture'] != arch or info['Os'] != 'linux' or (version is not None and tag != version):
         raise SetupError('Image OS, architecture or version does not match; use the documented image')
     print(f'Docker: {host}; image: {info["Id"]}; release: {tag or "unlabelled local build"}')
-    result = docker(work, 'test "$(id -u)" = 65532 && f=$(mktemp /workspace/.doctor.XXXXXX) && rm "$f"', writable=True)
+    result = docker(work, 'test "$(id -u)" = 65532 && f=$(mktemp /workspace/.doctor.XXXXXX) && rm "$f"', writable=True, image=image)
     if result.returncode:
         raise SetupError('Docker/image available, but UID 65532 could not create and remove a workspace file')
     print('Workspace: writable by the non-root executor')
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    if len(sys.argv) > 1:
+        operation, argv = sys.argv[1], sys.argv[2:]
+        try:
+            if operation in {'project', 'shell', 'start', 'review-fix'}:
+                import projects
+                return projects.parser(operation, argv)
+            if operation in {'setup', 'build-env', 'checkpoint'}:
+                import importlib
+                module = {'setup': 'setup_cli', 'build-env': 'build_env', 'checkpoint': 'checkpoints'}[operation]
+                return importlib.import_module(module).main(argv)
+            if operation == 'metrics':
+                import sessions
+                return sessions.metrics_main(argv)
+            if operation in {'compare', 'branch'}:
+                import results
+                return results.main(operation, argv)
+        except (SetupError, ValueError, OSError, sp.SubprocessError) as exc:
+            print('dot-sandbox: ' + (str(exc) if isinstance(exc, (ValueError, SetupError)) else type(exc).__name__),
+                  file=sys.stderr)
+            return 1
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Also: setup, project, shell, start, review-fix, checkpoint, compare, branch, build-env, metrics.')
     sub = parser.add_subparsers(dest='operation', required=True)
     prep = sub.add_parser('prepare')
     prep.add_argument('repo', type=Path)
@@ -395,16 +463,27 @@ def main():
     prep.add_argument('--check-include', action='append', default=[], help='copy a committed test file for export only')
     prep.add_argument('--task', required=True)
     prep.add_argument('--check', required=True)
+    from projects import MODES, IMAGE_NAME, scope_list
+    prep.add_argument('--mode', choices=MODES, default='fix')
+    prep.add_argument('--image')
+    prep.add_argument('--scoped', action='store_true')
+    prep.add_argument('--edit', action='append', default=[])
+    prep.add_argument('--new', action='append', default=[])
     prep.add_argument('--operator-gid', type=int, help='allow this trusted group to open the task with connect')
     demo = sub.add_parser('demo')
     demo.add_argument('target', type=Path)
     demo.add_argument('--operator-gid', type=int, help=argparse.SUPPRESS)
     connect = sub.add_parser('connect', help='set up or reconnect the private ChatGPT tunnel')
     connect.add_argument('--reconfigure', action='store_true', help='replace the saved tunnel ID or runtime key')
+    connect.add_argument('--session', help='use a named private tunnel session')
+    connect.add_argument('--image')
     connect.add_argument('--task', type=Path, help='use a protected task from prepare instead of the demo')
     sub.add_parser('workspace', help='print the validated disposable workspace path').add_argument('target', type=Path)
     export_parser = sub.add_parser('export')
     export_parser.add_argument('target', type=Path)
+    metric_flags = export_parser.add_mutually_exclusive_group()
+    metric_flags.add_argument('--metrics', type=Path, help='optional measured local MCP session report')
+    metric_flags.add_argument('--metrics-session', help='include the named session’s latest matching MCP measurements')
     export_parser.add_argument('--resume', action='store_true', help='reuse a verified receipt only for unchanged inputs')
     doctor = sub.add_parser('doctor')
     doctor.add_argument('workspace', type=Path, nargs='?')
@@ -417,6 +496,9 @@ def main():
     a = parser.parse_args()
     try:
         gid = getattr(a, 'operator_gid', None)
+        image = getattr(a, 'image', None)
+        if image is not None and not IMAGE_NAME.fullmatch(image):
+            raise SetupError('Invalid local image name')
         if gid is not None and not 0 < gid < 2**32 - 1:
             raise SetupError('Expected a non-root operator group')
         if a.operation == 'prepare':
@@ -427,7 +509,11 @@ def main():
             repo = a.repo.resolve(strict=True)
             commit, blobs = source_files(repo, a.revision, a.include)
             checks = source_files(repo, commit, a.check_include)[1] if a.check_include else ()
-            stage(a.target, blobs, commit, a.task, a.check, operator_gid=gid, checks=checks)
+            scopes = ({'editable': scope_list(a.edit, clean_path, a.check_include),
+                       'new': scope_list(a.new, clean_path, a.check_include)}
+                      if a.scoped or a.edit or a.new else None)
+            stage(a.target, blobs, commit, a.task, a.check, operator_gid=gid, checks=checks,
+                  scopes=scopes, image=image, mode=a.mode)
         elif a.operation == 'demo':
             names = ('sums.py', 'test_sums.py', 'README.md')
             stage(a.target, [(Path(n), (FROM / 'examples/demo' / n).read_bytes(), False) for n in names],
@@ -438,9 +524,14 @@ def main():
             except PermissionError as exc:
                 raise SetupError('Cannot access the task; prepare it with --operator-gid for this user') from exc
             return runpy.run_path(str(FROM / 'remote/connect.py'))['connect'](
-                FROM, IMAGE, local_doctor, a.reconfigure, work=work)
+                FROM, image or IMAGE, lambda w, v: local_doctor(w, v, image), a.reconfigure,
+                work=work, session_name=a.session)
         elif a.operation == 'export':
-            return export(a.target, resume=a.resume)
+            metric = a.metrics
+            if a.metrics_session:
+                from sessions import metrics_file
+                metric, _ = metrics_file(a.metrics_session)
+            return export(a.target, resume=a.resume, metrics=metric)
         elif a.operation == 'workspace':
             print(task_data(a.target)[0])
         else:
@@ -452,9 +543,9 @@ def main():
                 local_doctor(a.workspace.resolve(strict=True), a.version)
             if a.url:
                 remote_doctor(a.url, a.token_file, a.ca_file, a.file, a.expect)
-    except SetupError as exc:
+    except (SetupError, ValueError) as exc:
         parser.exit(1, f'dot-sandbox: {exc}\n')
-    except (OSError, ValueError, sp.SubprocessError) as exc:
+    except (OSError, sp.SubprocessError) as exc:
         parser.exit(1, f'dot-sandbox: {type(exc).__name__}; check permissions, input paths and local tools\n')
     return 0
 

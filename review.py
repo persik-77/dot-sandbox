@@ -13,6 +13,11 @@ import sys
 import tempfile
 import uuid
 
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT if ROOT != Path('/') else Path('/review-lib')))
+import intelligence
+import policy
+
 OID = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})\Z")
 COMPONENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 BLOCKED = frozenset("""
@@ -42,7 +47,7 @@ def safe_path(name, *, source=False):
         stem = part.lower().removesuffix(".py").strip("_")
         if not stem or BLOCKED.intersection(re.split(r"[._-]+", stem)):
             return False
-    return not source or PurePosixPath(name).suffix == ".py"
+    return not source or PurePosixPath(name).suffix in intelligence.LANG
 
 
 def text_source(data):
@@ -70,7 +75,7 @@ def load_profile(path):
         raise ValueError("Specify 1–64 explicit eligible paths; no project-root selection or globs")
     if not isinstance(approved, str) or not OID.fullmatch(approved):
         raise ValueError("Set approved_revision to the full commit hash after reviewing its selected bytes")
-    return repo, store, list(dict.fromkeys(inc)), approved
+    return repo, store, sorted(set(inc)), approved
 
 
 def git(repo, *args, limit=4096):
@@ -92,34 +97,66 @@ def git(repo, *args, limit=4096):
 
 def committed_sources(repo, revision, includes):
     tree = git(repo, "ls-tree", "-r", "-z", "-l", revision, "--", *includes, limit=MAX_TREE)
-    files, total = {}, 0
+    files, total, found, skipped = {}, 0, set(), []
     for entry in tree.split(b"\0")[:-1]:
         fields, raw_name = entry.split(b"\t", 1)
         mode, kind, oid, size = fields.split()
+        matched = {path for path in includes if raw_name == os.fsencode(path)
+                   or raw_name.startswith(os.fsencode(path + "/"))}
+        if not matched:
+            continue
+        found.update(matched)
         try:
             name = raw_name.decode("utf-8")
         except UnicodeDecodeError:
+            skipped.append(("[non-UTF-8 path]", "invalid_path_encoding"))
             continue
+
+        def omit(reason):
+            shown = name
+            try:
+                policy.scan(raw_name)
+                if any(ord(ch) < 32 or ord(ch) == 127 for ch in name) or len(name) > 240:
+                    shown = "[redacted path]"
+            except ValueError:
+                shown = "[redacted path]"
+            skipped.append((shown, reason))
+
+        if mode == b"120000":
+            omit("symlink")
+        elif mode == b"160000" or kind == b"commit":
+            omit("submodule")
+        elif mode not in (b"100644", b"100755") or kind != b"blob":
+            omit("not_a_regular_file")
+        elif not safe_path(name):
+            omit("excluded_or_invalid_path")
+        elif not safe_path(name, source=True):
+            omit("unsupported_source_extension")
+        else:
+            pass
         if mode not in (b"100644", b"100755") or kind != b"blob" or not safe_path(name, source=True):
             continue
-        if not any(name == path or name.startswith(path + "/") for path in includes):
-            continue
         if int(size) > MAX_FILE:
-            raise ValueError("Selected Python source exceeds the per-file limit")
+            raise ValueError("Selected source exceeds the per-file limit")
         blob = git(repo, "cat-file", "blob", oid.decode("ascii"), limit=MAX_FILE)
         if len(blob) != int(size):
             raise ValueError("Git blob length mismatch")
         try:
             text_source(blob)
         except ValueError:
+            omit("binary_or_invalid_utf8")
             continue
+        policy.scan(blob)
         total += len(blob)
         if total > MAX_TOTAL or len(files) >= MAX_FILES:
             raise ValueError("Selected source exceeds the snapshot size or file-count limit")
         files[name] = blob
+    missing = sorted(set(includes) - found)
+    skipped_paths = [{"path": path, "reason": reason} for path, reason in sorted(set(skipped))]
     if not files:
-        raise ValueError("No eligible committed Python text files")
-    return files
+        raise ValueError("No eligible committed source text files; " +
+                         json.dumps({"missing": missing, "skipped": skipped_paths}))
+    return files, missing, skipped_paths
 
 
 def pointer(store):
@@ -164,18 +201,24 @@ def update(config):
             old = pointer(store)
         except FileNotFoundError:
             old = None
+        prior = None
         if old is not None:
-            with (old / "manifest.json").open("rb") as stream:
-                prior = json.loads(stream.read(MAX_MANIFEST + 1))
+            prior = json.loads(open_member(old, "manifest.json", MAX_MANIFEST))
             if prior.get("project") != project:
                 raise ValueError("Store already belongs to a different project")
-        files = committed_sources(repo, revision, includes)
-        manifest = {"version": 1, "project": project, "revision": revision,
+        files, missing, skipped = committed_sources(repo, revision, includes)
+        if missing or skipped:
+            print("Review exclusions: " + json.dumps({"missing": missing, "skipped": skipped}), file=sys.stderr)
+        manifest = {"version": 1, "project": project, "revision": revision, "include": sorted(includes),
+                    "missing": missing, "skipped": skipped,
                     "files": [{"path": name, "bytes": len(data), "sha256": digest(data)}
                               for name, data in sorted(files.items())]}
         manifest_bytes = (json.dumps(manifest, separators=(",", ":"), sort_keys=True) + "\n").encode()
         if len(manifest_bytes) > MAX_MANIFEST:
             raise ValueError("Snapshot manifest exceeds size limit")
+        if prior == manifest:
+            arm(old)  # Do not silently reuse a damaged snapshot.
+            return revision, len(files)
         ident = uuid.uuid4().hex
         build = Path(tempfile.mkdtemp(prefix=".build-", dir=store))
         new_pointer = store / (".current-" + ident)
@@ -222,12 +265,14 @@ def open_member(root, name, limit):
 
 
 def selected_snapshot(config):
-    repo, store, _, _ = config
+    repo, store, includes, approved = config
     check_store(store)
     snapshot = pointer(store)
     manifest = json.loads(open_member(snapshot, "manifest.json", MAX_MANIFEST))
     if not isinstance(manifest, dict) or manifest.get("project") != digest(os.fsencode(repo)):
         raise ValueError("Store already belongs to a different project")
+    if manifest.get("revision") != approved or manifest.get("include") != sorted(includes):
+        raise ValueError("Publish an approved snapshot for this exact revision and selection before serving")
     return snapshot
 
 
@@ -272,6 +317,7 @@ TOOLS = [
                             "path": {**PATH, "default": "."}, "offset": OFFSET, "limit": LIMIT},
                            ["query"])},
 ]
+TOOLS += intelligence.specs(schema, PATH, LIMIT, OFFSET)
 TOOL_SCHEMAS = {spec["name"]: spec["inputSchema"] for spec in TOOLS}
 for spec in TOOLS:
     spec["annotations"] = {"readOnlyHint": True, "openWorldHint": False}
@@ -354,8 +400,10 @@ def invoke(name, args, files):
 
 
 def send(message):
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", **message}, separators=(",", ":")) + "\n")
+    wire = json.dumps({"jsonrpc": "2.0", **message}, separators=(",", ":")) + "\n"
+    sys.stdout.write(wire)
     sys.stdout.flush()
+    return len(wire.encode("utf-8"))
 
 
 def fail(ident, code, message):
@@ -364,28 +412,36 @@ def fail(ident, code, message):
 
 def serve_mcp(snapshot):
     revision, files = arm(snapshot)
+    index = intelligence.Index(files)
     initialized = ready = False
+
+    def counted(message):
+        index.wire_bytes += send(message)
+
+    def rejected(ident, code, message):
+        counted({"id": ident, "error": {"code": code, "message": message}})
+
     stream = sys.stdin.buffer
     while raw := stream.readline(MAX_REQUEST + 1):
         if len(raw) > MAX_REQUEST:
             while not raw.endswith(b"\n") and (raw := stream.readline(MAX_REQUEST + 1)):
                 pass
-            fail(None, -32700, "Request too large")
+            rejected(None, -32700, "Request too large")
             continue
         try:
             request = json.loads(raw.decode("utf-8"))
         except (ValueError, RecursionError):
-            fail(None, -32700, "Parse error")
+            rejected(None, -32700, "Parse error")
             continue
         if not isinstance(request, dict):
-            fail(None, -32600, "Invalid Request")
+            rejected(None, -32600, "Invalid Request")
             continue
         ident = request.get("id")
         method = request.get("method")
         notify = "id" not in request
         valid_id = type(ident) in (str, int)
         if request.get("jsonrpc") != "2.0" or not isinstance(method, str) or not (notify or valid_id):
-            fail(ident if valid_id else None, -32600, "Invalid Request")
+            rejected(ident if valid_id else None, -32600, "Invalid Request")
             continue
         params = request.get("params", {})
         if notify:
@@ -393,7 +449,7 @@ def serve_mcp(snapshot):
                 ready = True
             continue
         if not isinstance(params, dict):
-            fail(ident, -32602, "Invalid params")
+            rejected(ident, -32602, "Invalid params")
             continue
         if method == "initialize":
             version = params.get("protocolVersion")
@@ -402,41 +458,45 @@ def serve_mcp(snapshot):
             if (not isinstance(version, str) or
                     not isinstance(params.get("capabilities"), dict) or not isinstance(client, dict) or
                     not all(isinstance(client.get(key), str) for key in ("name", "version"))):
-                fail(ident, -32602, "Invalid initialize params")
+                rejected(ident, -32602, "Invalid initialize params")
                 continue
             initialized = True
             result = {"protocolVersion": version if version in FORMATS else FORMATS[0],
                       "capabilities": {"tools": {"listChanged": False}},
-                      "serverInfo": {"name": "dot-local-review", "version": "0.1.0"}}
+                      "serverInfo": {"name": "dot-local-review", "version": "0.3.0"},
+                      "instructions": "Review only. Inspect the approved snapshot, cite file and line evidence, "
+                                      "and state what was not read or verified. Do not edit or execute source."}
         elif method == "ping":
             result = {}
         elif method not in ("tools/list", "tools/call"):
-            fail(ident, -32601, "Method not found")
+            rejected(ident, -32601, "Method not found")
             continue
         elif not ready:
-            fail(ident, -32002, "Server not initialized")
+            rejected(ident, -32002, "Server not initialized")
             continue
         elif method == "tools/list":
             if params.get("cursor") is not None:
-                fail(ident, -32602, "Invalid cursor")
+                rejected(ident, -32602, "Invalid cursor")
                 continue
             result = {"tools": TOOLS}
         else:
             name = params.get("name")
             if not isinstance(name, str) or name not in TOOL_SCHEMAS:
-                fail(ident, -32602, "Unknown tool")
+                rejected(ident, -32602, "Unknown tool")
                 continue
             try:
                 args = arguments(name, params.get("arguments", {}))
             except ValueError as exc:
-                fail(ident, -32602, str(exc))
+                rejected(ident, -32602, str(exc))
                 continue
             try:
-                output = {"revision": revision, **invoke(name, args, files)}
+                payload = index.query(name, args) if name in intelligence.TOOLS else invoke(name, args, files)
+                index.observed(name, payload)
+                output = {"revision": revision, **payload}
                 result = {"content": [{"type": "text", "text": json.dumps(output, ensure_ascii=True)}]}
             except ValueError as exc:
                 result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
-        send({"id": ident, "result": result})
+        counted({"id": ident, "result": result})
 
 
 def main():
@@ -551,7 +611,7 @@ def self_test(*, container=False):
         try:
             init(original)
             assert [x["name"] for x in request(original, "tools/list")["result"]["tools"]] == [
-                "read_file", "list_dir", "search_text"]
+                "read_file", "list_dir", "search_text", *intelligence.TOOLS]
             assert result(call(original, "list_dir", {}))["entries"] == [
                 {"name": "src", "type": "directory"}, {"name": "tests", "type": "directory"}]
             assert result(call(original, "search_text", {"query": "version-one"}))["matches"][0]["line"] == 1
