@@ -1,0 +1,12 @@
+{
+  "python": "pytest --version && ruff --version && mypy --version",
+  "telegram": "python -c 'import aiogram, pyrogram, redis'",
+  "javascript": "node -v && npm -v && pnpm -v",
+  "typescript": "tsc -v && eslint -v && vitest --version",
+  "frontend": "node -e \"for(const n of ['react','next','vite']) require.resolve(n)\"",
+  "browser": "chromium --version && playwright --version",
+  "fullstack": "python --version && pytest --version && node -v && chromium --version && playwright --version",
+  "go": "go version",
+  "rust": "cargo --version && rustc --version",
+  "database": "sqlite3 :memory: 'EXPLAIN QUERY PLAN SELECT 1;'"
+}

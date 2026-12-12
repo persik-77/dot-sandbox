@@ -20,13 +20,13 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def receipt(task, out):
+def receipt(task, out, *, require_suite=False):
     import dot
     work, manifest = dot.task_data(task)
     root = work.parent
     out = out.absolute()
     out_info = out.lstat()
-    if (out.parent.resolve() != root or not out.name.startswith("result-")
+    if (out.parent.resolve() != root.resolve() or not out.name.startswith("result-")
             or not stat.S_ISDIR(out_info.st_mode) or out_info.st_uid != 0 or out_info.st_mode & 0o077):
         raise ValueError("Choose a protected result directory in this task")
     kwargs = {"owner": 0, "private_file": True}
@@ -36,6 +36,8 @@ def receipt(task, out):
     expected = {"baseline_commit": manifest["baseline"], "source_commit": manifest["source_commit"],
                 "check": manifest["check"], "baseline_files": manifest["baseline_files"],
                 "protected_checks": manifest["protected_checks"]}
+    if record.get("schema")==2:
+        expected["scopes"] = manifest.get("scopes")
     if (record.get("binding") != "patch-snapshot"
             or any(record.get(k) != v for k, v in expected.items())
             or record.get("patch_sha256") != digest(patch)
@@ -46,13 +48,27 @@ def receipt(task, out):
         dot.verify_inputs(root / "checks", manifest["protected_checks"])
     if manifest.get("scopes") is not None:
         scope_patch(patch, manifest["baseline_files"], **manifest["scopes"], cwd=root)
+    from compare import evidence_kind
+    kind=evidence_kind(manifest['check'],log,record['test_exit'])
+    if 'evidence' in record and record['evidence']!=kind:
+        raise ValueError('Receipt evidence does not match the saved command and log')
+    if require_suite:
+        if kind!='suite' or record.get('evidence')!='suite' or not manifest['protected_checks']:
+            raise ValueError('A conclusive protected test suite is required')
+        if manifest.get('scopes') is not None:
+            import checkpoints
+            key=record.get('checkpoint','')
+            if not key.endswith('-tests-passed') or checkpoints.resume(task,key)[3]['files']!=record.get('tested_files'):
+                raise ValueError('Missing or inconsistent tested checkpoint')
     return record, patch, log
 
 
 def comparison(rows):
-    a, b = rows
-    fields = ("source_commit", "baseline_files", "protected_checks", "check", "image_id", "verifier_sha256")
-    if any(a.get(k) != b.get(k) for k in fields):
+    if len(rows) < 2:
+        raise ValueError("Compare at least two variants")
+    a = rows[0]
+    fields = ("source_commit", "baseline_files", "protected_checks", "check", "scopes", "image_id", "verifier_sha256")
+    if any(a.get(k) != b.get(k) for b in rows[1:] for k in fields):
         raise ValueError("Variants must have identical source, protected inputs, check, verifier and image")
     return {"same_inputs": True, "variants": [{k: row.get(k) for k in (
         "patch_sha256", "test_exit", "elapsed_seconds", "mcp_context_bytes")} for row in rows]}
@@ -123,10 +139,35 @@ def main(operation, argv):
     if operation == "compare":
         p.add_argument("first", type=Path)
         p.add_argument("second", type=Path)
-        p.add_argument("--verify", action="store_true", help="run both protected checks before comparing")
+        p.add_argument("others", nargs="*", type=Path)
+        p.add_argument("--verify", action="store_true", help="replay all protected variants")
         a = p.parse_args(argv)
-        pairs = [(out, *receipt(out.parent, out)) for out in (a.first, a.second)]
+        from verify import summary, transitions, evidence
+        pairs = [(out, *receipt(out.parent, out)) for out in (a.first, a.second, *a.others)]
         compare = comparison([row for _, row, _, _ in pairs])
+        first = summary(pairs[0][3])
+        from compare import evidence_kind
+        def loss(change):
+            return bool(change['missing'] or change.get('count_loss'))
+        lost=False
+        scopes = []
+        for variant, (out, record, patch, log) in zip(compare["variants"], pairs):
+            _, manifest = dot.task_data(out.parent)
+            scopes.append(manifest.get("scopes"))
+            if scopes[-1] != scopes[0]:
+                raise ValueError("Variants have different edit scopes")
+            stats = summary(log)
+            rows = evidence(out.parent,manifest["baseline"],record["image_id"],patch,manifest)
+            stats['conclusive'] &= evidence_kind(record['check'],log,record['test_exit'])=='suite'
+            variant["regressions"] = rows["unit"]["regression"] if rows else None
+            variant['test_transitions']={k:v['regression'] for k,v in (rows or {}).items()
+                                         if k.startswith('unit') or k in ('integration','performance')}
+            lost |= any(loss(change) for change in variant['test_transitions'].values())
+            variant["performance_ratio"] = rows.get("performance",{}).get("wall_ratio") if rows else None
+            variant["result"] = out.name
+            variant.update(stats, changed_files=sum(line.startswith(b"diff --git ") for line in patch.splitlines()),
+                           relative_to_first=transitions(first,stats))
+            lost |= loss(variant['relative_to_first'])
         if a.verify:
             for index, (out, record, patch, _) in enumerate(pairs):
                 work, data = dot.task_data(out.parent)
@@ -136,8 +177,24 @@ def main(operation, argv):
                 protected = work.parent / "checks" if data["protected_checks"] else None
                 check = dot.check_patch(work.parent, work, patch, data, image, protected)
                 compare["variants"][index]["reverified_exit"] = check.returncode
+                log = check.stdout + check.stderr
+                import policy
+                policy.scan(log)
+                replay=summary(log)
+                replay['conclusive'] &= evidence_kind(record['check'],log,check.returncode)=='suite'
+                variant=compare['variants'][index]
+                variant['reverified_tests']=replay
+                for label,reference in [('recorded',variant),('first',first),('first_replay',compare['variants'][0]['reverified_tests'])]:
+                    change=transitions(reference,replay)
+                    variant['replay_vs_'+label]=change
+                    lost |= loss(change)
         print(json.dumps(compare, indent=2))
-        if a.verify and any(row["reverified_exit"] != 0 for row in compare["variants"]):
+        if lost or any(row['test_exit']==0 and not row['conclusive'] for row in compare['variants']):
+            return 1
+        if a.verify and any(row["reverified_exit"] != 0 or not row["reverified_tests"]["conclusive"]
+                            for row in compare["variants"]):
+            return 1
+        if not a.verify and any(not row["conclusive"] for row in compare["variants"]):
             return 1
     else:
         p.add_argument("result", type=Path)
@@ -148,6 +205,8 @@ def main(operation, argv):
         if a.confirm != a.branch:
             raise ValueError("Explicitly confirm the exact branch name with --confirm NAME")
         record, patch, _ = receipt(a.result.parent, a.result)
+        if record.get('evidence')!='suite':
+            raise ValueError('Branch creation requires conclusive suite evidence')
         if dot.verifier_digest() != record.get("verifier_sha256"):
             raise ValueError("The trusted verifier differs; export a new result first")
         print(create_branch(a.repo, a.branch, a.confirm, record, patch))

@@ -1,18 +1,46 @@
 # Dot Sandbox
 
+Let an MCP client work on a disposable copy of selected Git files. Review the patch and test log before changing your checkout. The Docker executor runs offline; building images and connecting a remote client are separate networked steps.
+
+## Quick start · v0.4.0
+
+From a trusted v0.4.0 checkout on Linux amd64 or arm64, with Python 3.11+, Git, Docker and sudo:
+
+```sh
+sh ./dot-sandbox --version
+sh ./dot-sandbox setup --build --smoke
+```
+
+The demo needs no account. It should show a failing test, a fix, a passing test and the Git diff. Docker access is privileged; inspect the source first. Prefer a prebuilt image? See [verified archive restore](docs/compatibility.md#optional-offline-archives) if matching files are available. For signed upgrades and rollback, read the [v0.4.0 release notes](RELEASE_NOTES.md). Never trust a signing key just because it came with a download.
+
+![Dot Sandbox](docs/cover.svg)
+
+**0.4.0 operator guide** · [First project](docs/quickstart.md) · [Architecture](docs/architecture.md) · [Commands](docs/reference.md) · [Client adapters](docs/integrations.md) · [Compatibility and updates](docs/compatibility.md) · [Troubleshooting](docs/troubleshooting.md)
+
+Run `sh ./dot-sandbox --help` for all commands. In an interactive terminal the bare launcher opens the dashboard.
+
+|Mode|Agent access|Operator decision|
+|---|---|---|
+|Review|Read selected snapshot files only|Check findings and evidence|
+|Fix|Edit a disposable copy|Review minimal patch and protected checks|
+|Build|Edit and add within approved export scope|Check new behavior and contracts|
+|Optimize|Measure and change a disposable implementation|Compare performance and correctness|
+
+The agent cannot modify the original checkout through these mounts. Writable tasks can execute untrusted code inside the offline container. Export scope controls what can be accepted. Never include secrets. Inspect all artifacts before sharing or applying them.
+
+Try the [offline bot](examples/python-bot/), [React form](examples/react/) or [full-stack calculator](examples/fullstack/).
+
+[Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Social preview artwork](docs/social-preview.svg)
+
 [![smoke](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml)
 
-Let ChatGPT Dot read, edit, and test a copy of your code on your Linux PC or VPS. Review the patch and test results before applying any changes to your original files.
-
 [Coding Tools MCP](https://github.com/xyTom/coding-tools-mcp) runs in an offline Docker container; OpenAI Secure MCP Tunnel connects ChatGPT without opening an inbound port.
-
-> **Tested with ChatGPT Dot:** In one run, Dot fixed a bug through MCP without launching Codex. All four tests passed on an independent rerun. The shared 5-hour and weekly usage limits showed no visible change. [See the test notes](docs/dot-mcp-usage.md).
 
 ## Requirements
 
 - **PC or VPS:** Linux amd64 or arm64, Docker, Git, and Python 3.11+.
-- **Small VPS:** 1 vCPU, 2 GB RAM, and a 10 GB SSD is a suggested starting point for small Python projects. No GPU needed: the model runs in ChatGPT.
-- **ChatGPT:** You need a [ChatGPT Plus or Pro subscription with Dot access](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot). Your workspace must also allow custom MCP servers.
+- **Storage:** Allow room for Docker layers, build cache and task copies. Web profiles include substantial dependencies.
+- **Optional ChatGPT connection:** Requires Dot access and a workspace that allows custom MCP servers and tunnels.
 
 ## Connect ChatGPT Dot to your project
 
@@ -25,13 +53,13 @@ The first three steps run on your machine, with no ChatGPT account or OpenAI key
 Start from this repository's trusted source checkout on Linux amd64 or arm64. Verify Python 3.11+ is available and run:
 
 ```sh
-sh ./dot-sandbox setup --check
 sh ./dot-sandbox setup --build
+sh ./dot-sandbox setup --check
 ```
 
 If `python3` is 3.10, the launcher selects an available newer Python (for example `python3.11`). Use the preflight diagnostics; on Debian/Ubuntu, `sh ./dot-sandbox setup --install` explicitly opts in to installing prerequisites. See [Docker's access setup](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user). Docker access is effectively host admin access.
 
-An independently verified, matching bundle can instead be loaded with `setup --image-url HTTPS_URL --sha256 VERIFIED_DIGEST`. Both local/CI architecture lanes use the same pinned multi-architecture base by default. No future release artifact is assumed.
+`setup --check` also checks the local image, so it can fail before the first build. For an offline install, [load and tag the matching core image](docs/compatibility.md#optional-offline-archives).
 
 ### Run the local demo
 
@@ -88,7 +116,7 @@ This checks the live ChatGPT connection separately from the local smoke test.
 
 4. **Check the result.** On a fresh demo, the first test run should fail. Dot should change `return a - b` to `return a + b`, and the second run should report `OK`. Press **Ctrl+C** in the terminal when you’re done.
 
-For reconnecting, replacing a key, or troubleshooting, see the [remote guide](remote/README.md). The managed connection was verified on Linux amd64 or arm64 with one personal ChatGPT workspace that allowed custom MCP access. The sandbox does not create that access for you.
+For reconnecting, replacing a key, or troubleshooting, see the [remote guide](remote/README.md). The sandbox does not grant account access.
 
 ## Try Dot on your own repo (optional)
 
@@ -227,6 +255,17 @@ Point a local stdio MCP client at `sh /absolute/path/to/run.sh /absolute/path/to
 The smoke test checks read → failing test → patch → passing test → exact Git diff. It also checks denied reads and writes outside the workspace, a non-root UID, a read-only container root, loopback-only networking, and absence of the Docker socket. It does not configure a ChatGPT account.
 
 ## Offline profiles
+
+Run `sh ./dot-sandbox env list` to see local targets. For a saved project use `sh ./dot-sandbox env auto NAME` to preview the selection, then add `--build` on a trusted build machine with registry access. This builds a toolchain, not arbitrary dependencies from your checkout. The named project uses the inspected image ID only after offline checks. Review keeps its read-only runner.
+
+|Source build target|Additional tools|
+|---|---|
+|python / telegram|pytest, Ruff and mypy / also aiogram, Pyrogram and Redis client|
+|javascript / typescript|Node, npm and pnpm / also TypeScript, ESLint and Vitest|
+|frontend / browser / fullstack|React, Next and Vite / also Playwright and Chromium / combined with Python tests|
+|go / rust / database|Go / Rust and Cargo / SQLite CLI|
+
+The web profiles include a read-only dependency tree for both bundled examples. See the [offline build commands](examples/fullstack/). Native build and runtime limitations are listed in [compatibility](docs/compatibility.md). The following original profiles remain available:
 
 | Profile | Extra tools | Image tag suffix |
 |---|---|---|

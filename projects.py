@@ -21,6 +21,8 @@ MODES = {
     "research": "Inspect the available evidence. Separate observations, unknowns and hypotheses. Do not claim unrun checks.",
 }
 PROFILES = {"base": "dot-sandbox:local", "python-tests": "dot-sandbox:python-tests", "pdf-ocr": "dot-sandbox:pdf-ocr"}
+import environments
+PROFILES.update(environments.PROFILES)
 IMAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,200}\Z")
 
 
@@ -49,6 +51,10 @@ def scope_list(values, check_path, protected):
 
 def add(a):
     import dot
+    from policy import scan
+    scan(a.task.encode())
+    if a.check:
+        scan(a.check.encode())
     key = name(a.name)
     repo = a.repo.resolve(strict=True)
     if a.mode == "review":
@@ -75,11 +81,13 @@ def add(a):
     if a.mode != "review" and (not (editable or new) or not a.task.strip()):
         raise ValueError("Supply the task and explicit --edit and/or --new scopes")
     p = profiles() / (key + ".json")
-    with locked(p.with_suffix(".lock")):
+    with locked(state_root()/'clean.lock',wait=False), locked(p.with_suffix(".lock")):
         if p.exists():
             raise ValueError("Project name already exists")
         atomic_json(p, dict(repo=str(repo), revision=a.revision, include=a.include, editable=editable,
                             new=new, protected=a.check_include, check=a.check, image=image,
+                            wizard=getattr(a, "wizard", False), omit=getattr(a, "exclude", []),
+                            recommended_profile=getattr(a,'recommended_profile',a.profile),
                             profile=a.profile, mode=a.mode, task=a.task,
                             review_profile=str(rp) if a.mode == "review" else None))
     print("Saved project:", key)
@@ -100,6 +108,13 @@ def prepare_task(key, config, target, request=None):
 
 def start(a):
     key, p = name(a.name), profile(a.name)
+    if p.get("wizard"):
+        from init_wizard import drift
+        drift(p)
+        if p["mode"] != "review":
+            from verify import doctor
+            if doctor(key) and not a.accept_failing_baseline:
+                raise ValueError("Baseline checks failed. Inspect dot doctor, then explicitly pass --accept-failing-baseline.")
     if p["mode"] == "review":
         import review
         config = review.load_profile(p["review_profile"])
@@ -194,6 +209,7 @@ def parser(operation, argv):
     elif operation == "start":
         p.add_argument("name")
         p.add_argument("--local", action="store_true", help="prepare locally without launching a tunnel")
+        p.add_argument("--accept-failing-baseline", action="store_true",help="start despite observed baseline failures")
         p.add_argument("--session")
         p.add_argument("--reconfigure", action="store_true")
         p.set_defaults(handler=start)

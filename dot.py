@@ -105,6 +105,8 @@ def write_blobs(directory, blobs):
 def stage(target, blobs, origin, request, check, *, operator_gid=None, checks=(),
           scopes=None, image=None, mode='fix'):
     from projects import rules
+    policy.scan(request.encode())
+    policy.scan(check.encode())
     if mode == 'review':
         raise SetupError('Use review.py for read-only Review tasks')
     for _, data, _ in (*blobs, *checks):
@@ -149,6 +151,9 @@ def stage(target, blobs, origin, request, check, *, operator_gid=None, checks=()
     except BaseException:
         shutil.rmtree(target)
         raise
+    if scopes is not None:
+        from lifecycle import save
+        save(target, "initial")
     print(f'Workspace: {work}')
     print(f'Baseline: {baseline}')
 
@@ -161,15 +166,20 @@ def blob_hashes(blobs):
     return {str(path): {'sha256': sha(data), 'executable': executable} for path, data, executable in blobs}
 
 
+_pinned_task: Path | None = None  # Only the administrative context can supply this exact Path object.
+
+
 def protected_workspace(target):
-    if target.is_symlink():
+    pinned = target is _pinned_task and target is not None
+    if not pinned and target.is_symlink():
         raise SetupError('Use the prepared task directory, not a symlink')
-    target = target.resolve(strict=True)
+    if not pinned:
+        target = target.resolve(strict=True)
     work = target / 'workspace'
     manifest = target / 'task.json'
     if not manifest.exists() or not work.exists():
         raise SetupError('Not a protected task from prepare/demo')
-    td, mf, ws = target.lstat(), manifest.lstat(), work.lstat()
+    td, mf, ws = target.stat() if pinned else target.lstat(), manifest.lstat(), work.lstat()
     if (not stat.S_ISDIR(td.st_mode) or td.st_uid != 0 or td.st_mode & 0o022
             or not stat.S_ISREG(mf.st_mode) or mf.st_uid != 0 or mf.st_mode & 0o077
             or not stat.S_ISDIR(ws.st_mode) or ws.st_uid != UID):
@@ -255,17 +265,44 @@ def image_id(image=None):
 
 
 def matching_receipt(task, identity):
-    for path in sorted(task.glob('result-*')):
+    return _matching_result(task, identity)
+
+
+def _matching_result(task, identity, *, fresh=None):
+    from compare import evidence_kind
+    paths = sorted(task.glob('result-*'))
+    kind = 'suite' if fresh is None else 'exit-only'
+    if fresh is not None and paths:
+        # Only deduplicate against the latest output, never an older outcome.
+        try:
+            times = {p: p.lstat().st_mtime_ns for p in paths}
+            latest = max(times.values())
+            paths = [p for p in paths if times[p] == latest]
+            if len(paths) != 1:
+                return None
+        except OSError:
+            return None
+    for path in paths:
         if path.is_symlink() or not path.is_dir():
             continue
         try:
-            record = json.loads((path / 'result.json').read_bytes())
-            if (isinstance(record, dict) and record.get('test_exit') == 0
+            options = dict(owner=0,private_file=True)
+            record = json.loads(bounded_read(path/'result.json',512*1024,**options))
+            if not isinstance(record,dict) or record.get('evidence') != kind:
+                continue
+            log = bounded_read(path/'tests.log',9*1024*1024,**options)
+            patch = bounded_read(path/'changes.patch',9*1024*1024,**options)
+            if (record.get('test_exit') == 0
                     and all(record.get(key) == value for key, value in identity.items())
-                    and sha((path / 'changes.patch').read_bytes()) == identity['patch_sha256']
-                    and sha((path / 'tests.log').read_bytes()) == record.get('test_log_sha256')):
+                    and sha(patch) == identity['patch_sha256']
+                    and sha(log) == record.get('test_log_sha256')
+                    and (fresh is None or fresh == (patch,log))
+                    and kind==evidence_kind(identity['check'],log,record['test_exit'])):
+                if kind=='suite' and identity.get('scopes') is not None:
+                    from results import receipt
+                    receipt(task,path,require_suite=True)
                 return path
-        except (OSError, ValueError):
+        except (OSError, ValueError, SetupError, KeyError):
             continue  # Incomplete or damaged results are never reused.
     return None
 
@@ -283,7 +320,13 @@ def check_patch(task, work, diff, data, image, checks):
                              image=image, input_bytes=diff)
             if applied.returncode:
                 raise SetupError('The exported patch could not be applied to the prepared baseline')
-        return docker(candidate, data['check'], timeout=90, image=image, checks=checks)
+        tested = None
+        if data.get('scopes') is not None:
+            from checkpoints import collect
+            tested = collect(candidate)
+        result = docker(candidate, data['check'], timeout=90, image=image, checks=checks)
+        result.tested_files = tested
+        return result
 
 
 def private_write(path, data):
@@ -293,7 +336,7 @@ def private_write(path, data):
 
 def verifier_digest():
     return sha(b''.join((FROM / module).read_bytes() for module in
-                        ('dot.py', 'policy.py', 'results.py', 'core.py')))
+                        ('dot.py', 'policy.py', 'results.py', 'core.py', 'verify.py', 'compare.py', 'checkpoints.py')))
 
 
 def export(target, *, resume=False, metrics=None):
@@ -309,30 +352,50 @@ def export(target, *, resume=False, metrics=None):
     elif resume:
         raise SetupError('Resume requires a task created by the current prepare/demo command')
     image = image_id(data.get('image'))
+    from storage import fingerprint
+    workspace_hash = fingerprint(work) if data.get('scopes') is not None else None
     diff = docker(work, DIFF.replace('BASELINE', data['baseline']), image=image)
     if diff.returncode:
         raise SetupError(f'Could not export Git patch (exit {diff.returncode}); workspace was not changed')
     if data.get('scopes') is not None:
         policy.scope_patch(diff.stdout, data['baseline_files'], **data['scopes'], cwd=task)
-    policy.scan(b'\n'.join(line[1:] for line in diff.stdout.splitlines()
-                          if line.startswith(b'+') and not line.startswith(b'+++')))
-    identity = {'schema': 1, 'source_commit': data.get('source_commit'), 'baseline_commit': data['baseline'],
+    policy.patch_scan(diff.stdout)
+    identity = {'schema': 2, 'scopes': data.get('scopes'),
+                'source_commit': data.get('source_commit'), 'baseline_commit': data['baseline'],
                 'patch_sha256': sha(diff.stdout), 'check': data['check'], 'image_id': image,
                 'verifier_sha256': verifier_digest(),
                 'binding': 'patch-snapshot' if data.get('snapshot') else 'legacy-live-workspace',
                 'baseline_files': data.get('baseline_files', {}), 'protected_checks': data.get('protected_checks', {})}
     if resume and metrics is None and (previous := matching_receipt(task, identity)) is not None:
-        print(f'Reusing verified result: {previous}')
+        saved = json.loads(bounded_read(previous/'result.json',512*1024,owner=0,private_file=True))
+        print(f"Reusing verified result: {previous} ({saved['evidence']})")
         return 0
-    out = Path(tempfile.mkdtemp(prefix='result-', dir=task))
-    private_write(out / 'changes.patch', diff.stdout)
+    tested = None
     try:
         result = check_patch(task, work, diff.stdout, data, image, checks)
+        tested = getattr(result,'tested_files',None)
         log = result.stdout + result.stderr
         outcome = {'test_exit': result.returncode}
     except sp.TimeoutExpired as exc:
         log = (exc.stdout or b'') + (exc.stderr or b'') + b'\nVerification timed out.\n'
         outcome = {'test_exit': None, 'timed_out': True}
+    policy.scan(log)
+    from compare import evidence_kind
+    kind = evidence_kind(data['check'],log,outcome['test_exit'])
+    outcome['evidence'] = kind
+    if resume and metrics is None and kind == 'exit-only':
+        identical = _matching_result(task, identity, fresh=(diff.stdout,log))
+        if identical is not None:
+            print(f'Check reran (exit-only); identical output: {identical}')
+            return 0
+    out = Path(tempfile.mkdtemp(prefix='result-', dir=task))
+    private_write(out / 'changes.patch', diff.stdout)
+    if kind=='suite' and data.get('scopes') is not None:
+        if tested is None:
+            raise SetupError('No frozen candidate for scoped export')
+        from lifecycle import save
+        outcome['tested_files'] = blob_hashes([(Path(n),body,x) for n,(body,x) in tested.items()])
+        outcome['checkpoint'] = save(task,'tests-passed',tested=tested)
     private_write(out / 'tests.log', log)
     receipt = out / '.result.tmp'
     count = None
@@ -343,11 +406,12 @@ def export(target, *, resume=False, metrics=None):
             raise SetupError('MCP metrics do not match this workspace')
         count = measured['mcp_context_bytes']
     row = {**identity, **outcome, 'test_log_sha256': sha(log), 'mcp_context_bytes': count,
+           'workspace_sha256': workspace_hash if workspace_hash and fingerprint(work)==workspace_hash else None,
            'elapsed_seconds': round(time.monotonic() - started, 3)}
     private_write(receipt, (json.dumps(row, indent=2) + '\n').encode())
     receipt.replace(out / 'result.json')
-    print(f"Results: {out} (test exit {outcome['test_exit']})")
-    return int(outcome['test_exit'] != 0)
+    print(f"Results: {out} (test exit {outcome['test_exit']}; evidence: {kind})")
+    return int(kind not in ('suite','exit-only'))
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -433,9 +497,16 @@ def local_doctor(work, version, image=None):
 
 
 def main():
+    import cli040
+    if len(sys.argv) == 1 and sys.stdin.isatty() and sys.stdout.isatty():
+        import dashboard
+        return dashboard.main([])
     if len(sys.argv) > 1:
         operation, argv = sys.argv[1], sys.argv[2:]
         try:
+            if operation in cli040.NEW or (
+                    operation == 'doctor' and len(argv) == 1 and cli040.named(argv[0])):
+                return cli040.dispatch(operation, argv)
             if operation in {'project', 'shell', 'start', 'review-fix'}:
                 import projects
                 return projects.parser(operation, argv)
@@ -449,13 +520,16 @@ def main():
             if operation in {'compare', 'branch'}:
                 import results
                 return results.main(operation, argv)
-        except (SetupError, ValueError, OSError, sp.SubprocessError) as exc:
+        except (SetupError, ValueError, OSError, sp.SubprocessError, EOFError, KeyError) as exc:
             print('dot-sandbox: ' + (str(exc) if isinstance(exc, (ValueError, SetupError)) else type(exc).__name__),
                   file=sys.stderr)
             return 1
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Also: setup, project, shell, start, review-fix, checkpoint, compare, branch, build-env, metrics.')
+    parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
-    prep = sub.add_parser('prepare')
+    parser.add_argument('--version', action='version', version='Dot Sandbox 0.4.0')
+    for command, help_text in cli040.HELP.items():
+        sub.add_parser(command, help=help_text)
+    prep = sub.add_parser('prepare', help='prepare an isolated task')
     prep.add_argument('repo', type=Path)
     prep.add_argument('target', type=Path)
     prep.add_argument('--revision', default='HEAD')
@@ -470,7 +544,7 @@ def main():
     prep.add_argument('--edit', action='append', default=[])
     prep.add_argument('--new', action='append', default=[])
     prep.add_argument('--operator-gid', type=int, help='allow this trusted group to open the task with connect')
-    demo = sub.add_parser('demo')
+    demo = sub.add_parser('demo', help='create the addition demo')
     demo.add_argument('target', type=Path)
     demo.add_argument('--operator-gid', type=int, help=argparse.SUPPRESS)
     connect = sub.add_parser('connect', help='set up or reconnect the private ChatGPT tunnel')
@@ -479,14 +553,15 @@ def main():
     connect.add_argument('--image')
     connect.add_argument('--task', type=Path, help='use a protected task from prepare instead of the demo')
     sub.add_parser('workspace', help='print the validated disposable workspace path').add_argument('target', type=Path)
-    export_parser = sub.add_parser('export')
+    export_parser = sub.add_parser('export', help='export a checked patch')
     export_parser.add_argument('target', type=Path)
     metric_flags = export_parser.add_mutually_exclusive_group()
     metric_flags.add_argument('--metrics', type=Path, help='optional measured local MCP session report')
     metric_flags.add_argument('--metrics-session', help='include the named session’s latest matching MCP measurements')
     export_parser.add_argument('--resume', action='store_true', help='reuse a verified receipt only for unchanged inputs')
-    doctor = sub.add_parser('doctor')
-    doctor.add_argument('workspace', type=Path, nargs='?')
+    doctor = sub.add_parser('doctor', help='diagnose a project or workspace')
+    doctor.add_argument('workspace', type=Path, nargs='?', metavar='NAME_OR_WORKSPACE',
+                        help='named project baseline or a prepared disposable workspace')
     doctor.add_argument('--version')
     doctor.add_argument('--url')
     doctor.add_argument('--token-file', type=Path)
