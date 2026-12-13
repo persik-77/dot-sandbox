@@ -13,6 +13,12 @@ ls -ld ./dot-sandbox
 
 Inside the project, `ls -ld ./dot-sandbox` should start with `-` (a file). Run `sh ./dot-sandbox --version` again. For v0.4.0, expect `Dot Sandbox 0.4.0`.
 
+## Tunnels access required
+
+If [OpenAI Platform → Tunnels](https://platform.openai.com/settings/organization/tunnels) shows **Tunnels access required**, check that you selected the organization linked to your ChatGPT workspace. Ask the organization owner for access. If you own the organization and still see the message, [contact OpenAI Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
+
+[Return to tunnel setup](../README.md#prepare-the-openai-tunnel)
+
 ## Other issues
 
 |Symptom|Next check|
