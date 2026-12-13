@@ -4,7 +4,7 @@ Let ChatGPT Dot fix a bug and run tests on a copy of your code on a Linux PC or 
 
 ## How it works
 
-**Choose files** → **Dot edits a copy in Docker** → **Run an independent check** → **Decide what to apply**
+**Choose files** → **Dot edits a copy in Docker** → **Test the changes** → **Decide what to apply**
 
 [Quick start](#quick-start) · [Connect ChatGPT Dot](#connect-chatgpt-dot) · [Use your own project](#use-your-own-project) · [FAQ](#faq) · [Advanced features](#advanced-features)
 
@@ -25,7 +25,14 @@ sh ./dot-sandbox --version
 sh ./dot-sandbox setup --build --smoke
 ```
 
-**Run the remaining commands from inside the `dot-sandbox` folder** unless a step says otherwise. If you already downloaded the project, skip `git clone` and open that folder first. Git's `detached HEAD` message is normal when downloading a specific release.
+**Run the remaining commands inside `dot-sandbox`** unless a step says otherwise.
+
+<details>
+<summary>Why does Git say “detached HEAD”?</summary>
+
+You downloaded a specific release (v0.4.0) rather than a development branch. This is normal. Continue with `cd dot-sandbox`.
+
+</details>
 
 The version command should print `Dot Sandbox 0.4.0`. [No output or “No such file or directory”?](docs/troubleshooting.md#check-your-folder)
 
@@ -39,9 +46,7 @@ You need access to Dot and a ChatGPT workspace that allows custom MCP servers an
 
 ### Prepare the OpenAI tunnel
 
-Open [OpenAI Platform → Tunnels](https://platform.openai.com/settings/organization/tunnels) and check that you can create a tunnel or use an existing one linked to your ChatGPT workspace. If you see **Tunnels access required**, first make sure you’ve selected the right organization in OpenAI Platform. If you’re not the owner, ask the owner for access. If you are the owner and still see the error, [contact OpenAI Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support).
-
-1. **Get a tunnel ID.** In OpenAI Platform, create a [Secure MCP Tunnel](https://platform.openai.com/settings/organization/tunnels) linked to your ChatGPT workspace and copy its ID.
+1. **Get a tunnel ID.** In [OpenAI Platform → Tunnels](https://platform.openai.com/settings/organization/tunnels), create a tunnel or select one linked to your ChatGPT workspace. Copy its ID. [Trouble accessing tunnels?](docs/troubleshooting.md#tunnels-access-required)
 2. **Create a runtime key.** In [API keys](https://platform.openai.com/settings/organization/api-keys), create a restricted key with **Tunnels Read + Use**. Do not use an admin key.
 
 Enter both values in the terminal the first time you run `sh ./dot-sandbox connect`, not in ChatGPT.
@@ -143,7 +148,7 @@ Read `changes.patch` and `tests.log` before applying anything. If the fix looks 
 
 **Do I need Codex?** No. Dot can use the sandbox tools directly.
 
-**Does it use my Codex quota?** In [one test](docs/dot-mcp-usage.md), the displayed limits didn't change. That doesn't establish how other sessions are counted.
+**Does it use my Codex quota?** In [one test on ChatGPT Plus](docs/dot-mcp-usage.md), Dot fixed a Python bug without launching Codex. The usage page showed 100% of the five-hour allowance and 73% of the weekly allowance remaining both before and after the fix. Other tasks may count differently.
 
 **Can I use a home PC instead of a VPS?** Yes, on native Linux (amd64 or arm64). The OpenAI tunnel doesn't require opening an inbound port.
 
@@ -159,8 +164,14 @@ Read `changes.patch` and `tests.log` before applying anything. If the fix looks 
 - [First project](docs/quickstart.md) · [Command reference](docs/reference.md) · [Troubleshooting](docs/troubleshooting.md)
 - [Architecture](docs/architecture.md) · [Compatibility and updates](docs/compatibility.md)
 
-Try the [offline bot](examples/python-bot/), [React form](examples/react/) or [full-stack calculator](examples/fullstack/).
+## Example projects
 
-[Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Social preview artwork](docs/social-preview.svg)
+Try the same task three ways: double a number.
+
+- [Python bot](examples/python-bot/): type `/double 21` in the terminal and check that the bot replies `42`. No account needed.
+- [React form](examples/react/): enter a number and calculate the result in the browser.
+- [React form with a Python API](examples/fullstack/): follow the request from the form to the server and back.
+
+[Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 [![smoke](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml)
