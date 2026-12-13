@@ -8,6 +8,12 @@ Let ChatGPT Dot fix a bug and run tests on a copy of your code on a Linux PC or 
 
 [Quick start](#quick-start) · [Connect ChatGPT Dot](#connect-chatgpt-dot) · [Use your own project](#use-your-own-project) · [FAQ](#faq) · [Advanced features](#advanced-features)
 
+## Does it consume usage limits?
+
+In [a ChatGPT Plus test](docs/dot-mcp-usage.md), Dot fixed a Python bug through MCP without launching Codex. The usage page showed **100% of the five-hour allowance and 73% of the weekly allowance remaining** both before and after the fix.
+
+In a separate **Dot Lab** trial, our private Autopilot prototype ran 28 research batches through Dot directly over **1 hour 57 minutes**, including gaps between batches. We measured that interval from the first start to the last batch closing. The percentages above apply only to the bug fix, not to the full trial. They don’t establish unlimited usage.
+
 <a name="quick-start--v040"></a>
 <a name="local-setup"></a>
 <a name="check-out-the-source-and-build-the-matching-image"></a>
@@ -148,7 +154,6 @@ Read `changes.patch` and `tests.log` before applying anything. If the fix looks 
 
 **Do I need Codex?** No. Dot can use the sandbox tools directly.
 
-**Does it use my Codex quota?** In [one test on ChatGPT Plus](docs/dot-mcp-usage.md), Dot fixed a Python bug without launching Codex. The usage page showed 100% of the five-hour allowance and 73% of the weekly allowance remaining both before and after the fix. Other tasks may count differently.
 
 **Can I use a home PC instead of a VPS?** Yes, on native Linux (amd64 or arm64). The OpenAI tunnel doesn't require opening an inbound port.
 
