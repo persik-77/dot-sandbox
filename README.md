@@ -2,6 +2,12 @@
 
 Let ChatGPT Dot fix a bug and run tests on a copy of your code on a Linux PC or VPS. You choose which files to share. Dot Sandbox shows you the changes and test results without applying them to your project.
 
+🔥 **6 parallel subagents. No usage limit encountered in our tests.**
+
+We asked ChatGPT Dot to run six built-in subagents per session with GPT-6.3 Astra and Persistent reasoning. Across four sessions, we verified 24 starts using separate task files. Those files confirm activity, not the underlying model or reasoning mode. We didn’t hit a usage cap during these runs. That doesn’t mean usage is unmetered or that every account has the same limits.
+
+[Try the six-subagent tutorial](#run-six-subagents-in-parallel) · [What we measured](#does-it-consume-usage-limits)
+
 ## How it works
 
 **Choose files** → **Dot edits a copy in Docker** → **Test the changes** → **Decide what to apply**
@@ -17,6 +23,8 @@ From a reviewed checkout **containing `install46.sh`**, try `sh ./dot-sandbox au
 The v0.4.0 quick start below is for **Core**. Cloning that tag is not an installation of this Autopilot candidate. Earlier experiments are not acceptance tests for it.
 
 ## Does it consume usage limits?
+
+**Parallel run: No usage limit encountered in our tests.** The measurements below come from two separate experiments, not the six-subagent run.
 
 In [a ChatGPT Plus test](docs/dot-mcp-usage.md), Dot fixed a Python bug through MCP without launching Codex. The usage page showed **100% of the five-hour allowance and 73% of the weekly allowance remaining** both before and after the fix.
 
@@ -153,6 +161,42 @@ The command prints the results directory. It contains:
 - `result.json` — the result, source commit, patch SHA-256, check command, and image ID.
 
 Read `changes.patch` and `tests.log` before applying anything. If the fix looks wrong, leave your project as it is. Passing tests only cover what those tests check.
+
+## Run six subagents in parallel
+
+**Try it on one bug first.** Each subagent looks at the same code from a different angle. You get six reports instead of six competing edits. This is a manual ChatGPT Dot workflow, not a feature that the local Autopilot queue starts for you.
+
+1. Follow [Quick start](#quick-start) and [Connect ChatGPT Dot](#connect-chatgpt-dot). The offline demo alone does not connect Dot.
+2. [Prepare a task](#prepare-a-task-from-your-own-repo) with the relevant source and tests. In `TASK.md`, include the failing input, expected result and actual result. Allow the six `START-N.txt` and six `REPORT-N.md` files in the task copy only.
+3. [Start the tunnel](#connect-dot-and-run-the-task), select your plugin with `@` in Dot and confirm it can read `TASK.md`. Leave the tunnel running. Paste this **in Dot**, not your terminal:
+
+```text
+Use only the connected Dot Sandbox. Read TASK.md first.
+Start six built-in subagents in parallel. Request model=gpt-6.3-astra
+and reasoning_effort=persistent for each. Do not launch Codex or Work.
+If six subagents are unavailable, tell me how many started. Do not
+simulate extra agents. Report unverified model settings as unknown.
+
+Each agent N writes START-N.txt first, then reads the task copy.
+Do not edit project files. Each agent writes only its own REPORT-N.md:
+1. Trace the failing input to the relevant function.
+2. Describe the expected behavior and cite the source.
+3. Find the smallest input that would reproduce the issue.
+4. Identify edge cases the existing tests miss.
+5. Propose the smallest fix and explain the trade-off.
+6. Look for a case where the proposed behavior would break a caller.
+
+Cite files and lines. Label predictions as untested. Once all agents
+finish, list the files actually present, summarize disagreements and
+suggest one regression test. Do not apply a fix.
+```
+
+### Verify the run
+
+- **Starts:** Ask Dot to list `START-1.txt` through `START-6.txt` while work is in progress. Six files alone don’t prove simultaneous execution. For evidence of overlap, compare the workers’ start and finish times if available.
+- **Results:** Wait for the six reports. Open them and compare their claims against the cited code. A missing report is an incomplete task, not a successful check.
+- **Usage:** Record the five-hour and weekly percentages before and after the run. Note any limit message and whether a reset occurred. Unchanged percentages alone don’t prove zero consumption.
+- **Finish:** [Stop the tunnel and export](#check-what-changed). Check the verification log and make sure only the expected report files were added. Don’t apply the reports as a code patch.
 
 ## FAQ
 

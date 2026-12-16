@@ -1,5 +1,44 @@
 # Dot Sandbox v0.5.0 — source distribution
 
+🔥 **6 parallel subagents. No usage limit encountered in our tests.**
+
+We asked ChatGPT Dot to run six built-in subagents per session with GPT-6.3 Astra and Persistent reasoning. Across four sessions, we verified 24 starts using separate task files. Those files confirm activity, not the underlying model or reasoning mode. We didn’t hit a usage cap during these runs. That doesn’t mean usage is unmetered or that every account has the same limits.
+
+## Try it in ChatGPT Dot
+
+This experiment uses the connected sandbox, not the offline Autopilot queue. There’s no setting to unlock unlimited usage.
+
+1. [Connect Dot](README.md#connect-chatgpt-dot) and [prepare a task](README.md#use-your-own-project) with a reproducible bug in `TASK.md`.
+2. Start the task tunnel, select the plugin with `@` and confirm Dot can read the file. Note the usage percentages before you start.
+3. Paste this in Dot:
+
+```text
+Use only the connected Dot Sandbox. Read TASK.md first.
+Start six built-in subagents in parallel. Request model=gpt-6.3-astra
+and reasoning_effort=persistent for each. Do not launch Codex or Work.
+If six subagents are unavailable, tell me how many started. Do not
+simulate extra agents. Report unverified model settings as unknown.
+
+Each agent N writes START-N.txt first, then reads the task copy.
+Do not edit project files. Each agent writes only its own REPORT-N.md:
+1. Trace the failing input to the relevant function.
+2. Describe the expected behavior and cite the source.
+3. Find the smallest input that would reproduce the issue.
+4. Identify edge cases the existing tests miss.
+5. Propose the smallest fix and explain the trade-off.
+6. Look for a case where the proposed behavior would break a caller.
+
+Cite files and lines. Label predictions as untested. Once all agents
+finish, list the files actually present, summarize disagreements and
+suggest one regression test. Do not apply a fix.
+```
+
+4. Check for six start files and six distinct reports. Compare the usage page with your earlier reading. Record any limit message. Stop the tunnel and export the task before inspecting the verification log.
+
+[Full walkthrough and verification steps](README.md#run-six-subagents-in-parallel)
+
+## What’s new in v0.5.0
+
 This release adds the local Autopilot task journal and checkout launcher. Start a task, close the terminal, then inspect its status and history. Starting a task does not contact an agent or apply code. Personal Bridge, public Bridge and Hermes Tools are optional and off by default.
 
 Use the full source archive, not the Core updater. Core retains its 0.4.0 version string and archive format; this checkout also changes launcher probing, setup and update validation. Do not substitute these unsigned builds for published 0.4.0 artifacts. Keep the prior checkout and private state backup; use separate prefixes and state roots for trials. Switching launchers does not migrate or restore a database.
