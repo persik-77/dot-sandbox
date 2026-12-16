@@ -504,6 +504,34 @@ def main():
     if len(sys.argv) > 1:
         operation, argv = sys.argv[1], sys.argv[2:]
         try:
+            if operation == 'autopilot':
+                # Keep the optional group out of every existing command's import path.
+                try:
+                    from importlib.util import find_spec
+                    # A regular package elsewhere wins over a namespace, even
+                    # with FROM first. Reject that or a mixed namespace before
+                    # importing its initializer or any of its submodules.
+                    directory = FROM / 'autopilot'
+                    entry = directory / 'cli46.py'
+                    package = find_spec('autopilot')
+                    if package is None or package.origin is not None:
+                        raise ImportError
+                    locations = {Path(p).absolute() for p in package.submodule_search_locations or ()}
+                    if (locations != {directory} or directory.is_symlink()
+                            or entry.is_symlink() or not entry.is_file()):
+                        raise ImportError
+                    spec = find_spec('autopilot.cli46')
+                    if spec is None or spec.origin != str(entry):
+                        raise ImportError
+                    from autopilot.cli46 import main as autopilot_main
+                except (ImportError, OSError, SyntaxError, ValueError):
+                    message = 'Autopilot is missing, incomplete or conflicts with another package.'
+                    if '--json' in argv:
+                        print(json.dumps(dict(ok=False, code='unavailable', error=message)))
+                    else:
+                        print('dot-sandbox: ' + message, file=sys.stderr)
+                    return 5
+                return autopilot_main(argv)
             if operation in cli040.NEW or (
                     operation == 'doctor' and len(argv) == 1 and cli040.named(argv[0])):
                 return cli040.dispatch(operation, argv)
@@ -527,6 +555,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
     parser.add_argument('--version', action='version', version='Dot Sandbox 0.4.0')
+    sub.add_parser('autopilot', help='manage local Autopilot tasks')
     for command, help_text in cli040.HELP.items():
         sub.add_parser(command, help=help_text)
     prep = sub.add_parser('prepare', help='prepare an isolated task')

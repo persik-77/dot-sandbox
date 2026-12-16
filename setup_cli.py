@@ -53,28 +53,40 @@ def image_bundle(url, sha):
 def install_cli(directory):
     if os.getuid() == 0:
         raise ValueError("Install the user CLI without sudo")
-    if not directory.is_absolute():
-        raise ValueError("Use an absolute user bin directory")
+    if os.getuid() != os.geteuid() or os.getgid() != os.getegid():
+        raise ValueError("Install the user CLI without elevation")
+    if (not directory.is_absolute() or not str(directory).isprintable()
+            or ".." in directory.parts or directory.resolve() != directory):
+        raise ValueError("Use a direct absolute user bin directory")
     directory.mkdir(mode=0o755, parents=True, exist_ok=True)
     spec = directory.lstat()
-    if not stat.S_ISDIR(spec.st_mode) or spec.st_uid != os.getuid() or spec.st_mode & 0o022:
+    if (directory.resolve() != directory or not stat.S_ISDIR(spec.st_mode)
+            or spec.st_uid != os.getuid() or spec.st_mode & 0o022):
         raise ValueError("Use your own non-symlink bin directory, not writable by other users")
     target = directory / "dot-sandbox"
     source = shlex.quote(str(ROOT / "dot-sandbox"))
+    # A short write or interrupted fsync must not publish a partial launcher.
+    staged = directory / (".dot-sandbox-" + os.urandom(16).hex())
+    fd = os.open(staged, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
     try:
-        fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o755)
-    except FileExistsError:
-        raise ValueError("dot-sandbox already exists in this bin directory; nothing was overwritten") from None
-    with os.fdopen(fd, "w", encoding="utf-8") as out:
-        out.write('#!/bin/sh\nexec sh ' + source + ' "$@"\n')
-        os.fchmod(out.fileno(), 0o755)
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write('#!/bin/sh\nexec /bin/sh ' + source + ' "$@"\n')
+            out.flush()
+            os.fchmod(out.fileno(), 0o755)
+            os.fsync(out.fileno())
+        try:
+            os.link(staged, target, follow_symlinks=False)
+        except FileExistsError:
+            raise ValueError("dot-sandbox already exists in this bin directory; nothing was overwritten") from None
+    finally:
+        staged.unlink()
     print("Installed:", target)
     print("Keep this trusted checkout in place; put your user bin on PATH yourself if needed.")
     return 0
 
 
 def main(argv):
-    p = argparse.ArgumentParser(prog="dot-sandbox setup")
+    p = argparse.ArgumentParser(prog="dot-sandbox setup", allow_abbrev=False)
     p.add_argument("--check", action="store_true", help="diagnose only (also the default)")
     p.add_argument("--install-cli", action="store_true", help="install only the non-overwriting user wrapper")
     p.add_argument("--bin-dir", type=Path, help="override ~/.local/bin for --install-cli")

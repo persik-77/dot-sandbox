@@ -8,6 +8,14 @@ Let ChatGPT Dot fix a bug and run tests on a copy of your code on a Linux PC or 
 
 [Quick start](#quick-start) · [Connect ChatGPT Dot](#connect-chatgpt-dot) · [Use your own project](#use-your-own-project) · [FAQ](#faq) · [Advanced features](#advanced-features)
 
+## Autopilot (offline candidate)
+
+[Autopilot guide](docs/autopilot/README.md) · [Install and remove the launcher](docs/autopilot/install.md) · [Public Bridge](docs/public-bridge/README.md) · [Hermes Tools](docs/hermes-tools/README.md)
+
+From a reviewed checkout **containing `install46.sh`**, try `sh ./dot-sandbox autopilot status --json` with a separate private state directory as described in the guide. You can queue a goal and inspect, pause or cancel a local task. A queued goal has **not** been sent to Dot. The CLI does not start a background worker, run a live integration or apply changes. Bridge and Hermes are optional and off by default.
+
+The v0.4.0 quick start below is for **Core**. Cloning that tag is not an installation of this Autopilot candidate. Earlier experiments are not acceptance tests for it.
+
 ## Does it consume usage limits?
 
 In [a ChatGPT Plus test](docs/dot-mcp-usage.md), Dot fixed a Python bug through MCP without launching Codex. The usage page showed **100% of the five-hour allowance and 73% of the weekly allowance remaining** both before and after the fix.

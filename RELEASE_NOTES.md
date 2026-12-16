@@ -1,4 +1,12 @@
-# Dot Sandbox v0.4.0
+# Dot Sandbox v0.5.0 — source distribution
+
+This release adds the local Autopilot task journal and checkout launcher. Start a task, close the terminal, then inspect its status and history. Starting a task does not contact an agent or apply code. Personal Bridge, public Bridge and Hermes Tools are optional and off by default.
+
+Use the full source archive, not the Core updater. Core retains its 0.4.0 version string and archive format; this checkout also changes launcher probing, setup and update validation. Do not substitute these unsigned builds for published 0.4.0 artifacts. Keep the prior checkout and private state backup; use separate prefixes and state roots for trials. Switching launchers does not migrate or restore a database.
+
+See [the local walkthrough](docs/demo-source.md) and [launcher instructions](docs/autopilot/install.md).
+
+## Dot Sandbox v0.4.0
 
 Run an MCP task against selected committed files, then inspect the patch and verification evidence before applying it. The original checkout is not the agent's workspace.
 

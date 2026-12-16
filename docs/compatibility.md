@@ -45,11 +45,13 @@ Substitute `tools` for `web` as needed. Inspect each `v0.4.0-PROFILE` tag as abo
 
 ## Managed installation
 
-Run `sh install.sh` as a user to create a fresh ~/.local/bin/dot-sandbox pointing at this trusted checkout. Keep it in place. Use the installed command with a consistent DOT_HOME. Existing setup launchers remain checkout-bound.
+This route updates **Core only**. For Autopilot use the [checkout launcher](autopilot/install.md) with a dedicated prefix and private state. To change Autopilot versions, verify the next complete checkout independently and use a separate prefix and state directory. Keep the previous pair for rollback. Never open a newer database with older code.
 
-Run `dot-sandbox update --from-dir DIR --key TRUSTED_PUBLIC_PEM` to verify, then repeat with --apply. --online explicitly selects GitHub latest instead of local files. Obtain the public key independently. The release directory needs manifest.json, its raw OpenSSL SHA-256 detached manifest.sig and dot-sandbox-linux-ARCH.zip with files at archive root. The signed JSON has version (numeric x.y.z), settings_schema 1 and sha256 keyed by amd64 or arm64. No private key belongs here. No signed release is bundled.
+Run `sh install.sh` as a user to create a fresh ~/.local/bin/dot-sandbox pointing at this trusted checkout. Keep it in place. Use the installed command with a consistent DOT_HOME. Existing setup launchers remain checkout-bound. Use a direct, user-owned bin directory on a local filesystem with hard links for `setup --install-cli`; the wrapper is published only after the write succeeds and never replaces an existing command. Use full flag names.
 
-Activation replaces one private selector atomically. Use `dot-sandbox rollback` to inspect and add --apply to switch back. Interrupted staging can leave an inactive directory. Inspect it before retry. Settings are retained. The installer does not migrate unsupported schemas.
+Run `dot-sandbox update --from-dir DIR --key TRUSTED_PUBLIC_PEM` to verify, then repeat with --apply. --online explicitly selects GitHub latest instead of local files. Obtain the public key independently. The release directory needs manifest.json, its raw OpenSSL SHA-256 detached manifest.sig and dot-sandbox-linux-ARCH.zip with files at archive root. The signed JSON has version (numeric x.y.z), settings_schema 1 and sha256 keyed by amd64 or arm64. No private key belongs here. No signed release is bundled. Use only a compatible Core ZIP: the current packer ships the 49 Core files plus `install.sh`. The updater also accepts the legacy source archive with `release_pack.py`. Additional modules, repeated metadata keys and conflicting archive paths are refused.
+
+Activation replaces one private selector atomically. Keep the bootstrap checkout, version trees and state directory private and immutable during updates. The selector binds the 49 Core files, not unrelated additions. The lock coordinates cooperating commands; it does not protect against a writer with your privileges. Use `dot-sandbox rollback` to inspect and add --apply to switch back. Interrupted staging can leave an inactive directory. Inspect it before retry. Settings are retained. The installer does not migrate unsupported schemas.
 
 Set `DIR` to the verified release directory and `KEY` to the independently pinned public PEM path. Check the expected version and provenance before applying; signature verification alone does not prevent a downgrade.
 
@@ -59,7 +61,7 @@ Set `DIR` to the verified release directory and `KEY` to the independently pinne
 ~/.local/bin/dot-sandbox --version
 ```
 
-To revert, inspect `~/.local/bin/dot-sandbox rollback`, then run `~/.local/bin/dot-sandbox rollback --apply`. Keep both installation trees intact.
+To revert, inspect `~/.local/bin/dot-sandbox rollback`, then run `~/.local/bin/dot-sandbox rollback --apply` only after a successful preview. Verify `~/.local/bin/dot-sandbox --version` again. Recovery checks the earlier tree against its saved digest; damage to the current tree is not accepted as a new baseline. A reverse rollback to those damaged bytes will fail. If the selector is malformed or a digest changes, stop and inspect the original records and verified trees. Do not edit the hashes or remove the selector to force a switch.
 
 ## Reproduce the unsigned files
 

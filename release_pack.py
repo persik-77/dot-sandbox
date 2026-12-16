@@ -27,6 +27,40 @@ examples/fullstack/index.html examples/fullstack/src/main.jsx
 examples/react/package.json examples/react/index.html examples/react/src/main.jsx
 '''.split())
 
+# Standalone under python -IB: do not import policy from the worktree or run
+# code from the commit. This is a preflight, not a substitute for human review.
+# A numeric version suffix such as package@1.2.3 is not a mail domain.
+_MAIL = re.compile(r'(?<![\w.+%-])[\w.+%-]+@(?:[\w-]+\.)+[^\W\d_][\w-]*')
+_FIXTURES = {'sandbox@example.invalid', 'fixture@example.invalid'}
+_PRIVATE = re.compile(
+    r'(?:/home/|/Users/|[A-Z]:[\\/]+Users[\\/]+)[\w.-]+'
+    r'|(?<!\w)\+[1-9](?:[ -]?[0-9]){8,14}(?![0-9])'
+    r'|-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----'
+    r'|\b(?:gh[pousr]_[\w-]{30,}|github_pat_[\w-]{35,}|xox[bpors]-[\w-]{18,}'
+    r'|AKIA[A-Z0-9]{16}|sk-[\w-]{24,}|Bearer[ \t]+[\w.+/=-]{16,})'
+    r'|://[^/\s:@]+:[^/\s@]+@'
+    # Shell/Docker assignments can be bare; quoted literals can contain
+    # punctuation. Do not treat $VAR references or Python calls as literals.
+    r"""|(?:api[_-]?key|token|password|secret)['"]?\s*[:=]\s*"""
+    r"""(?:['"](?!\$)[^'"\r\n]{12,}['"]|[\w+/@.=!%:-]{12,}(?=$|[\s,;#}]))""",
+    re.IGNORECASE,
+)
+
+
+def _preflight(name, data):
+    try:
+        text = data.decode('utf-8')
+    except UnicodeDecodeError:
+        raise ValueError('Expected UTF-8 release source: ' + name) from None
+    if ('\0' in text or _PRIVATE.search(text)
+            or any(m.group() not in _FIXTURES for m in _MAIL.finditer(text))):
+        raise ValueError('Inspect release content privately: ' + name)
+    if name.endswith('.py'):
+        try:
+            compile(data, name, 'exec')
+        except (SyntaxError, ValueError):
+            raise ValueError('Invalid release source: ' + name) from None
+
 
 def git(*args):
     return subprocess.check_output(['git', '--no-replace-objects', *args], cwd=ROOT)
@@ -44,7 +78,7 @@ def archive(revision):
         name = raw.decode('utf-8')
         if (name not in FILES or name in entries or kind != 'blob'
                 or mode not in ('100644', '100755')):
-            raise ValueError('Unexpected release entry: ' + name)
+            raise ValueError('Unexpected release entry')
         entries[name] = (mode, oid)
     if FILES - entries.keys():
         raise ValueError('Missing release files: ' + ', '.join(sorted(FILES - entries.keys())))
@@ -53,8 +87,7 @@ def archive(revision):
     with zipfile.ZipFile(buffer, 'w') as package:
         for name, (mode, oid) in sorted(entries.items()):
             data = git('cat-file', 'blob', oid)
-            if name.endswith('.py'):
-                compile(data, name, 'exec')
+            _preflight(name, data)
             if name == 'dot.py' and f'Dot Sandbox {VERSION}'.encode() not in data:
                 raise ValueError('Unexpected CLI version')
             info = zipfile.ZipInfo(name)

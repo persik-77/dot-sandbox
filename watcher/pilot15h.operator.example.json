@@ -1,0 +1,17 @@
+{
+  "root": null,
+  "journal": null,
+  "coordinator": null,
+  "receiver_db": null,
+  "lock_dir": null,
+  "pin": null,
+  "window": null,
+  "chat_title": null,
+  "author": null,
+  "deadline": null,
+  "timeout": null,
+  "expires": null,
+  "ready_timeout_ms": null,
+  "send_timeout_ms": null,
+  "confirm_timeout_ms": null
+}

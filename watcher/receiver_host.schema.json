@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReceiverHost v2 (new configurations; receiver enforces runtime invariants)",
+  "description": "UTF-8, max 65536 bytes, unique keys, literal integers. No routes are granted by empty arrays. Separate readiness, send and confirmation windows of 1..30000 ms. Sum <= 90000 ms; no phase may exceed its own budget or the original task, grant or route deadline. Legacy v1 is synchronous only and not a v2 configuration. Unique dot, (window, chat_title), task_hash, next_id and (dot, folder); every target dot must be declared. The runtime also rejects Lab aliases and expired use. Operator caps expires at the task deadline and coordinator grant expiry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "ready_timeout_ms",
+    "send_timeout_ms",
+    "confirm_timeout_ms",
+    "lanes",
+    "mapping"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 2
+    },
+    "ready_timeout_ms": {
+      "$ref": "#/$defs/ms"
+    },
+    "send_timeout_ms": {
+      "$ref": "#/$defs/ms"
+    },
+    "confirm_timeout_ms": {
+      "$ref": "#/$defs/ms"
+    },
+    "lanes": {
+      "type": "array",
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/lane"
+      }
+    },
+    "mapping": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/route"
+      }
+    }
+  },
+  "$defs": {
+    "ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30000
+    },
+    "dot": {
+      "enum": [
+        "1",
+        "3",
+        "4",
+        "9"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9\u0410-\u042f\u0430-\u044f\u0401\u0451][A-Za-z0-9\u0410-\u042f\u0430-\u044f\u0401\u0451 _.,():-]{0,127}$",
+      "not": {
+        "pattern": "[ \\n\\r]$"
+      }
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_@][A-Za-z0-9_.:@-]{0,127}$",
+      "not": {
+        "pattern": "[\\n\\r]"
+      }
+    },
+    "lane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dot",
+        "window",
+        "chat_title",
+        "plugin"
+      ],
+      "properties": {
+        "dot": {
+          "$ref": "#/$defs/dot"
+        },
+        "window": {
+          "$ref": "#/$defs/label"
+        },
+        "chat_title": {
+          "$ref": "#/$defs/label"
+        },
+        "plugin": {
+          "$ref": "#/$defs/label"
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_hash",
+        "author",
+        "next_id",
+        "dot",
+        "folder",
+        "title",
+        "expires"
+      ],
+      "properties": {
+        "task_hash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "coordinator.approval_id(task) for the approved source Task"
+        },
+        "author": {
+          "$ref": "#/$defs/id"
+        },
+        "next_id": {
+          "$ref": "#/$defs/id"
+        },
+        "dot": {
+          "$ref": "#/$defs/dot"
+        },
+        "folder": {
+          "type": "string",
+          "pattern": "^AP100/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/[1-6]$",
+          "not": {
+            "pattern": "[\\n\\r]|^AP100/([Dd][Oo][Tt][-_]?)?[Ll][Aa][Bb][0-9]*/"
+          }
+        },
+        "title": {
+          "$ref": "#/$defs/label"
+        },
+        "expires": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 253402300799,
+          "description": "Exclusive UNIX UTC limit in seconds"
+        }
+      }
+    }
+  }
+}
+

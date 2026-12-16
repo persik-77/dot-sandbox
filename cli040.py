@@ -15,8 +15,8 @@ NEW = dict(init=HELP["init"],preview=HELP["preview"],env=HELP["env"],verify=HELP
            observe="observe one operator relay for protected checkpoints",
            handoff="package evidence",dashboard="interactive project monitor",
            storage="inventory local storage",clean="preview cleanup or apply explicitly",
-           integrate="generate local client config",update="verify and activate release",
-           rollback="return to previous installation")
+           integrate="generate local client config",update="verify and activate a Core release (not Autopilot)",
+           rollback="return to the previous Core installation")
 HELP.update(NEW)
 
 

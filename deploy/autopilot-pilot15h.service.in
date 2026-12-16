@@ -1,0 +1,39 @@
+# Inert, operator-rendered user unit. Never enable. No automatic provisioning.
+# Replace all placeholders using the approved operator values in HOST.md.
+[Unit]
+Description=Autopilot pilot15h (Dot 3 only, one authorized run)
+ConditionUser=!root
+ConditionUser=@OPERATOR_UID@
+ConditionPathExists=@CONTROL@/RUN.state
+
+[Service]
+Type=exec
+WorkingDirectory=@CODE@
+UMask=0077
+StandardInput=null
+StandardOutput=journal
+StandardError=null
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadOnlyPaths=@CODE@ @CONTROL@ @ROOT@
+InaccessiblePaths=@CONTROL@/operator.json
+ReadWritePaths=@JOURNAL@ @COORDINATOR@ @RECEIVER_DIR@ @LOCK_DIR@
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+RestrictSUIDSGID=yes
+LockPersonality=yes
+Restart=no
+KillMode=control-group
+
+# Existing local desktop only. No shell, credentials, permission changes or setup.
+ExecStartPre=/usr/bin/test "${DISPLAY}" = ":@DISPLAY_NUMBER@"
+ExecStartPre=/usr/bin/test -n "${DBUS_SESSION_BUS_ADDRESS}"
+ExecStartPre=@PYTHON@ -E -s -B -m watcher.launch --check-config @CONTROL@/live.json
+# Once created, this latch survives errors and interruption. Never remove it.
+ExecStartPre=/usr/bin/mkdir -m 0700 @LOCK_DIR@/pilot15h.once
+ExecStart=@PYTHON@ -E -s -B -m watcher.launch --live @CONTROL@/live.json
