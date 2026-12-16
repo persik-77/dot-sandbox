@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "ready_timeout_ms": 15000,
+  "send_timeout_ms": 15000,
+  "confirm_timeout_ms": 15000,
+  "lanes": [],
+  "mapping": []
+}
+

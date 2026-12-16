@@ -20,40 +20,97 @@ from core import ARCHES, atomic_json, bounded_read, locked, private, state_root
 
 BASE = "https://api.github.com/repos/persik-77/dot-sandbox/releases/latest"
 LIMIT = 64*1024*1024
+SELECTOR_LIMIT = 4096
 
 
 def member(raw):
     path = PurePosixPath(raw)
-    if path.is_absolute() or str(path)!=raw or ".." in path.parts or not path.parts or "\\" in raw:
+    if (path.is_absolute() or str(path)!=raw or ".." in path.parts or not path.parts
+            or "\\" in raw or not raw.isprintable()):
         raise ValueError("Invalid archive member")
     return path
 
 
-def validate_tree(dest):
+def core_files():
+    # The v0.4.0 digest binds exactly 49 files, not a mutable directory listing.
     from environments import FILES
     required = set(FILES) | {'dot','dot-sandbox','run.sh','remote/connect.py','examples/demo/sums.py',
                              'examples/demo/test_sums.py','examples/demo/README.md'}
     required.update(n+'.py' for n in ('build_env checkpoints cli040 compare connect_guide core dashboard '
         'dot environments handoff init_wizard integrations intelligence lifecycle policy projects results '
         'review sessions setup_cli smoke storage updater verify wire_meter').split())
+    return required
+
+
+def validate_tree(dest):
     if not dest.is_absolute() or dest.resolve()!=dest:
         raise ValueError('Unsafe installation path')
     hashes={}
-    for n in sorted(required):
+    for n in sorted(core_files()):
         path=dest/n
         if not path.is_file() or path.resolve()!=path:
             raise ValueError('Incomplete installation: '+n)
         data=bounded_read(path,LIMIT)
         if n.endswith('.py'):
             compile(data,n,'exec')
+        if n == "profiles/manifest.json":
+            json_object(data)
         hashes[n]=hashlib.sha256(data).hexdigest()
-    if not isinstance(json.loads((dest/'profiles/manifest.json').read_bytes()),dict):
-        raise ValueError('Invalid profile catalog')
     return hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()
 
 
+def json_object(raw):
+    def unique(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("Repeated metadata field")
+            obj[key] = value
+        return obj
+
+    def reject_constant(_):
+        raise ValueError("Invalid metadata number")
+
+    try:
+        result = json.loads(raw, object_pairs_hook=unique, parse_constant=reject_constant)
+    except RecursionError:
+        raise ValueError("Excessively nested metadata") from None
+    if type(result) is not dict:
+        raise ValueError("Expected a metadata object")
+    return result
+
+
+def digest_string(value):
+    return type(value) is str and re.fullmatch("[0-9a-f]{64}", value) is not None
+
+
+def validate_selector(choice):
+    # A missing selector is the only hashless bootstrap. Never silently treat
+    # a partially written or hand-edited selector as a trusted installation.
+    fields = {"current", "previous"}
+    invalid = "Invalid installation selector"
+    if (choice.keys() != fields | {"hashes"} or type(choice["hashes"]) is not dict
+            or choice["hashes"].keys() != fields or choice["current"] == choice["previous"]):
+        raise ValueError(invalid)
+    for field in fields:
+        path = choice[field]
+        if (type(path) is not str or not path.isprintable() or not path.startswith("/")
+                or any(part in ("", ".", "..") for part in path.split("/")[1:])
+                or not digest_string(choice["hashes"][field])):
+            raise ValueError(invalid)
+    return choice
+
+
 def activate(root,current,previous,*,hashes=None):
-    atomic_json(root/"active.json",dict(current=current,previous=previous,hashes=hashes))
+    choice = dict(current=current,previous=previous,hashes=hashes)
+    if hashes is not None:
+        validate_selector(choice)
+    # The v0.4.0 launcher must be able to read and roll back this selector.
+    # Match core.atomic_json's exact serialization, including the final LF.
+    encoded = (json.dumps(choice,sort_keys=True,indent=2,allow_nan=False)+"\n").encode()
+    if len(encoded)>SELECTOR_LIMIT:
+        raise ValueError("Installation selector exceeds the v0.4.0 size limit")
+    atomic_json(root/"active.json",choice)
 
 
 def checked(selection,field):
@@ -65,21 +122,39 @@ def checked(selection,field):
 
 def selected(root):
     try:
-        return json.loads(bounded_read(root/"active.json",4096,owner=os.getuid(),private_file=True))
+        raw = bounded_read(root/"active.json",SELECTOR_LIMIT,owner=os.getuid(),private_file=True)
     except FileNotFoundError:
         return dict(current=str(Path(__file__).resolve().parent),previous=None)
+    return validate_selector(json_object(raw))
 
 
 def extract(data,dest):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         if len(archive.infolist())>2000 or sum(i.file_size for i in archive.infolist())>LIMIT:
             raise ValueError("Release too large")
+        # A ZIP may not add an unbound Python package that shadows a hashed
+        # Core module. The packer ships install.sh; older source-based archives
+        # can contain release_pack.py instead. Neither is imported by the CLI.
+        allowed = core_files() | {"install.sh", "release_pack.py"}
+        directories = {p for name in allowed for p in PurePosixPath(name).parents}
+        seen = set()
+        files = []
         for info in archive.infolist():
-            rel = member(info.filename.rstrip("/"))
+            if info.orig_filename != info.filename or info.flag_bits & 1:
+                raise ValueError("Ambiguous or encrypted release entry")
+            rel = member(info.filename.removesuffix("/"))
+            if rel in seen:
+                raise ValueError("Duplicate release entry")
+            seen.add(rel)
+            kind = stat.S_IFMT(info.external_attr >> 16)
             if info.is_dir():
+                if kind not in (0, stat.S_IFDIR) or info.file_size or rel not in directories:
+                    raise ValueError("Invalid release directory")
                 continue
-            if stat.S_IFMT(info.external_attr>>16) not in (0,stat.S_IFREG):
-                raise ValueError("Non-file release entry")
+            if kind not in (0, stat.S_IFREG) or str(rel) not in allowed:
+                raise ValueError("Unexpected release entry")
+            files.append((info, rel))
+        for info, rel in files:
             path = dest/rel
             path.parent.mkdir(parents=True,exist_ok=True)
             with path.open("xb") as out:
@@ -111,7 +186,7 @@ def package(a,root):
     else:
         if not a.online:
             raise ValueError("Choose --from-dir or explicitly enable --online")
-        tag = json.loads(get(BASE,1048576))["tag_name"]
+        tag = json_object(get(BASE,1048576))["tag_name"]
         if not re.fullmatch(r"v\d+\.\d+\.\d+",tag):
             raise ValueError("Unexpected release tag")
         def read(n,limit):
@@ -123,9 +198,11 @@ def package(a,root):
         (path/"public.pem").write_bytes(bounded_read(a.key,16384))
         sp.run(["openssl","dgst","-sha256","-verify",str(path/"public.pem"),"-signature",
                 str(path/"manifest.sig"),str(path/"manifest.json")],check=True,capture_output=True,timeout=10)
-        m = json.loads((path/"manifest.json").read_bytes())
-        version = m["version"]
-        if (not re.fullmatch(r"\d+\.\d+\.\d+",version) or m["settings_schema"]!=1
+        m = json_object((path/"manifest.json").read_bytes())
+        version = m.get("version")
+        if (type(version) is not str or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version)
+                or type(m.get("settings_schema")) is not int or m["settings_schema"] != 1
+                or type(m.get("sha256")) is not dict or not digest_string(m["sha256"].get(arch))
                 or not a.from_dir and tag!="v"+version):
             raise ValueError("Incompatible release metadata")
         print("Signed release",version,arch)
@@ -137,7 +214,9 @@ def package(a,root):
         previous=Path(old['current'])
         if 'hashes' in old:
             checked(old,'current')
-        previous_digest=validate_tree(previous)
+            previous_digest=old['hashes']['current']
+        else:
+            previous_digest=validate_tree(previous)
         # A fresh immutable directory needs no directory rename. Publish only
         # the small selector, atomically, after all compatibility checks.
         dest = Path(tempfile.mkdtemp(prefix="v"+version+"-"+digest[:16]+"-",dir=root if a.apply else path))
@@ -146,6 +225,10 @@ def package(a,root):
             tree=validate_tree(dest)
             for f in dest.rglob("*.py"):
                 compile(f.read_bytes(),str(f),"exec")
+            # Never re-pin a changed rollback target, even on first activation.
+            if (validate_tree(previous) != previous_digest or validate_tree(dest) != tree
+                    or selected(root) != old):
+                raise ValueError('Installation has changed; refusing activation')
         except BaseException:
             shutil.rmtree(dest)
             raise
@@ -154,7 +237,7 @@ def package(a,root):
 
 
 def main(op,argv):
-    p = argparse.ArgumentParser(prog="dot "+op)
+    p = argparse.ArgumentParser(prog="dot "+op,allow_abbrev=False)
     p.add_argument("--apply",action="store_true")
     if op=="update":
         p.add_argument("--key",required=True,type=Path)
@@ -171,6 +254,11 @@ def main(op,argv):
             checked(d,'previous')
             print("Previous installation",d["previous"])
             if a.apply:
+                # A damaged current installation must not prevent recovery.
+                # Preserve its old digest so it cannot be trusted on reversal.
+                checked(d, "previous")
+                if selected(root) != d:
+                    raise ValueError("Installation selector changed; refusing rollback")
                 activate(root,d["previous"],d["current"],hashes=dict(current=d['hashes']['previous'],previous=d['hashes']['current']))
         else:
             try:
@@ -182,11 +270,14 @@ def main(op,argv):
 
 
 if __name__=="__main__":
-    root = private(state_root()/"versions")
-    with locked(root/'lock'):
-        choice=selected(root)
-        current=Path(__file__).resolve().parent
-        if 'hashes' in choice and sys.argv[1:2]!=['rollback']:
-            current=checked(choice,'current')
-        exe=current/'dot.py'
-    os.execv(sys.executable,[sys.executable,"-IB",str(exe),*sys.argv[1:]])
+    try:
+        root = private(state_root()/"versions")
+        with locked(root/'lock'):
+            choice=selected(root)
+            current=Path(__file__).resolve().parent
+            if 'hashes' in choice and sys.argv[1:2]!=['rollback']:
+                current=checked(choice,'current')
+            exe=current/'dot.py'
+        os.execv(sys.executable,[sys.executable,"-IB",str(exe),*sys.argv[1:]])
+    except (OSError, ValueError, RuntimeError, SyntaxError):
+        raise SystemExit("Cannot verify or open the selected Core installation; inspect its state.") from None

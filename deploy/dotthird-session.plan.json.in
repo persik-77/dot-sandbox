@@ -1,0 +1,84 @@
+{
+  "kind": "dotthird-pilot15h-review-only-v1",
+  "activation": false,
+  "autostart": false,
+  "restart": "never",
+  "live_command": null,
+  "identity": {
+    "user": "dotthird",
+    "uid": "@OPERATOR_UID@",
+    "allow_root": false
+  },
+  "session": {
+    "owner": "dotthird",
+    "boundary": "dbus-run-session",
+    "existing_client_and_watcher_share_bus": true,
+    "start_new_bus_for_watcher": false,
+    "display": ":@DISPLAY_NUMBER@"
+  },
+  "supervision": {
+    "mode": "foreground",
+    "stop_scope": "entire-process-group-and-descendants",
+    "manager": "separately-approved-unprivileged-supervisor",
+    "cwd": "@CODE@",
+    "umask": "0077",
+    "core_limit": 0,
+    "stdin": "null",
+    "stderr": "null",
+    "stdout": "private-status-only",
+    "no_new_privileges": true,
+    "capability_bounding_set": [],
+    "ambient_capabilities": [],
+    "private_users": true,
+    "native_syscalls_only": true,
+    "restrict_suid_sgid": true,
+    "lock_personality": true,
+    "address_families": [
+      "AF_UNIX"
+    ],
+    "filesystem_default": "read-only",
+    "home": "read-only",
+    "read_only": [
+      "@CODE@",
+      "@CONTROL@",
+      "@ROOT@"
+    ],
+    "inaccessible": [
+      "@CONTROL@/operator.json"
+    ],
+    "writable_only": [
+      "@JOURNAL@",
+      "@COORDINATOR@",
+      "@RECEIVER_DIR@",
+      "@LOCK_DIR@"
+    ]
+  },
+  "non_authorizing_checks": [
+    [
+      "@PYTHON@",
+      "-I",
+      "-B",
+      "@CODE@/deploy/dotthird_preflight.py",
+      "--check",
+      ":@DISPLAY_NUMBER@"
+    ],
+    [
+      "@PYTHON@",
+      "-E",
+      "-s",
+      "-B",
+      "-m",
+      "watcher.launch",
+      "--check"
+    ]
+  ],
+  "required_external_guards": {
+    "project": "AP100/pilot15h",
+    "plugin": "Dot Sandbox 3",
+    "run_gate": "@CONTROL@/RUN.state",
+    "persistent_once_latch": "@LOCK_DIR@/pilot15h.once",
+    "shared_lane_lock": "@LOCK_DIR@/dot3.lock",
+    "independent_approval_required": true,
+    "automatic_recovery": false
+  }
+}

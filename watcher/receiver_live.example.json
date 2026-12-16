@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "ready_timeout_ms": 15000,
+  "send_timeout_ms": 15000,
+  "confirm_timeout_ms": 15000,
+  "lanes": [
+    {
+      "dot": "3",
+      "window": null,
+      "chat_title": null,
+      "plugin": "Dot Sandbox 3"
+    }
+  ],
+  "mapping": [
+    {
+      "task_hash": null,
+      "author": null,
+      "next_id": "test-2",
+      "dot": "3",
+      "folder": "AP100/integrate46r3/2",
+      "title": "Test task 2",
+      "expires": null
+    }
+  ]
+}

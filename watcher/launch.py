@@ -1,0 +1,228 @@
+"""Fixed entry point. Real actions require both --live[-once] and RUN."""
+from __future__ import annotations
+
+import sys
+from importlib import import_module
+from importlib.util import find_spec
+from pathlib import Path
+from typing import Sequence
+
+
+# Fixed pilot inventory, not a discovery scan or the smaller Core updater.
+# One or more entry points per component also reject importable empty stubs.
+_REQUIRED = {
+    "core": "name",
+    "policy": "scan patch_scan",
+    "intelligence": "specs",
+    "bridge": "create_bridge",
+    "bridge._protocol": "identifier",
+    "bridge._service": "create_bridge",
+    "autopilot.a009": "CheckStatus State canonical_json digest new_id",
+    "autopilot.a010": "validate_context",
+    "autopilot.a011": "validate_transition",
+    "autopilot.a012": "connect create_schema",
+    "autopilot.a013": "migrate _require_safe_connection _validate_v1",
+    "autopilot.a014": "transaction create_task append_event transition_locked history",
+    "autopilot.a015": "begin_attempt finish_attempt attempt_history",
+    "autopilot.a016": "reserve acknowledge lookup",
+    "autopilot.a017": "claim assert_fence release",
+    "autopilot.a018": "authorize",
+    "autopilot.a019": "validate_config",
+    "autopilot.a020": "state_path",
+    "autopilot.a021": "parse_goal",
+    "autopilot.a022": "inventory_project",
+    "autopilot.a023": "snapshot_source",
+    "autopilot.a024": "analyze_dependencies",
+    "autopilot.a025": "validate_plan",
+    "autopilot.a026": "validate_stage_criteria",
+    "autopilot.a027": "validate_paths",
+    "autopilot.a028": "validate_dependencies",
+    "autopilot.a029": "evaluate_plan_approval",
+    "autopilot.a030": "Action Attempt Stage next_stage",
+    "autopilot.a031": "stage_scope",
+    "autopilot.a032": "prepare_workspace",
+    "autopilot.a033": "handoff_stage",
+    "autopilot.a034": "collect_result",
+    "autopilot.a035": "TaskQueue",
+    "autopilot.a036": "run_sequential",
+    "autopilot.a037": "MCPAdapter",
+    "autopilot.a038": "TunnelReadiness",
+    "autopilot.a039": "BrowserCalibrator",
+    "autopilot.a040": "ChatGuard",
+    "autopilot.a041": "correlate_response",
+    "autopilot.a042": "handoff_direct",
+    "autopilot.a048": "check_clean_install",
+    "autopilot.a049": "validate_tools",
+    "autopilot.a050": "assemble_tool_calls",
+    "autopilot.a051": "ToolRounds",
+    "autopilot.a052": "HermesGate",
+    "autopilot.cli46": "main",
+    "autopilot.hermes_tools": "HermesTools",
+    "autopilot.personal_bridge": "create_personal_bridge",
+    "autopilot.release": "command review_attempt validated_report",
+    "autopilot.runtime46": "Supervisor control Meter",
+    "autopilot.runtime46.controls": "control",
+    "autopilot.runtime46.ledger": "Ledger",
+    "autopilot.runtime46.supervisor": "Supervisor",
+    "autopilot.verify46": "Verifier validate_export",
+    "autopilot.verify46._export": "validate_export",
+    "autopilot.verify46._flow": "Verifier",
+    "autopilot.verify46._patch": "verify_patch",
+    "autopilot.verify46._schema": "VerificationError",
+    "watcher.atspi_preflight": "Probe preflight",
+    "watcher.config_live": "load_config",
+    "watcher.controller": "Controller",
+    "watcher.coordinator": "SQLiteCoordinator",
+    "watcher.driver": "Driver validate_binding",
+    "watcher.launch": "main",
+    "watcher.live": "preflight run provision check_provision",
+    "watcher.pilot15h": "main",
+    "watcher.receiver_host": "ReceiverHost",
+    "watcher.runner": "Runner _check",
+    "watcher.transport": "Transport",
+}
+_PACKAGES = {"bridge", "autopilot.runtime46", "autopilot.verify46", "watcher.coordinator"}
+
+
+def _require_release() -> None:
+    """Check a reviewed, immutable tree. This does not authenticate its bytes."""
+    root = Path(__file__).absolute().parents[1]
+    paths = {}
+    # Do this before importing: neither an installed copy nor sys.modules
+    # should repair a partial checkout. Never discover code from an input.
+    for name in _REQUIRED:
+        stem = root.joinpath(*name.split("."))
+        path = stem / "__init__.py" if name in _PACKAGES else stem.with_suffix(".py")
+        if path.resolve(strict=True) != path or not path.is_file() or not path.stat().st_size:
+            raise ImportError(name)
+        paths[name] = path
+
+    for name in ("watcher", "autopilot"):
+        spec = find_spec(name)
+        if (spec is None or spec.origin is not None
+                or set(spec.submodule_search_locations or ()) != {str(root / name)}):
+            raise ImportError(name)
+
+    for name, path in paths.items():
+        spec = find_spec(name)
+        if spec is None or spec.origin != str(path):
+            raise ImportError(name)
+        # With -m this very file is __main__; do not execute it twice.
+        module = sys.modules[__name__] if name == "watcher.launch" else import_module(name)
+        if (module.__file__ != str(path) or module.__spec__.origin != str(path)
+                or not all(callable(getattr(module, key)) for key in _REQUIRED[name].split())):
+            raise ImportError(name)
+
+
+def _hold() -> int:
+    # Never echo arguments, config values or exceptions to the service log.
+    print('{"status":"HOLD","code":"ACCESS_ERROR"}', flush=True)
+    return 2
+
+
+def _path(raw: str) -> Path:
+    path = Path(raw)
+    if (path.anchor != "/" or path == path.parent or str(path) != raw
+            or ".." in path.parts or "\x00" in raw):
+        raise ValueError("noncanonical path")
+    return path
+
+
+def _observe(path: Path) -> int:
+    """One explicitly requested, cold, read-only snapshot. Never a dispatch."""
+    import json
+    from dataclasses import asdict
+
+    from . import atspi_preflight, config_live, driver, live, pilot15h, receiver_host
+
+    cfg = config_live.load_config(path)
+    if cfg.project != config_live.PILOT:
+        return _hold()
+    controls = (path, cfg.receiver_config)
+    identities = tuple(receiver_host._identity(p, config=True) for p in controls)
+
+    with live._lane_lock(cfg.lock_dir) as (lock, fd):
+        def guard():
+            # No run (including PAUSE), old activation or control replacement.
+            # The operator grants and pristine journal must remain intact.
+            if (config_live.load_config(path) != cfg
+                    or tuple(receiver_host._identity(p, config=True) for p in controls) != identities):
+                raise ValueError("control changed")
+            live._check_lock(lock, fd)
+            pilot15h._absent(cfg.lock_dir / "pilot15h.once")
+            pilot15h._absent(cfg.gate)
+
+        guard()
+        pilot15h._check(path)
+        if live.preflight(path) is not True:
+            return _hold()
+        guard()
+        result = atspi_preflight.preflight(
+            cfg.lane, cfg.pin, timeout_ms=cfg.timeout_ms,
+            xwindow=driver._xwindow, access=driver._access)
+        guard()
+        if type(result) is not atspi_preflight.Probe:
+            return _hold()
+        if result.status == "HOLD":
+            print(json.dumps(asdict(result)), flush=True)
+            return 2
+        if result != atspi_preflight.Probe("CHECKED", "SNAPSHOT", "OBSERVATION_ONLY"):
+            return _hold()
+        pilot15h._check(path)
+        # The snapshot is not usable if the Autopilot ledger stopped being pristine.
+        live._pristine(cfg)
+        guard()
+        print(json.dumps(asdict(result)), flush=True)
+        return 0
+
+
+def main(argv: Sequence[str] | None = None, *, driver=None) -> int:
+    """Checks do not instantiate a driver. --once still requires injection.
+
+    --observe uses read ports only, not a Transport ticket or a RUN grant.
+    --live and --live-once use ONLY the packaged driver with a v2 plan.
+    Neither is a dry run. There is no module/command selection from inputs.
+    """
+    args = tuple(sys.argv[1:] if argv is None else argv)
+    if args in (("--help",), ("-h",)):
+        print("python3 -E -s -B -m watcher.launch "
+              "{--check | --check-config /path | --preflight /path | "
+              "--observe /path | --live /path | --live-once /path}\n"
+              "--observe reads the pinned UI once. Only --live and --live-once can submit.")
+        return 0
+    try:
+        _require_release()
+    except (Exception, SystemExit):
+        return _hold()
+    try:
+        from .config_live import load_config
+        from .live import preflight, run
+
+        if args == ("--check",):
+            print('{"status":"CHECKED","code":"IMPORTS_ONLY"}', flush=True)
+            return 0
+        if len(args) == 2 and args[0] == "--check-config":
+            load_config(_path(args[1]))
+            print('{"status":"CHECKED","code":"CONFIG_ONLY"}', flush=True)
+            return 0
+        if len(args) == 2 and args[0] == "--preflight":
+            if preflight(_path(args[1])) is not True:
+                return _hold()
+            print('{"status":"CHECKED","code":"PILOT_READY"}', flush=True)
+            return 0
+        if len(args) == 2 and args[0] == "--observe":
+            return _hold() if driver is not None else _observe(_path(args[1]))
+        if len(args) == 2 and args[0] in ("--live", "--live-once"):
+            if driver is not None:
+                return _hold()
+            return run(_path(args[1]), once=args[0] == "--live-once", operator=True)
+        once = len(args) == 2 and args[0] == "--once"
+        if driver is None or (not once and len(args) != 1):
+            return _hold()
+        return run(_path(args[-1]), driver=driver, once=once)
+    except Exception:
+        return _hold()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "root": null,
+  "journal": null,
+  "coordinator": null,
+  "receiver_config": null,
+  "receiver_db": null,
+  "lock_dir": null,
+  "pin": null,
+  "tasks": [
+    {
+      "root": "3",
+      "slot": 1,
+      "author": null,
+      "expected": [
+        "watcher/probe1.txt"
+      ],
+      "cards": [],
+      "deadline": null,
+      "timeout": null,
+      "next_id": "test-2"
+    },
+    {
+      "root": "3",
+      "slot": 2,
+      "author": null,
+      "expected": [
+        "watcher/probe2.txt"
+      ],
+      "cards": [],
+      "deadline": null,
+      "timeout": null,
+      "next_id": null
+    }
+  ]
+}

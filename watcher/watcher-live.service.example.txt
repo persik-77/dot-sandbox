@@ -1,0 +1,22 @@
+# INERT EXAMPLE ONLY. Not an installed unit. No driver is supplied.
+# All paths and the account are illustrative. No automatic activation.
+[Unit]
+Description=Dot 3 watcher pilot (operator review required)
+ConditionPathExists=/etc/watcher3/RUN.state
+
+[Service]
+Type=exec
+User=watcher3
+UMask=0077
+WorkingDirectory=/opt/watcher-release
+ExecStartPre=/usr/bin/python3 -E -S -B -m watcher.launch --check-config /etc/watcher3/live.json
+# Deliberately fails closed (exit 2) without a trusted in-process driver.
+ExecStart=/usr/bin/python3 -E -S -B -m watcher.launch /etc/watcher3/live.json
+Restart=no
+NoNewPrivileges=yes
+LimitCORE=0
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/watcher3/journal /var/lib/watcher3/queue /var/lib/watcher3/receiver-db /var/lib/watcher3/locks
+RestrictAddressFamilies=AF_UNIX
+PrivateNetwork=yes
