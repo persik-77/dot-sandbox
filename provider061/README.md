@@ -11,7 +11,7 @@ Requires uv, Google Chrome, a graphical session, an account with Dot access, and
 
 Sign in yourself and open Dot in the new browser window, then confirm in the terminal. The default DOM driver requires one visible composer and a recognized send button. It fails closed on unknown layouts. This driver was tested on a local Chrome test page, not an authenticated Dot session. No private HTTP endpoint, browser cookies or MCP return files are used.
 
-For the tested X11 transport instead, dedicate an entire 1600x1000 display and clipboard to a single focused Chrome Dot chat, install xdotool and xclip, then run `./dot-sandbox provider pair` and `./dot-sandbox provider serve --desktop`. Do not use the display while a request is running. This mode simulates keyboard input. If interrupted, inspect the chat and draft before retrying. Do not retry an uncertain send automatically.
+For the X11 text transport, dedicate an entire 1600x1000 display and clipboard to a single focused Chrome Dot chat, install xdotool and xclip, then run `./dot-sandbox provider pair` and `./dot-sandbox provider serve --desktop`. Do not use the display while a request is running. This mode simulates keyboard input. If interrupted, inspect the chat and draft before retrying. Do not retry an uncertain send automatically.
 
 In another terminal from this source directory:
 
@@ -22,6 +22,10 @@ In another terminal from this source directory:
 Use a disposable project and check client permissions before allowing tools. The client executes approved tools, not this server. OpenCode reads the generated provider config alongside its own settings. The launcher checks Linux MemAvailable before OpenCode (1536 MiB minimum); with a user systemd manager it uses MemoryHigh=840M, MemoryMax=960M and MemorySwapMax=64M. This is a local launch guard, not a system-wide limit.
 
 The default state directory is ~/.local/share/dot061 (override DOT_HOME, private mode 0700). Setup refreshes generated files; keep personal changes elsewhere. It retains the private key. The server binds to 127.0.0.1:18861 (set DOT_PORT consistently). Stop it with Ctrl+C. `./dot-sandbox provider remove` renames the private state directory for recovery; it does not erase chats, browser data or local history. Do not share that directory.
+
+### Compact X11 window (experimental, text only)
+
+For an 1100x850 Chrome window, first verify two points in an empty, dedicated Dot chat: the empty text composer and a non-interactive area of the conversation. Set `DOT_SMALL_POINTS` to `inputX,inputY,bodyX,bodyY` (four decimal pixel positions relative to the window) for pairing and serving. Without calibration this size is rejected. Test after any UI or zoom change; do not use a shared conversation. The 1600x1000 layout retains its original positions. Switching sizes mid-turn is not supported. The desktop driver does not upload images. Use the dedicated Browser driver for Vision. Geometry tests alone do not prove compatibility with the current Dot interface.
 
 ## Contract and limits
 
