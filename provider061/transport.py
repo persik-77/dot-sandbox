@@ -77,11 +77,31 @@ class Desktop:
             if self.get()==v.strip():return
         raise TransportError('clipboard conflict')
     def get(self):return subprocess.check_output(['xclip','-selection','clipboard','-o'],stderr=subprocess.DEVNULL,timeout=4).decode().strip()
+    def layout(self):
+        import os
+        geo=self.x('getactivewindow','getwindowgeometry')
+        require(isinstance(geo,str),'missing geometry')
+        match=re.search(r'(?:^|\bGeometry:\s*)(\d+)x(\d+)\s*$',geo)
+        if match is None:raise TransportError('unknown window geometry')
+        size=match.groups()
+        if size==('1600','1000'):return (('715','963'),('475','820'))
+        require(size==('1100','850'),'unsupported Dot window size')
+        raw=os.environ.get('DOT_SMALL_POINTS','')
+        require(re.fullmatch(r'[0-9]{1,4}(?:,[0-9]{1,4}){3}',raw),'calibrate DOT_SMALL_POINTS first')
+        x,y,a,b=map(int,raw.split(','))
+        require(0<x<1100 and 0<a<1100 and 120<b<y<850,'invalid small window points')
+        return ((str(x),str(y)),(str(a),str(b)))
+    def click_area(self,index):
+        self.guard();points=self.layout()
+        require(points==getattr(self,'points',None),'window geometry changed')
+        self.guard();self.x('mousemove','--window',self.win,*points[index],'click','1')
     def locate(self):
         current=self.x('getactivewindow')
         require(current==getattr(self,'win',current),'Dot window changed')
         self.win=current;self.guard()
-        require('1600x1000' in self.x('getactivewindow','getwindowgeometry'),'requires 1600x1000')
+        points=self.layout()
+        require(points==getattr(self,'points',points),'window geometry changed')
+        self.points=points
         self.put(secrets.token_hex(16))
         self.guard();self.x('key','ctrl+l')
         try:
@@ -106,12 +126,12 @@ class Desktop:
     @staticmethod
     def owns(actual,wanted):return bool(wanted) and actual==wanted
     def send(self,prompt):
-        require(self.locate()==self.url_hash,'wrong Dot tab');self.x('mousemove','715','963','click','1');sleep(.28);self.guard()
+        require(self.locate()==self.url_hash,'wrong Dot tab');self.click_area(0);sleep(.28);self.guard()
         require(not self.selected(),'draft present');self.guard()
         for start in range(0,len(prompt),2500):
             if getattr(self,'cancel',None):require(not self.cancel.is_set(),'cancelled before paste')
             require(self.locate()==self.url_hash,'wrong Dot tab before paste')
-            self.x('mousemove','715','963','click','1');self.guard();self.x('key','ctrl+End');self.guard()
+            self.click_area(0);self.guard();self.x('key','ctrl+End');self.guard()
             chunk=prompt[start:start+2500];self.put(chunk)
             require(self.get()==chunk.strip(),'clipboard conflict');self.guard();self.x('key','ctrl+v')
             # X11 alone has no DOM acknowledgement, unlike Browser and Accessible.
@@ -119,7 +139,7 @@ class Desktop:
         sleep(.45)
         require(self.owns(self.selected(),prompt),'draft mismatch; inspect before retry')
         require(self.locate()==self.url_hash,'wrong Dot tab before submit')
-        self.x('mousemove','715','963','click','1');self.guard()
+        self.click_area(0);self.guard()
         require(self.owns(self.selected(),prompt),'draft changed')
         self.guard()
         if getattr(self,'cancel',None):require(not self.cancel.is_set(),'cancelled before submit')
@@ -128,7 +148,7 @@ class Desktop:
         self.x('key','Return');self.submitted_at=time.monotonic();self.put(' ')
     def read(self):
         require(self.locate()==self.url_hash,'wrong Dot tab before read')
-        self.guard();self.x('mousemove','475','820','click','1');sleep(.14)
+        self.guard();self.click_area(1);sleep(.14)
         try:
             value=self.selected();self.observed_at=time.monotonic();self.guard();return value
         finally:self.guard();self.x('key','Escape');self.put(' ')
