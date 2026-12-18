@@ -1,30 +1,32 @@
 # Dot Sandbox
 
-Let ChatGPT Dot fix a bug and run tests on a copy of your code on a Linux PC or VPS. You choose which files to share. Dot Sandbox shows you the changes and test results without applying them to your project.
+**Give ChatGPT Dot a copy of your code. Keep the original in your hands.**
 
-🔥 **6 parallel subagents. No usage limit encountered in our tests.**
+Choose the files for a task, let Dot work in an offline Docker container, then review the Git diff and test results. Nothing is applied to your project automatically. Start with the included bug and a failing test — no ChatGPT account needed for the local demo.
 
-We asked ChatGPT Dot to run six built-in subagents per session with GPT-6.3 Astra and Persistent reasoning. Across four sessions, we verified 24 starts using separate task files. Those files confirm activity, not the underlying model or reasoning mode. We didn’t hit a usage cap during these runs. That doesn’t mean usage is unmetered or that every account has the same limits.
-
-[Try the six-subagent tutorial](#run-six-subagents-in-parallel) · [What we measured](#does-it-consume-usage-limits)
+[Quick start](#quick-start) · [Connect Dot](#connect-chatgpt-dot) · [Use your own project](#use-your-own-project) · [Six-subagent tutorial](#run-six-subagents-in-parallel) · [FAQ](#faq)
 
 ## How it works
 
-**Choose files** → **Dot edits a copy in Docker** → **Test the changes** → **Decide what to apply**
+**Select files → work on a disposable copy → verify the result → decide what to keep.**
 
-[Quick start](#quick-start) · [Connect ChatGPT Dot](#connect-chatgpt-dot) · [Use your own project](#use-your-own-project) · [FAQ](#faq) · [Advanced features](#advanced-features)
+| In v0.6.0 | What you can do |
+| --- | --- |
+| Core | Build locally on Linux, run the demo and connect Dot through a private tunnel. The container runs offline; the connection to ChatGPT does not. |
+| Local Autopilot | [Record a goal](docs/demo-source.md), inspect its history, pause or cancel it. A queue entry is not a message to Dot. |
+| Dot Provider & Autopilot v2 · experimental | [Test the reference implementation offline](experimental/workspace/README.md). It includes file-based replies, six read-only tools for a supplied snapshot and a queue with bounded corrections. Live use requires a separately configured host. |
 
 ## Autopilot (offline candidate)
 
-[Autopilot guide](docs/autopilot/README.md) · [Install and remove the launcher](docs/autopilot/install.md) · [Public Bridge](docs/public-bridge/README.md) · [Hermes Tools](docs/hermes-tools/README.md)
+[Local queue](docs/autopilot/README.md) · [Launcher installation and removal](docs/autopilot/install.md) · [Public Bridge](docs/public-bridge/README.md) · [Hermes Tools](docs/hermes-tools/README.md)
 
-From a reviewed checkout **containing `install46.sh`**, try `sh ./dot-sandbox autopilot status --json` with a separate private state directory as described in the guide. You can queue a goal and inspect, pause or cancel a local task. A queued goal has **not** been sent to Dot. The CLI does not start a background worker, run a live integration or apply changes. Bridge and Hermes are optional and off by default.
-
-The v0.4.0 quick start below is for **Core**. Cloning that tag is not an installation of this Autopilot candidate. Earlier experiments are not acceptance tests for it.
+The standard launcher does not start a worker, change Hermes settings or deploy patches. The experimental adapters are separate source examples, not a hosted API. **This release contains source, not a signed updater or prebuilt Docker images.** [Installation and checksums](docs/install-060.md).
 
 ## Does it consume usage limits?
 
-**Parallel run: No usage limit encountered in our tests.** The measurements below come from two separate experiments, not the six-subagent run.
+In an earlier trial we requested GPT-6.3 Astra with Persistent reasoning and recorded 24 start files across four sessions. That shows activity, not simultaneous execution or the actual model. The walkthrough below requests a different profile (GPT-6.2 Astra, Ultra). Availability varies. Neither a request nor a reply verifies billing or proves unlimited usage.
+
+The following measurements come from two separate experiments, not the six-subagent run.
 
 In [a ChatGPT Plus test](docs/dot-mcp-usage.md), Dot fixed a Python bug through MCP without launching Codex. The usage page showed **100% of the five-hour allowance and 73% of the weekly allowance remaining** both before and after the fix.
 
@@ -41,7 +43,7 @@ Try a small Python bug without a ChatGPT account, API key or your own code. The 
 Open a terminal on your Linux PC or VPS (amd64 or arm64). You'll need Python 3.11+, Git, Docker and sudo. Start in a folder that doesn't already contain a `dot-sandbox` directory.
 
 ```sh
-git clone --branch v0.4.0 https://github.com/persik-77/dot-sandbox.git
+git clone --branch v0.6.0 https://github.com/persik-77/dot-sandbox.git
 cd dot-sandbox
 sh ./dot-sandbox --version
 sh ./dot-sandbox setup --build --smoke
@@ -52,15 +54,15 @@ sh ./dot-sandbox setup --build --smoke
 <details>
 <summary>Why does Git say “detached HEAD”?</summary>
 
-You downloaded a specific release (v0.4.0) rather than a development branch. This is normal. Continue with `cd dot-sandbox`.
+You downloaded a specific release (v0.6.0) rather than a development branch. This is normal. Continue with `cd dot-sandbox`.
 
 </details>
 
-The version command should print `Dot Sandbox 0.4.0`. [No output or “No such file or directory”?](docs/troubleshooting.md#check-your-folder)
+The version command should print `Dot Sandbox 0.6.0`. [No output or “No such file or directory”?](docs/troubleshooting.md#check-your-folder)
 
 Look for `read -> failing test -> patch -> passing test -> Git diff`. The demo fixes a subtraction where the example should add two numbers. **This tests your machine, not the connection to ChatGPT.**
 
-Already built the image? Run `sh ./dot-sandbox setup --check` to check your setup without rebuilding. It expects an image to exist. [Docker access](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user) gives administrator-level privileges. For a machine without internet, see [offline installation](docs/compatibility.md#optional-offline-archives).
+Already built the image? Run `sh ./dot-sandbox setup --check` to check your setup without rebuilding. It expects an image to exist. [Docker access](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user) gives administrator-level privileges. For a machine without internet, see [the source installation notes](docs/install-060.md).
 
 ## Connect ChatGPT Dot
 
@@ -172,8 +174,8 @@ Read `changes.patch` and `tests.log` before applying anything. If the fix looks 
 
 ```text
 Use only the connected Dot Sandbox. Read TASK.md first.
-Start six built-in subagents in parallel. Request model=gpt-6.3-astra
-and reasoning_effort=persistent for each. Do not launch Codex or Work.
+Start six built-in subagents in parallel. Request model=gpt-6.2-astra
+and reasoning_effort=ultra for each. If unavailable, stop and say so. Do not launch Codex or Work.
 If six subagents are unavailable, tell me how many started. Do not
 simulate extra agents. Report unverified model settings as unknown.
 

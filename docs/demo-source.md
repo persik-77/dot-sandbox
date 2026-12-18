@@ -1,6 +1,6 @@
 # Record a local task in 30 seconds
 
-For a first run, think of this as a notebook, not a coding agent. You write down one change and how to check it. You can reopen that note later. No account or Docker is needed for this part. Use the complete v0.5.0 checkout on Linux as a regular user with Python 3.11+ and SQLite.
+For a first run, think of this as a notebook, not a coding agent. You write down one change and how to check it. You can reopen that note later. No account or Docker is needed for this part. Use the complete v0.6.0 checkout on Linux as a regular user with Python 3.11+ and SQLite.
 
 ```sh
 set -eu

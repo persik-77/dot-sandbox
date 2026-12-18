@@ -68,7 +68,7 @@ class ReleasePack(unittest.TestCase):
             self.assertTrue((dest / 'dot-sandbox').stat().st_mode & 0o100)
         self.assertEqual(hashes['amd64'], hashes['arm64'])
         self.assertEqual(json.loads((first / 'manifest.json').read_bytes()),
-                         dict(version='0.4.0', revision=self.rev, settings_schema=1, sha256=hashes))
+                         dict(version='0.6.0', revision=self.rev, settings_schema=1, sha256=hashes))
 
     def test_reject_missing_or_linked_input(self):
         for mode in ('120000', '160000'):
