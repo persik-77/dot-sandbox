@@ -21,3 +21,17 @@ class TransportTests(unittest.TestCase):
         d.get=lambda:'https://chatgpt.com/dots/other'
         with self.assertRaises(TransportError):d.send('never send')
         self.assertNotIn(('key','Return'),events)
+
+    def test_selection_fast_and_delayed(self):
+        d=Desktop('');d.x=lambda *args:None;d.guard=lambda:None
+        d.put=lambda v:setattr(d,'marker',v)
+        for n in (0,4,99):
+            delays=[];reads=[]
+            def read():
+                reads.append(1)
+                return d.marker if len(reads)<=n else 'expected'
+            d.get=read
+            with patch('transport.sleep',delays.append):
+                self.assertEqual(d.selected(),'' if n==99 else 'expected')
+            if n==0:self.assertLessEqual(sum(delays),.08)
+            if n==99:self.assertGreaterEqual(sum(delays),1.42)
