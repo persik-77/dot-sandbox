@@ -313,6 +313,10 @@ The first list should be empty. The second should show a task in `CREATED` state
 
 ## Use your own project
 
+### Use a plain folder without GitHub or a source repository
+
+For the [offline example](docs/autopilot/project061.md), omit `git init`, `git add` and `git commit`. Create the source directory with `mkdir "$demo/source"` before writing `app.py`. Add `'source_kind': 'folder',` next to `'source'` in the Python plan. The runner still needs Git installed locally. It snapshots only the listed files in a temporary repository, never writes `.git` in your folder and stops if the selected content changes. Inspect the files for secrets before sharing anything with Dot. No upload is needed for the offline executor.
+
 ### Prepare a task from your own repo
 
 This example assumes your project contains `sums.py` and `test_sums.py`. Replace `/path/to/source` with the full path to your Git project. Change the filenames, task and test command to match it. Use a new task folder each time.

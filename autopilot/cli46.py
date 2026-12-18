@@ -199,7 +199,7 @@ def _command(args):
                 params['plan'] = configure(_goal_file(args.config), Path(args.config), root,
                                            params['profile'], params['mode'])
             except Exception:
-                raise _Problem('Configure a local image ID, clean Git source, file grants, executor and checks.') from None
+                raise _Problem('Configure a local image ID, clean Git source or explicit folder, file grants, executor and checks.') from None
     elif args.action == 'run':
         if args.task_id and not _ID.fullmatch(args.task_id):
             raise _Problem('Expected a task ID or --all.')

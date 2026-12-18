@@ -36,6 +36,47 @@ class Project(unittest.TestCase):
                          executor=['python', '-c', 'from pathlib import Path; p=Path("app.py"); p.write_text(p.read_text().replace("old","new"))'],
                          checks=[dict(id='output', argv=['python', 'app.py'], stdout='new\n')])
 
+    def plain(self):
+        self.repo = self.base/'plain'
+        self.repo.mkdir()
+        (self.repo/'app.js').write_text('console.log("old")\n')
+        self.plan.update(source=str(self.repo), source_kind='folder', files=['app.js'],
+                         editable=['app.js'], prepare=[], executor=['sed','-i','s/old/new/', 'app.js'],
+                         checks=[dict(id='output', argv=['node','app.js'], stdout='new\n')])
+
+    @unittest.skipUnless(IMAGE, 'requires Node image')
+    def test_folder_js(self):
+        self.plain()
+        before = (self.repo/'app.js').read_bytes()
+        tid = self.start()['task_id']
+        self.cli('run', '--all')
+        self.assertEqual(self.cli('report',tid)['report']['status'], 'PASSED')
+        export = self.state/'autopilot'/'exports'/tid
+        self.git('apply','--check',str(export/'changes.patch'))
+        self.assertIn('replay', (export/'tests.log').read_text())
+        self.assertEqual(list(self.repo.iterdir()), [self.repo/'app.js'])
+        self.assertEqual(before,(self.repo/'app.js').read_bytes())
+
+    def test_folder_drift(self):
+        self.plain()
+        tid = self.start()['task_id']
+        f = self.repo/'app.js'
+        f.write_text('changed')
+        self.assertEqual(self.cli('run', tid, success=False)['state'], 'NEEDS_INPUT')
+        self.assertEqual(f.read_text(), 'changed')
+        self.assertEqual(list(self.repo.iterdir()), [f])
+
+    def test_folder_rejects(self):
+        self.plain()
+        f = self.repo/'app.js'
+        f.write_text('PASSWORD='+'a'*20)
+        self.start(False)
+        f.unlink()
+        f.symlink_to(self.base/'source'/'app.js')
+        self.start(False)
+        self.assertTrue(f.is_symlink())
+        self.assertFalse((self.repo/'.git').exists())
+
     def git(self, *args):
         return sp.check_output(['git', *args], cwd=self.repo, env=self.env)
 

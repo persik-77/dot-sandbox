@@ -31,7 +31,57 @@ def _sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def _folder_snapshot(plan, deadline):
+    root = Path(plan['source'])
+    require(root.is_absolute() and root.resolve(strict=True) == root and root.is_dir())
+    require(not os.path.lexists(root/'.git'))
+    files = {}
+    remaining = box061.MAX_BYTES
+    for path in plan['files']:
+        parts = Path(path).parts
+        require(parts and not Path(path).is_absolute() and '..' not in parts)
+        fd = os.open('/', os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            for name in (*root.parts[1:], *parts[:-1]):
+                child = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            info = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= remaining)
+            with os.fdopen(os.open(parts[-1], os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY,
+                                   dir_fd=fd), 'rb') as handle:
+                require(os.path.samestat(info, os.fstat(handle.fileno())))
+                body = handle.read(remaining + 1)
+                after = os.fstat(handle.fileno())
+                require(len(body) == info.st_size and after.st_ctime_ns == info.st_ctime_ns)
+        finally:
+            os.close(fd)
+        policy.scan(body)
+        require(not re.search(rb'(?im)^\s*[A-Z0-9_]*(?:API[_-]?KEY|ACCESS[_-]?TOKEN|PASSWORD|CLIENT[_-]?SECRET|BOT[_-]?TOKEN)\s*[:=]\s*\S+', body))
+        remaining -= len(body)
+        files[path] = (body, bool(info.st_mode & 0o111))
+    for path in plan['create']:
+        require(not os.path.lexists(root/path) and (root/path).resolve() == root/path)
+    frozen = _patch.freeze(files)
+    require(not Path(tempfile.gettempdir()).resolve().is_relative_to(root))
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)/'snapshot'
+        box061.materialize(work, frozen)
+        _git(work, 'init', '-q', '--template=', '--object-format=sha1', deadline=deadline)
+        if files:
+            _git(work, 'add', '-f', '--', *files, deadline=deadline)
+        tree = _git(work, 'write-tree', deadline=deadline).strip()
+        identity = b'Sandbox <snapshot@example.invalid> 1000000000 +0000'
+        raw = (b'tree ' + tree + b'\nauthor ' + identity + b'\ncommitter ' + identity +
+               b'\n\nFolder snapshot\n')
+        commit = _git(work, 'hash-object', '-w', '-t', 'commit', '--stdin',
+                      data=raw, deadline=deadline).decode().strip()
+    return commit, frozen
+
+
 def _snapshot(plan, deadline=None):
+    if plan.get('source_kind') == 'folder':
+        return _folder_snapshot(plan, deadline)
     repo = Path(plan['source'])
     require(repo.is_absolute() and repo.resolve(strict=True) == repo and
             (repo/'.git').is_dir() and not (repo/'.git').is_symlink())
@@ -71,7 +121,8 @@ def configure(raw, config_path, state_root, profile, mode):
     plan: dict = json.loads(raw.decode(), object_pairs_hook=_unique)
     required = {'source', 'image', 'files', 'editable', 'executor', 'checks'}
     require(type(plan) is dict and required <= plan.keys() <= required | {
-        'create', 'prepare', 'build', 'attempts', 'timeout', 'regression', 'display_hash'})
+        'create', 'prepare', 'build', 'attempts', 'timeout', 'regression', 'display_hash', 'source_kind'})
+    require(plan.get('source_kind', 'git') in ('git', 'folder'))
     require(mode in ('Standard', 'Custom'))
     repo = Path(plan['source'])
     require(not config_path.resolve().is_relative_to(repo) and not state_root.resolve().is_relative_to(repo))
