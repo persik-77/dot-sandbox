@@ -8,6 +8,17 @@ permissions:
   contents: read
 
 jobs:
+  provider:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test provider on loopback only
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install aiohttp==3.13.3 jsonschema==4.26.0
+          "$RUNNER_TEMP/venv/bin/python" -B -m unittest discover -s provider061 -v
   isolation:
     strategy:
       matrix:
@@ -47,6 +58,12 @@ jobs:
           persist-credentials: false
       - name: Build profile
         run: docker build --target "${{ matrix.profile }}" --build-arg DOT_BASE_IMAGE=docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 -t dot-profile:ci .
+      - name: Verify configured projects without network or live sessions
+        if: matrix.profile == 'typescript'
+        run: |
+          export DOT_TEST_IMAGE=$(docker image inspect dot-profile:ci --format '{{.Id}}')
+          test -n "$DOT_TEST_IMAGE"
+          python3 -B -m unittest discover -s tests -p test_project061.py -v
       - name: Exercise profile without a network or project mounts
         run: >-
           docker run --rm --pull=never --network=none --read-only --cap-drop=ALL

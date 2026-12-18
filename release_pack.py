@@ -1,4 +1,4 @@
-"""Build unsigned v0.6.0 updater assets from Git objects, never the worktree."""
+"""Build unsigned v0.6.1 Core updater assets from Git objects, never the worktree."""
 import argparse
 import hashlib
 import io
@@ -9,7 +9,7 @@ import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '0.6.0'
+VERSION = '0.6.1'
 ARCHES = ('amd64', 'arm64')
 LIMIT = 64 * 1024 * 1024
 # Exact paths only: even tracked local state, credentials and build outputs stay out.
@@ -88,7 +88,7 @@ def archive(revision):
         for name, (mode, oid) in sorted(entries.items()):
             data = git('cat-file', 'blob', oid)
             _preflight(name, data)
-            if name == 'dot.py' and f'Dot Sandbox {VERSION}'.encode() not in data:
+            if name == 'dot.py' and f"version='Dot Sandbox {VERSION}'".encode() not in data:
                 raise ValueError('Unexpected CLI version')
             info = zipfile.ZipInfo(name)
             info.create_system = 3

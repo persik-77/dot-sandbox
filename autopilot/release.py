@@ -35,6 +35,7 @@ _PUBLIC_EVENTS = frozenset({
     "R46_BOOKED", "R46_HOLD", "R46_RECEIPT", "R46_SAMPLE", "CHAT_CHECK_STARTED",
     "STAGE_HANDOFF_INTENT", "STAGE_HANDOFF_ACKNOWLEDGED", "STAGE_HANDOFF_NEEDS_INPUT",
     "DIRECT_DOT_OFFER_RESERVED", "DIRECT_DOT_RECEIPT_VERIFIED",
+    "PROJECT_PIN", "PROJECT_INTENT", "PROJECT_ACK", "PROJECT_EXPORTED", "PROJECT_FAILED", "PROJECT_HOLD",
 })
 _UNAVAILABLE = "Local task state is unavailable or inconsistent. Check status before retrying."
 
@@ -279,7 +280,7 @@ def _owner(db, tid):
             a014.append_event(db, tid, "LOCAL_CONTROL_RELEASED", {"generation": fence.generation}, now)
 
 
-def _start(db, directory, project, parsed, config):
+def _start(db, directory, project, parsed, config, plan=None):
     tid = new_id()
     # a033 consumes strict a019 config. Keep text OUT of config and journal.
     # An interrupted registration without its pin cannot be dispatched.
@@ -301,6 +302,9 @@ def _start(db, directory, project, parsed, config):
                 "goal_digest": parsed.goal_digest,
                 "settings_digest": digest({"project": project, "config": config}),
             }, now)
+        if plan is not None:
+            from autopilot.project061 import pin
+            pin(db, directory, tid, plan, fence)
     return tid
 
 
@@ -367,7 +371,7 @@ def _control(db, directory, tid, action):
 
 def _read(db, directory, tid, action, version):
     row = _row(db, tid)
-    summary = _summary(row)
+    summary: dict = _summary(row)
     events = a014.history(db, tid)
     if version is not None and (type(version) is not int or row["version"] != version):
         raise ConflictError("version changed")
@@ -380,6 +384,11 @@ def _read(db, directory, tid, action, version):
             "CREATED": "Queued locally. No agent has been contacted.",
             "ANALYZING": "Awaiting an authorized coordinator.",
         }.get(row["state"])
+        holds = [e.payload.get('phase', '') for e in events if e.kind == 'PROJECT_HOLD']
+        if holds and row['state'] == 'NEEDS_INPUT':
+            reason = {'image': 'Check the pinned local image and Docker access before creating a new task.',
+                      'source': 'Check the selected paths and Git commit for drift.'}.get(holds[-1],
+                      'Inspect the last attempt and export before retrying. Do not resend an uncertain turn.')
         limits = a019.effective_limits(config["profile"], config["limits"])
         summary.update(config, limits=limits, reason=reason)
     elif action == "history":
@@ -392,10 +401,17 @@ def _read(db, directory, tid, action, version):
         # The local queue cannot authenticate artifacts on behalf of a runner.
         # Evidence from a completed attempt requires the separate binding API.
         attempted = db.execute("SELECT 1 FROM attempts WHERE task_id=? LIMIT 1", (tid,)).fetchone()
+        attempted = attempted or any(e.kind == 'PROJECT_INTENT' for e in events)
         status = (CheckStatus.UNAVAILABLE if attempted or row["state"] == "COMPLETED"
                   else CheckStatus.NOT_RUN)
         summary["report"] = {"status": status.value,
                              "reason": "No independently verified export is attached."}
+        if row['state'] == 'COMPLETED' and any(e.kind == 'PROJECT_PIN' for e in events):
+            from autopilot.project061 import verified
+            if verified(directory, tid, events):
+                summary['report'] = {'status': 'PASSED', 'reason': 'Verified local project export.'}
+        if row['state'] == 'FAILED' and any(e.kind == 'PROJECT_FAILED' for e in events):
+            summary['report'] = {'status': 'FAILED', 'reason': 'Required project checks failed.'}
     return summary
 
 
@@ -422,7 +438,7 @@ def _arguments(action, root, tid, project, goal, profile, mode):
 
 def command(action: str, *, state_root: Path, task_id: str | None = None,
             project: str | None = None, goal: str | None = None,
-            profile: str = "Standard", mode: str = "Standard") -> dict:
+            profile: str = "Standard", mode: str = "Standard", plan=None) -> dict:
     """Serve the existing CLI. An ok response confirms the local operation only."""
     try:
         parsed, config = _arguments(action, state_root, task_id, project, goal, profile, mode)
@@ -432,7 +448,10 @@ def command(action: str, *, state_root: Path, task_id: str | None = None,
         with _database(state_root) as (db, directory):
             version = None
             if action == "start":
-                task_id = _start(db, directory, project, parsed, config)
+                if plan is not None:
+                    config = a019.validate_config(dict(config, limits={'time_s': plan['timeout'],
+                        'attempts_per_stage': plan['attempts'], 'stages': 1, 'workspace_bytes': 4194304}))
+                task_id = _start(db, directory, project, parsed, config, plan)
             elif action in _CONTROLS:
                 version = _control(db, directory, task_id, action)
             with a014.transaction(db):
