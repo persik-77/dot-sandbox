@@ -2,6 +2,10 @@
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 if [ "${1:-}" = provider ]; then
+    if [ ! -f "$here/provider061/manage.py" ]; then
+        printf '%s\n' 'Provider requires the full source archive, not the Core updater ZIP.' >&2
+        exit 5
+    fi
     shift
     client=${1:-}
     set -- uv run --no-project --python 3.11 --with aiohttp==3.13.3 --with jsonschema==4.26.0 --with playwright==1.59.0 python -IB "$here/provider061/manage.py" "$@"
