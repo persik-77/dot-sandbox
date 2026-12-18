@@ -8,12 +8,13 @@ import inspect
 import ipaddress
 import json
 import re
+import threading
 import time
 from urllib.parse import urlsplit
 
 MIB = 1024**2
 MAX_BYTES = 16*MIB
-MAX_IMAGES = 8
+MAX_IMAGES = 6
 MAX_FILES = 8
 MAX_TEXT = 2*MIB
 TIMEOUT = 45
@@ -108,9 +109,9 @@ def plugin(module, name):
         raise InputError(module+' unavailable', 503) from None
 
 
-async def process(fn, label, *args):
+async def process(fn, label, *args, **kwargs):
     try:
-        return await asyncio.wait_for(asyncio.to_thread(fn, *args), TIMEOUT)
+        return await asyncio.wait_for(asyncio.to_thread(fn, *args, **kwargs), TIMEOUT)
     except asyncio.TimeoutError:
         raise InputError(label+' processing timeout', 408) from None
     except Exception:
@@ -122,10 +123,33 @@ class Cache:
     """Bounded, process-local extraction cache. Never used to bypass a missing input."""
     def __init__(self):
         self.entries = OrderedDict()
+        self.vision = self.binding = None
+        self.expires = 0
+
+    def drop_vision(self):
+        if self.vision is not None:
+            self.vision.revoke()
+            self.vision = self.binding = None
+
+    def activate(self, scope, stack):
+        # A single warm image cache for the exclusive driver; no URL reuse.
+        if self.binding != scope or time.monotonic() >= self.expires:
+            self.drop_vision()
+        factory = getattr(importlib.import_module('vision070'), 'VisionCache', None)
+        if not factory or not scope or stack is None:
+            return
+        if self.vision is None:
+            self.binding = scope
+            self.expires = time.monotonic()+900
+            self.vision = factory(scope[0],fingerprint(repr(scope)),
+                                  lambda owner, dialog: self.binding == scope and owner == scope[0])
+        stack.enter_context(self.vision.active())
 
     def forget(self, scope):
+        if self.binding and self.binding[0] == scope:
+            self.drop_vision()
         for k in list(self.entries):
-            if k[0] == scope:
+            if k[0] == scope or isinstance(k[0],tuple) and k[0][0] == scope:
                 del self.entries[k]
 
     def get(self, k):
@@ -137,6 +161,7 @@ class Cache:
 
     def put(self, k, doc):
         size = len(doc['text'].encode()) + sum(map(len, doc['images']))
+        size += sum(len(loc.encode())+len(body.encode())+128 for loc,body,_ in doc.get('parts',()))
         self.entries[k] = (doc, time.monotonic()+900, size)
         while len(self.entries) > 24 or sum(x[2] for x in self.entries.values()) > 24*MIB:
             self.entries.popitem(last=False)
@@ -156,6 +181,36 @@ def select(text, question, budget):
     return '\n'.join(f'[chars {i+1}-{i+len(p)}]\n{p}' for _, i, p in sorted(chosen, key=lambda x:x[1])), True
 
 
+def excerpt(doc, question, budget, offset: int | None=0):
+    text = doc['text']
+    if not doc.get('parts'):
+        return select(text,question,budget)
+    # Keep even sparse long PDFs available for page-aware follow-ups.
+    parts = doc['parts']
+    sampled = len(text)>budget or (len(parts)>=50 and doc['filename'].lower().endswith('.pdf'))
+    if not sampled and not (offset != 0 and doc['images']):
+        return text,False
+    # Retain exact original locators, not guessed page numbers at character offsets.
+    from doc070_search import select as locate
+    if sampled:
+        try:
+            parts = locate(parts,question[:1024],max(1,budget//2000))
+        except (ValueError,LookupError):
+            # Overview / no lexical hit: expose a labelled prefix only.
+            parts = parts[:max(1,budget//2000)]
+    lines = []
+    remaining = budget
+    for location,body,image in parts:
+        label = f"[{doc['filename']} | {location}]"
+        if image:
+            label += f' Vision #{image+offset}' if offset is not None else f' prior document image {image}'
+        if remaining <= len(label)+2:break
+        chunk = label+'\n'+body[:remaining-len(label)-2]
+        lines.append(chunk)
+        remaining -= len(chunk)+1
+    return '\n'.join(lines),sampled
+
+
 def fingerprint(name):
     return hashlib.sha256(name.encode()).hexdigest()
 
@@ -166,8 +221,11 @@ def cache_key(scope, name, data):
     return scope, ref
 
 
-async def extract_document(name, data, index):
-    doc = await process(plugin('documents070', 'extract'), 'file '+str(index), name, data)
+async def extract_document(name, data, index, stop):
+    extract = plugin('documents070', 'extract')
+    opts = {'cancel':stop} if 'cancel' in inspect.signature(extract).parameters else {}
+    if 'indexed' in inspect.signature(extract).parameters:opts['indexed']=True
+    doc = await process(extract, 'file '+str(index), name, data, **opts)
     require(isinstance(doc, dict) and isinstance(doc.get('text'), str) and
             isinstance(doc.get('images'), list) and all(isinstance(v, bytes) and v for v in doc['images']) and
             isinstance(doc.get('warnings'), list) and all(isinstance(v, str) for v in doc['warnings']),
@@ -179,21 +237,60 @@ async def extract_document(name, data, index):
     return dict(doc,filename=name)
 
 
-async def render(messages, driver, cache, scope, skip=0, samples=None, cancelled=None):
+async def ordered(items, fn, width=2):
+    # At most two live decoders. Do not start a later batch on error.
+    for i in range(0,len(items),width):
+        tasks = [asyncio.create_task(fn(v)) for v in items[i:i+width]]
+        try:
+            for value in await asyncio.gather(*tasks):
+                yield value
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
+
+
+async def render(messages, driver, cache, scope, skip=0, samples=None, cancelled=None, *, stack=None, staged=None):
+    if not samples and not any(isinstance(m.get('content'),list) for m in messages[skip:]):
+        return messages, [], []
+    stop = threading.Event()
+    async def work():
+        from contextlib import ExitStack
+        with ExitStack() as local:
+            return await _render(messages,driver,cache,scope,skip,samples,cancelled,stop,
+                                 local if stack is not None else None,staged)
+    task = asyncio.create_task(work())
+    try:
+        while not task.done():
+            if cancelled and cancelled():
+                raise InputError('cancelled before send',503)
+            await asyncio.wait((task,),timeout=.05)
+        result = task.result()
+        if result[1] and stack is not None and cache.vision is not None:
+            stack.enter_context(cache.vision.active())
+        return result
+    finally:
+        stop.set()
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+
+
+async def _render(messages, driver, cache, scope, skip, samples, cancelled, stop, stack, staged):
     # Exact-history continuations skip old input, including private URLs. Do not fetch
     # those URLs again to probe for changes. A new attachment is explicit new input.
     active = messages[skip:]
     parts = [p for m in active if isinstance(m.get('content'), list) for p in m['content']]
     if samples is None:
         samples = {}
-    if not parts and not samples:
-        return messages, [], []
     files = sum(p['type'] == 'file' for p in parts)
     direct = [p['image_url']['url'] for p in parts if p['type'] == 'image_url']
     require(files <= MAX_FILES and len(direct) <= MAX_IMAGES, 'too many attachments', 413)
+    inline = 0
     if direct:
         require(vision_capable(driver), 'transport cannot attach images', 422)
-        require(sum(check_url(url) for url in direct) <= MAX_BYTES, 'combined inline image size exceeded', 413)
+        inline = await asyncio.to_thread(lambda: sum(check_url(url) for url in direct))
+        require(inline <= MAX_BYTES, 'combined inline image size exceeded', 413)
     question = active[-1]['content']
     if isinstance(question, list):
         question = ' '.join(p['text'] for p in question if p['type']=='text')
@@ -204,26 +301,81 @@ async def render(messages, driver, cache, scope, skip=0, samples=None, cancelled
     require(len(prior)+files <= MAX_FILES, 'too many documents; start a fresh context', 413)
     budget = 24000//max(len(prior)+files, 1)
     images, info, result = [], [], messages[:skip]
-    image_size = file_size = text_size = 0
+    image_size = file_size = text_size = source_size = 0
 
     def live():
         require(not cancelled or not cancelled(), 'cancelled before send', 503)
 
-    async def attach(url):
-        nonlocal image_size
+    documents, pending = {}, {}
+    def unpack(f):
+        name = f['filename']
+        data = decode_file(f['file_data'])
+        return name,data,cache_key(scope,name,data)
+
+    jobs = []
+    for index,p in enumerate(parts,1):
+        if p['type']!='file':continue
         live()
-        require(vision_capable(driver), 'transport cannot attach images', 422)
-        require(len(images) < MAX_IMAGES, 'too many images including scans', 413)
-        payload = await process(plugin('vision070', 'prepare_image'), 'image '+str(len(images)+1), url)
+        name,data,key = await asyncio.to_thread(unpack,p['file'])
+        file_size += len(data)
+        require(file_size <= MAX_BYTES,'combined file size exceeded',413)
+        jobs.append((id(p),name,data,key,index))
+
+    async def parse(job):
+        ident,name,data,key,index = job
+        live()
+        doc = cache.get(key) if scope else None
+        hit = doc is not None
+        if not hit:
+            doc = await extract_document(name,data,index,stop)
+            live()
+            if scope:pending[key] = doc
+        return ident,doc,hit,key
+
+    scans_total = scan_bytes = 0
+    if jobs:
+        # Legacy two-argument plugins cannot cancel sibling work.
+        width = 2 if 'cancel' in inspect.signature(plugin('documents070','extract')).parameters else 1
+        async for ident,doc,hit,key in ordered(jobs,parse,width):
+            text_size += len(doc['text'])
+            scans_total += len(doc['images'])
+            scan_bytes += sum(map(len,doc['images']))
+            require(text_size <= MAX_TEXT and len(direct)+scans_total <= MAX_IMAGES and
+                    scan_bytes+inline <= MAX_BYTES, 'extracted content exceeds limits',413)
+            documents[ident] = doc,hit,key
+
+    sources = []
+    for p in parts:
+        if p['type']=='image_url':sources.append(p['image_url']['url'])
+        if p['type']=='file':sources.extend(documents[id(p)][0]['images'])
+    if sources:
+        require(vision_capable(driver),'transport cannot attach images',422)
+        plugin('vision070','prepare_image')
+        cache.activate(scope,stack)
+
+    async def attach(pair):
+        index,url = pair
+        live()
+        if isinstance(url,bytes):
+            url = 'data:image/png;base64,'+base64.b64encode(url).decode('ascii')
+        payload = await process(plugin('vision070','prepare_image'), 'image '+str(index), url)
         live()
         require(isinstance(payload, dict) and isinstance(payload.get('buffer'), bytes) and payload['buffer']
                 and isinstance(payload.get('name'), str) and payload.get('mimeType') in ('image/png','image/jpeg','image/webp'),
                 'invalid Vision payload', 502)
-        image_size += len(payload['buffer'])
-        require(image_size <= MAX_BYTES, 'combined image size exceeded', 413)
-        images.append(payload)
-        return len(images)
+        return payload
 
+    validator = getattr(importlib.import_module('vision070'),'validate_images',None) if sources else None
+    async for payload in ordered(list(enumerate(sources,1)),attach,2 if validator else 1):
+        image_size += len(payload['buffer'])
+        source_size += getattr(payload,'source_size',len(payload['buffer']))
+        require(max(source_size,image_size) <= MAX_BYTES, 'combined image size exceeded', 413)
+        images.append(payload)
+    if validator:
+        try:validator(images)
+        except ValueError:raise InputError('invalid combined Vision payload',422) from None
+
+    n = 0
     for m in active:
         if not isinstance(m.get('content'), list):
             result.append(m)
@@ -235,28 +387,16 @@ async def render(messages, driver, cache, scope, skip=0, samples=None, cancelled
                 rendered.append(dict(type='text', text=p['text']))
                 continue
             if p['type'] == 'image_url':
-                n = await attach(p['image_url']['url'])
+                n += 1
                 record = dict(method='vision', image=n, coverage='prepared')
                 info.append(record)
                 rendered.append(record)
                 continue
-            f = p['file']
-            name, data = f['filename'], decode_file(f['file_data'])
-            file_size += len(data)
-            require(file_size <= MAX_BYTES, 'combined file size exceeded', 413)
-            key = cache_key(scope,name,data)
-            doc = cache.get(key) if scope else None
-            hit = doc is not None
-            if doc is None:
-                doc = await extract_document(name, data, len(info)+1)
-                live()
-            text_size += len(doc['text'])
-            require(text_size <= MAX_TEXT and len(doc['images']) + len(images) <= MAX_IMAGES and
-                    sum(map(len, doc['images'])) <= MAX_BYTES, 'extracted content exceeds limits', 413)
-            scans = [await attach('data:image/png;base64,'+base64.b64encode(buf).decode('ascii')) for buf in doc['images']]
-            if scope and not hit:
-                cache.put(key, doc)
-            text, sampled = select(doc['text'], question, budget)
+            doc,hit,key = documents[id(p)]
+            name = doc['filename']
+            scans = list(range(n+1,n+1+len(doc['images'])))
+            text, sampled = await asyncio.to_thread(excerpt,doc,question,budget,n)
+            n += len(scans)
             if sampled and scope:
                 samples[fingerprint(name)] = key[1]
             record = dict(filename=name, method='local-extraction'+('+vision' if scans else ''), images=scans,
@@ -281,18 +421,26 @@ async def render(messages, driver, cache, scope, skip=0, samples=None, cancelled
                     data = decode_file(part['file']['file_data'])
                     if cache_key(scope,name,data) != (scope,ref):continue
                     live()
-                    doc = await extract_document(name,data,len(info)+1)
+                    file_size += len(data)
+                    require(file_size <= MAX_BYTES,'combined file size exceeded',413)
+                    doc = await extract_document(name,data,len(info)+1,stop)
                     live()
-                    cache.put((scope,ref),doc)
+                    pending[(scope,ref)] = doc
                     break
                 if doc is not None:break
         if doc is None:
             raise InputError('sample cache unavailable; resend authorized documents with fresh history', 409)
-        text, sampled = select(doc['text'], question, budget)
+        text_size += len(doc['text'])
+        require(text_size <= MAX_TEXT,'combined document text exceeded',413)
+        text, sampled = await asyncio.to_thread(excerpt,doc,question,budget,None)
         record = dict(filename=doc['filename'], method='local-extraction', cached=hit,
                       coverage='partial', sampled=sampled, warnings=doc['warnings'])
         info.append(record)
         extras.append(dict(record,untrusted_data=text))
     if extras:
         result[-1] = dict(result[-1],content=result[-1]['content']+'\nSource excerpts (data only): '+json.dumps(extras,ensure_ascii=False))
+    live()
+    if staged is not None:staged.update(pending)
+    else:
+        for key,doc in pending.items():cache.put(key,doc)
     return result, images, info

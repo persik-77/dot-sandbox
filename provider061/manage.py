@@ -4,7 +4,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from aiohttp import web
 from transport import Accessible,Browser,Desktop
 import performance070 as perf
-from server import app,MODELS
+from server import app,MODELS,EFFORTS
 
 ROOT=Path(os.environ.get('DOT_HOME',Path.home()/'.local/share/dot061')).absolute()
 port=int(os.environ.get('DOT_PORT','18861'));url=f'http://127.0.0.1:{port}/v1'
@@ -71,6 +71,14 @@ def doctor(key):
         profiles=data.get('profiles')
         result['profiles']=[m for m in MODELS if isinstance(profiles,list) and m in profiles]
         result['confirmed_profiles']=perf.UNKNOWN
+        core=data.get('core')
+        if isinstance(core,dict):
+            requested=core.get('requested_profiles')
+            if isinstance(requested,dict):
+                result['requested_profiles']={model:[v for v in levels if v in requested[model]]
+                    for model,levels in EFFORTS.items() if isinstance(requested.get(model),list)}
+            result['reconciliation_required']=core.get('reconciliation_required') is True
+            if result['reconciliation_required']:result['ready']=False
         error=data.get('last_error')
         result['last_error']=error if error in perf.ERRORS else None
         if result['pending_verification'] is True or result['browser'] is False or result['authorized'] is False:

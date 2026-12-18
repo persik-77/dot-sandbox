@@ -3,7 +3,10 @@ import asyncio, time, hashlib, subprocess, re, secrets, json
 from contextlib import aclosing
 from functools import wraps
 from time import sleep
-import performance070 as perf
+if __package__:
+    from . import performance070 as perf
+else:
+    import performance070 as perf
 
 class TransportError(Exception): pass
 
@@ -198,9 +201,11 @@ class Browser:
             !Array.from(document.querySelectorAll('[data-testid=login-button],input[type=password],[data-testid=stop-button]')).some(e=>e.getClientRects().length)''',self.url),'Dot not ready or focused')
 
     async def has_attachments(self):
-        return await self.page.evaluate('''() =>
+        from vision070_ui import _CARD, _ROOT
+        return await self.page.evaluate('''([root,card]) =>
+            Array.from(document.querySelectorAll('textarea,[contenteditable=true]')).some(e=>e.closest(root)?.querySelector(card)) ||
             Array.from(document.querySelectorAll('input[type=file]')).some(e=>e.files.length) ||
-            Array.from(document.querySelectorAll('[data-testid=remove-file],[data-testid=remove-attachment],button[aria-label="Remove file"],button[aria-label="Remove attachment"]')).some(e=>e.getClientRects().length)''')
+            Array.from(document.querySelectorAll('[data-testid=remove-file],[data-testid=remove-attachment],button[aria-label="Remove file"],button[aria-label="Remove attachment"]')).some(e=>e.getClientRects().length)''',[_ROOT,_CARD])
 
     async def wait_change(self,tag,previous,remaining):
         # Only the rendered response article containing this turn's nonce.
@@ -238,10 +243,12 @@ class Browser:
         for attempt in range(2):
             try:
                 await self.guard()
-                require(await edit.count()==1,'ambiguous composer')
+                count,dirty,stale=await asyncio.gather(edit.count(),self.has_attachments(),
+                    page.evaluate('mark=>document.body.textContent.includes(mark)','B'+tag+'|'))
+                require(count==1,'ambiguous composer')
+                require(not dirty,'attachment already present')
+                require(not stale,'stale frame')
                 require(not (await edit.evaluate(self.value)).strip(),'draft present')
-                require(not await self.has_attachments(),'attachment already present')
-                require(not await page.evaluate('mark=>document.body.textContent.includes(mark)','B'+tag+'|'),'stale frame')
                 break
             except TransportError:raise
             except Exception:
@@ -262,23 +269,40 @@ class Browser:
             except Exception:raise TransportError('image attachment failed') from None
         await self.guard()
         submit=page.locator(self.send_selector)
-        require(await edit.count()==1 and (await edit.evaluate(self.value)).strip()==prompt,'draft mismatch')
-        require(await submit.count()==1 and await submit.is_enabled(),'send unavailable')
+        editors,buttons=await asyncio.gather(edit.count(),submit.count())
+        require(editors==buttons==1,'ambiguous composer or send button')
+        value,enabled=await asyncio.gather(edit.evaluate(self.value),submit.is_enabled())
+        require(value.strip()==prompt,'draft mismatch')
+        require(enabled,'send unavailable')
         await self.guard();require(not cancel.is_set(),'cancelled before submit')
         # Pin the elements: never let an auto-wait retarget a replacement button.
-        button=await submit.element_handle(timeout=1500)
-        composer=await edit.element_handle(timeout=1500)
+        button,composer=await asyncio.gather(submit.element_handle(timeout=1500),edit.element_handle(timeout=1500))
         await button.click(trial=True,timeout=1500)
         await self.guard()
         require(not cancel.is_set(),'cancelled before submit')
+        from vision070_ui import _ROOT, _CARD, _STATE
+        names=None
+        if images:
+            import vision070
+            validate=getattr(vision070,'validate_images',None)
+            if validate:
+                validate(images)
+                names=[p['name'] for p in images]
         perf.sending(self)
-        sent=await page.evaluate('''([button,edit,prompt,url]) => {
+        # Re-read the exact cards and editor atomically with the click. A
+        # chooser may clear FileList; confirmed cards must still be present.
+        sent=await page.evaluate('''([button,edit,prompt,url,scope,card,names]) => {
             if(location.href!==url || !document.hasFocus() || document.hidden || !edit.isConnected ||
                 !button.isConnected || button.disabled || button.getAttribute('aria-disabled')==='true' ||
                 !button.getClientRects().length || !edit.getClientRects().length ||
                 (edit.value ?? edit.innerText).trim()!==prompt) return false;
+            const root=edit.closest(scope);
+            if(names && (!root || !root.contains(button) ||
+               (''' + _STATE + ''')({root,edit,url,scope,card,names})!=='confirmed')) return false;
+            if(!names && (root?.querySelector(card) ||
+               [...document.querySelectorAll('input[type=file]')].some(e=>e.files.length))) return false;
             button.click();return true;
-        }''',[button,composer,prompt,self.url])
+        }''',[button,composer,prompt,self.url,_ROOT,_CARD,names])
         require(sent,'submit guard failed')
         self.submitted_at=time.monotonic()
 

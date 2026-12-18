@@ -16,6 +16,10 @@ def scoped(key, *fields):
 class Ledger:
     def __init__(self, root):
         self.db = sqlite3.connect(Path(root)/'turns.db')
+        # Keep each crash boundary durable. Avoid creating and unlinking a
+        # rollback journal for every queue, submission and delivery transition.
+        self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.execute('PRAGMA synchronous=FULL')
         self.db.executescript('''
             CREATE TABLE IF NOT EXISTS jobs(k TEXT PRIMARY KEY,d TEXT,result TEXT,ts REAL);
             CREATE TABLE IF NOT EXISTS dispatch070(

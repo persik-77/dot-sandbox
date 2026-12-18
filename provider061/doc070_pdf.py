@@ -30,7 +30,9 @@ def _ocr(png, language):
         language = '+'.join(lang for lang in ('eng', 'rus') if lang in available)
     if not language or not set(language.split('+')) <= available:
         raise Invalid('OCR language data unavailable')
-    rows = _tesseract(['stdin', 'stdout', '-l', language, '--psm', '6', 'tsv'], png)
+    rows = _tesseract(['stdin', 'stdout', '-l', language, '--psm', '6', '-c', 'tessedit_create_tsv=1'], png)
+    if not rows.startswith('level\tpage_num\t'):
+        raise Invalid('OCR did not produce TSV data')
     lines = {}
     uncertain = False
     for row in rows.splitlines()[1:]:
