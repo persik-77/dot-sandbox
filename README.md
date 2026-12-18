@@ -42,6 +42,8 @@ The first test fails. The second passes. You can read the change before deciding
 | Astra | `astra-6.2-ultra`, `astra-6.2-max`, `astra-6.2-xhigh`, `astra-6.2-high` |
 | Sol | `sol-6.2-ultra`, `sol-6.2-max`, `sol-6.2-high` |
 
+For separate `model` and `reasoning_effort` fields, see the [request example and limits](provider061/README.md#contract-and-limits). The experimental browser transport accepts multiple PNG, JPEG or WebP images. PDF, Office, tables, code and text are extracted locally; a scan also needs OCR and a confirmed image upload. **Desktop and accessibility are text-only.** Live Vision, tool continuation, latency and incremental output on this build still need validation. This is not a full OpenAI API implementation.
+
 **Earlier desktop tests, not acceptance of this build.** Hermes requested a tool and returned a fresh result. OpenCode 1.15.12 read a disposable file and printed the answer through the JSON wrapper. These checks used Astra Ultra, not all seven profiles. In a separate desktop check, all seven requested profiles returned the expected initial reply and remembered a random code on the next turn. Median completion times were 17.97 seconds for the initial reply and 16.36 seconds for the follow-up. Each of the 14 short replies arrived as a single text chunk. SSE forwards partial text when the desktop exposes it; it cannot guarantee token-by-token output.
 
 **What you share.** The client may send system instructions, conversation history, tool definitions and tool results to the connected Dot chat. The client executes approved tools, not the provider. Use a dedicated test project and a separate chat for each trust boundary. This is not an official Dot API. [Usage observations](#does-it-consume-usage-limits) are not a promise of unlimited access.
@@ -255,7 +257,9 @@ For reconnecting, replacing a key, or troubleshooting, see the [remote guide](re
 
 ### Start the local provider
 
-The provider is optional and off by default. From the extracted **0.7.0 preview** directory on Linux, use a regular user with [uv](https://docs.astral.sh/uv/), Google Chrome, X11, `xdotool` and `xclip`. Install Hermes or OpenCode separately. The first run downloads pinned dependencies. For the tested desktop route, use a dedicated 1600 × 1000 display with one focused English-language Chrome window titled `Dot - Google Chrome`. Sign in yourself, open a fresh Dot chat and leave the composer empty. Run commands over SSH or from a different display so Chrome stays focused.
+The provider is optional and off by default. Use the complete **0.7.0 preview** directory on Linux, a regular user, [uv](https://docs.astral.sh/uv/), Google Chrome and a dedicated display. Install Hermes or OpenCode separately. The first run can download Python 3.11 and [Provider dependencies](provider061/requirements.txt). For scans, install `tesseract-ocr`, `tesseract-ocr-eng`, `tesseract-ocr-rus` and `fonts-dejavu-core` on the Provider host. For **Browser** (the only image route), run `./dot-sandbox provider setup` and `./dot-sandbox provider serve`. Open a dedicated Dot chat in the new window and confirm in the terminal. Use another terminal for the client and keep the window focused.
+
+Alternatively, for **text-only X11 desktop**, install `xdotool` and `xclip`. Use a dedicated 1600 × 1000 display with one focused English-language Chrome window titled `Dot - Google Chrome`. Sign in yourself, open a fresh Dot chat and leave the composer empty. Run commands over SSH or from a different display so Chrome stays focused:
 
 ```sh
 ./dot-sandbox provider setup
@@ -315,7 +319,34 @@ The first list should be empty. The second should show a task in `CREATED` state
 
 ### Use a plain folder without GitHub or a source repository
 
-For the [offline example](docs/autopilot/project061.md), omit `git init`, `git add` and `git commit`. Create the source directory with `mkdir "$demo/source"` before writing `app.py`. Add `'source_kind': 'folder',` next to `'source'` in the Python plan. The runner still needs Git installed locally. It snapshots only the listed files in a temporary repository, never writes `.git` in your folder and stops if the selected content changes. Inspect the files for secrets before sharing anything with Dot. No upload is needed for the offline executor.
+The runner needs local Git but never creates `.git` in the original folder. It snapshots only selected files, rejects unsafe paths and stops on drift. Review the selection for secrets. This JavaScript example uses a previously built local Node profile with `node` and `sed` (set `DOT_NODE_IMAGE` to its image name or ID). No GitHub, model or upload is needed. See also the [Git example](docs/autopilot/project061.md).
+
+```sh
+set -eu
+umask 077
+work=$(mktemp -d "$HOME/js-demo.XXXXXXXX")
+export DOT_SANDBOX_AUTOPILOT_ROOT="$work/state"
+mkdir "$work/source"
+printf '%s\n' 'console.log("old")' > "$work/source/app.js"
+image=$(docker image inspect --format '{{.Id}}' "${DOT_NODE_IMAGE:?}")
+python3 - "$work" "$image" <<'PY'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+plan = dict(source=str(root/'source'), source_kind='folder', image=sys.argv[2],
+            files=['app.js'], editable=['app.js'], prepare=[], build=[],
+            executor=['sed','-i','s/old/new/', 'app.js'], regression=True,
+            checks=[dict(id='output', argv=['node','app.js'], stdout='new\n')])
+(root/'plan.json').write_text(json.dumps(plan))
+PY
+./dot-sandbox autopilot start example --config "$work/plan.json" --goal 'Change the greeting in app.js and verify the new output.' --json
+./dot-sandbox autopilot run --all --json
+./dot-sandbox autopilot status --json
+test ! -e "$work/source/.git"
+printf '%s\n' 'console.log("old")' | cmp - "$work/source/app.js"
+```
+
+Expect `COMPLETED`; inspect the exported patch and replay log under `$work/state/autopilot/exports/` before applying anything.
 
 ### Prepare a task from your own repo
 

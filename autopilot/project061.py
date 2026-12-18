@@ -283,7 +283,9 @@ def _driver(display_hash):
     from importlib.util import module_from_spec, spec_from_file_location
     path = Path(__file__).resolve().parents[1]/'provider061'/'transport.py'
     require(path.resolve(strict=True) == path)
-    spec = spec_from_file_location('_dot_transport', path)
+    perf = path.with_name('performance070.py')
+    require(perf.resolve(strict=True) == perf)
+    spec = spec_from_file_location('provider061.transport', path)
     if spec is None or spec.loader is None:
         raise ValueError('Missing transport')
     module = module_from_spec(spec)

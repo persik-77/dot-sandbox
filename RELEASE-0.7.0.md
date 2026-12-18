@@ -11,7 +11,7 @@ Keep your 0.6.0 directory and task folders intact. Use separate private state di
 ```sh
 set -eu
 openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
-grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.6\.1-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
+grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.7\.0-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
 tar -xzf dot-sandbox-v0.7.0-source.tar.gz
 cd dot-sandbox-v0.7.0
 ./dot-sandbox --version
@@ -25,7 +25,8 @@ The check expects a previously built sandbox image. For a fresh install use the 
 - [Configured Autopilot projects](docs/autopilot/project061.md): offline queue, pinned source files and images, disposable builds, required output checks, bounded correction and clean patch replay. Direct sharing is experimental, explicit and limited to one task. It is not enabled by queue drain.
 - The full preview tarball includes the provider and Autopilot. The two architecture ZIPs are **Core-only** updater payloads for the existing strict file inventory. They are not standalone installations of these optional packages. Use the full tarball side by side for the new features.
 
-- Optional loopback Dot Provider with seven selectable request profiles. No logo override. Separate client configurations for Hermes and OpenCode.
+- Optional loopback [Dot Provider](provider061/README.md) with seven legacy request profiles, separate reasoning fields, authenticated health and per-binding recovery. Local document extraction and browser-only image delivery. No native Office or PDF upload. Separate client configurations for Hermes and OpenCode; current live interoperability remains unverified.
+- SSE streams observable text prefixes, including separable content with tools. Calls and structured output stay buffered. No speed or token delivery guarantee. See the [acceptance protocol](docs/provider070-acceptance.md).
 - Desktop pairing and draft checks, incremental observation of replies, bounded history, replay protection, local cancellation and continuation for a matching history prefix.
 - OpenCode JSON wrapper checks the matching completed step if the CLI omits its final text. Recovered events are labelled.
 - Optional single-source arithmetic repair trial with isolated Docker checks. It is not a general-purpose automatic reviewer. A new task is required after an interrupted trial.

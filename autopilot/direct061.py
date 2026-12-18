@@ -31,11 +31,16 @@ def propose(factory, plan, original, request, deadline, active):
         driver = factory(plan['display_hash'])
         # Inherit the locked description until the sender exits, even on parent death.
         driver.guard_fd = fd
-        async with asyncio.timeout(deadline-time.monotonic()):
-            active()
-            async for text in driver.turn(prompt, tag, asyncio.Event()):
-                require(text.startswith(answer) and len(text) <= 1000000)
-                answer = text
+        try:
+            async with asyncio.timeout(deadline-time.monotonic()):
+                active()
+                async for text in driver.turn(prompt, tag, asyncio.Event()):
+                    require(text.startswith(answer) and len(text) <= 1000000)
+                    answer = text
+        finally:
+            # Direct sharing is one-shot. Never strand a warm worker holding the lock.
+            if hasattr(driver, 'close'):
+                await driver.close()
         return json.loads(answer, object_pairs_hook=_unique)
 
     fd = os.open(home, os.O_DIRECTORY | os.O_NOFOLLOW)

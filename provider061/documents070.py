@@ -58,10 +58,16 @@ def _run(ext, data, cancel=None, language='auto'):
         raise ValueError('document processor busy')
     try:
         deadline = time.monotonic() + TIMEOUT
+        env = {'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','OMP_THREAD_LIMIT':'1','HOME':'/nonexistent'}
+        # Optional operator-owned language directory, never a request parameter.
+        data_dir = os.environ.get('DOT_OCR_DATA')
+        if ext == 'pdf' and data_dir:
+            if not Path(data_dir).is_absolute() or not Path(data_dir).is_dir():
+                raise ValueError('invalid OCR language directory')
+            env['TESSDATA_PREFIX'] = data_dir
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, start_new_session=True,
-                              env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
-                                   'OMP_THREAD_LIMIT': '1', 'HOME': '/nonexistent'}) as proc:
+                              env=env) as proc:
             try:
                 payload = data
                 while True:
@@ -123,9 +129,12 @@ def _render(filename, result, query='', limit=4, max_bytes=24 << 20):
             'warnings': [f'{filename}: {w}' for w in result['warnings']]}
 
 
-def extract(filename: str, data: bytes, *, query='', limit=4, max_bytes=24 << 20, cancel=None) -> dict:
+def extract(filename: str, data: bytes, *, query='', limit=4, max_bytes=24 << 20, cancel=None, indexed=False) -> dict:
     result = _run(_check(filename, data), data, cancel)
-    return _render(filename, result, query, limit, max_bytes)
+    doc = _render(filename, result, query, limit, max_bytes)
+    if indexed and not query:
+        doc['parts'] = result['parts']
+    return doc
 
 
 def extract_many(files, *, cancel=None):

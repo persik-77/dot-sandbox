@@ -8,7 +8,7 @@ if [ "${1:-}" = provider ]; then
     fi
     shift
     client=${1:-}
-    set -- uv run --no-project --python 3.11 --with aiohttp==3.13.3 --with jsonschema==4.26.0 --with playwright==1.59.0 python -IB "$here/provider061/manage.py" "$@"
+    set -- uv run --no-project --python 3.11 --with-requirements "$here/provider061/requirements.txt" python -IB "$here/provider061/manage.py" "$@"
     if [ "$client" = opencode ] && [ -f /proc/meminfo ]; then
         available=$(awk '$1 == "MemAvailable:" {print $2}' /proc/meminfo)
         if [ "${available:-0}" -lt 1572864 ]; then
