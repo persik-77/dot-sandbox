@@ -8,7 +8,7 @@ Ask Dot to fix a bug, run the tests and show you exactly what changed. You choos
 
 > Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
 
-**0.7.0 preview.** These instructions describe the attached archive, not a published stable release. [Upgrading from 0.6.0](RELEASE-0.7.0.md#upgrade-from-060).
+**Dot Sandbox 0.7.0.** Use the full source archive for Provider and Autopilot. The Linux ZIPs update Core only. A version number or a green badge on another commit is not release verification. [Upgrading from 0.6.0 and rolling back](RELEASE-0.7.0.md#upgrade-from-060).
 
 ## How it works
 
@@ -44,7 +44,7 @@ The first test fails. The second passes. You can read the change before deciding
 
 For separate `model` and `reasoning_effort` fields, see the [request example and limits](provider061/README.md#contract-and-limits). The experimental browser transport accepts multiple PNG, JPEG or WebP images. PDF, Office, tables, code and text are extracted locally; a scan also needs OCR and a confirmed image upload. **Desktop and accessibility are text-only.** Live Vision, tool continuation, latency and incremental output on this build still need validation. This is not a full OpenAI API implementation.
 
-**Earlier desktop tests, not acceptance of this build.** Hermes requested a tool and returned a fresh result. OpenCode 1.15.12 read a disposable file and printed the answer through the JSON wrapper. These checks used Astra Ultra, not all seven profiles. In a separate desktop check, all seven requested profiles returned the expected initial reply and remembered a random code on the next turn. Median completion times were 17.97 seconds for the initial reply and 16.36 seconds for the follow-up. Each of the 14 short replies arrived as a single text chunk. SSE forwards partial text when the desktop exposes it; it cannot guarantee token-by-token output.
+**What the local tests cover.** A controlled browser page exercised image and document preparation, tool-result matching and delivery of text before the final response. Those tests did not use a signed-in Dot. With `stream: true`, a final-only source can still yield just one text chunk. Tool arguments are buffered. Neither client configuration nor a requested reasoning level proves what ran. See the [live acceptance protocol](docs/provider070-acceptance.md).
 
 **What you share.** The client may send system instructions, conversation history, tool definitions and tool results to the connected Dot chat. The client executes approved tools, not the provider. Use a dedicated test project and a separate chat for each trust boundary. This is not an official Dot API. [Usage observations](#does-it-consume-usage-limits) are not a promise of unlimited access.
 
@@ -167,7 +167,7 @@ On a fresh **Ubuntu 24.04** server, install Git, Python and the ZIP utility:
 
 ```sh
 sudo apt update
-sudo apt install git python3 python3-venv unzip tar
+sudo apt install git python3 python3-venv unzip tar openssl
 ```
 
 Install [Docker Engine for Ubuntu](https://docs.docker.com/engine/install/ubuntu/) or [choose your distribution](https://docs.docker.com/engine/install/). If `docker info` only works with sudo, follow [Docker's access instructions](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user), reconnect and repeat the check. Docker access grants administrator-level privileges. Only grant it to a trusted user.
@@ -176,16 +176,20 @@ Install [Docker Engine for Ubuntu](https://docs.docker.com/engine/install/ubuntu
 
 ### 2. Download and run the demo
 
-Use the full `dot-sandbox-v0.7.0-source.tar.gz` in a fresh directory. Verify the [signature and checksum](RELEASE-0.7.0.md#upgrade-from-060) before extraction. The Core update ZIPs do not include Provider or Autopilot. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
+In a new directory, place `dot-sandbox-v0.7.0-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
 
 ```sh
+set -eu
+openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
+grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.7\.0-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
+test ! -e dot-sandbox-v0.7.0 && test ! -L dot-sandbox-v0.7.0 || exit 1
 tar -xzf dot-sandbox-v0.7.0-source.tar.gz
 cd dot-sandbox-v0.7.0
 sh ./dot-sandbox --version
 sh ./dot-sandbox setup --build --smoke
 ```
 
-Use the preview archive, not the v0.6.0 checkout. Expect `Dot Sandbox 0.7.0`. The version identifies the code, not a published release. Keep this terminal in the `dot-sandbox-v0.7.0` folder for the remaining commands.
+Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.7.0`. Keep this terminal in the `dot-sandbox-v0.7.0` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
 
 ### 3. Check that it worked
 
