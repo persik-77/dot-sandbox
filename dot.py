@@ -554,7 +554,7 @@ def main():
             return 1
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
-    parser.add_argument('--version', action='version', version='Dot Sandbox 0.4.0')
+    parser.add_argument('--version', action='version', version='Dot Sandbox 0.6.0')
     sub.add_parser('autopilot', help='manage local Autopilot tasks')
     for command, help_text in cli040.HELP.items():
         sub.add_parser(command, help=help_text)
