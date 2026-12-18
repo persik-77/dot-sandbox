@@ -1,5 +1,5 @@
 import asyncio, json, hmac, hashlib, re, secrets, time, sqlite3, logging
-from contextlib import aclosing
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from aiohttp import web
 from jsonschema import Draft202012Validator
@@ -76,10 +76,15 @@ def prompt(b,parts,tag,prev):
     limit=45000-len(prefix)-len(dump({**data,'messages':[]}));check(limit>0,'tool mapping exceeds capacity');data['messages']=compact(data['messages'],limit)
     return prefix+dump(data),digest(settings),prev[3] if resume else None
 
+def unique_fields(pairs):
+    result=dict(pairs)
+    check(len(result)==len(pairs),'ambiguous JSON fields')
+    return result
+
 def decode(raw,parts,b):
     _,tools,fmt,_,_=parts;out=dict(role='assistant',content=raw)
     if tools:
-        obj=json.loads(raw);check(isinstance(obj,dict),'expected object')
+        obj=json.loads(raw,object_pairs_hook=unique_fields);check(isinstance(obj,dict),'expected object')
         if set(obj)=={'calls'}:
             calls=obj['calls'];check(isinstance(calls,list) and 1<=len(calls)<=(16 if b.get('parallel_tool_calls',True) else 1),'bad call count')
             out.update(content=None,tool_calls=[])
@@ -89,8 +94,8 @@ def decode(raw,parts,b):
             return out
         check(set(obj)=={'content'} and b.get('tool_choice','auto')=='auto','required tool missing');out['content']=obj['content'] if isinstance(obj['content'],str) else dump(obj['content'])
     check(out['content'].strip(),'empty response')
-    if fmt['type']=='json_object':check(isinstance(json.loads(out['content']),dict),'expected JSON object')
-    if fmt['type']=='json_schema':valid(fmt['json_schema']['schema'],json.loads(out['content']))
+    if fmt['type']=='json_object':check(isinstance(json.loads(out['content'],object_pairs_hook=unique_fields),dict),'expected JSON object')
+    if fmt['type']=='json_schema':valid(fmt['json_schema']['schema'],json.loads(out['content'],object_pairs_hook=unique_fields))
     return out
 
 class Stream:
@@ -111,6 +116,24 @@ class Stream:
         if msg.get('tool_calls'):await self.write({'tool_calls':[dict(t,index=i) for i,t in enumerate(msg['tool_calls'])]})
         else:await self.update(msg['content'])
         await self.write({},c['finish_reason']);await self.response.write(b'data: [DONE]\n\n');return self.response
+
+@asynccontextmanager
+async def turn_slot(lock,request,cancel):
+    # Keep one FIFO position. A cancelled waiter must not occupy queue
+    # capacity until the active (possibly stalled) desktop turn ends.
+    waiter=asyncio.create_task(lock.acquire())
+    try:
+        while not waiter.done():
+            if cancel.is_set() or not request.transport or request.transport.is_closing():
+                yield False
+                return
+            await asyncio.wait((waiter,),timeout=.05)
+        yield waiter.result()
+    finally:
+        if not waiter.done():
+            waiter.cancel()
+            await asyncio.gather(waiter,return_exceptions=True)
+        if not waiter.cancelled() and waiter.result():lock.release()
 
 async def delivery(source,request,cancel):
     # One outstanding read at a time; stop even if no more text arrives.
@@ -162,8 +185,8 @@ def app(root,key,driver):
         if blocked or len(active)>=4:return err('check Dot window' if blocked else 'queue full',409 if blocked else 503)
         event=active[k]=asyncio.Event();t=time.monotonic()
         try:
-            async with lock:
-                if blocked or event.is_set() or not r.transport or r.transport.is_closing():return err('cancelled or offline',503)
+            async with turn_slot(lock,r,event) as acquired:
+                if not acquired or blocked or event.is_set() or not r.transport or r.transport.is_closing():return err('cancelled or offline',503)
                 prev=db.execute('select n,d,c,h from chats where k=?',(session,)).fetchone() if session else None
                 tag=secrets.token_hex(6)
                 try:q,config,expected=prompt(b,parts,tag,prev)

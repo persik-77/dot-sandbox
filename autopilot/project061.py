@@ -31,6 +31,11 @@ def _sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def _check_source(body):
+    policy.scan(body)
+    require(not re.search(rb'(?im)^\s*[A-Z0-9_]*(?:API[_-]?KEY|ACCESS[_-]?TOKEN|PASSWORD|CLIENT[_-]?SECRET|BOT[_-]?TOKEN)\s*[:=]\s*\S+', body))
+
+
 def _folder_snapshot(plan, deadline):
     root = Path(plan['source'])
     require(root.is_absolute() and root.resolve(strict=True) == root and root.is_dir())
@@ -56,8 +61,7 @@ def _folder_snapshot(plan, deadline):
                 require(len(body) == info.st_size and after.st_ctime_ns == info.st_ctime_ns)
         finally:
             os.close(fd)
-        policy.scan(body)
-        require(not re.search(rb'(?im)^\s*[A-Z0-9_]*(?:API[_-]?KEY|ACCESS[_-]?TOKEN|PASSWORD|CLIENT[_-]?SECRET|BOT[_-]?TOKEN)\s*[:=]\s*\S+', body))
+        _check_source(body)
         remaining -= len(body)
         files[path] = (body, bool(info.st_mode & 0o111))
     for path in plan['create']:
@@ -95,6 +99,7 @@ def _snapshot(plan, deadline=None):
         info = dest.lstat()
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
         body = core.bounded_read(dest, box061.MAX_BYTES - total)
+        _check_source(body)
         total += len(body)
         mode = bool(info.st_mode & 0o111)
         oid = _patch._blob_id(body, len(commit))

@@ -77,6 +77,44 @@ class Delivery(AioHTTPTestCase):
         self.driver.step.put_nowait(None)
         await self.incomplete(response)
 
+    async def test_cancel_bound_waiter_before_active_turn_finishes(self):
+        first = await self.opened()
+        self.headers.update({'X-Dot-Binding':'queue', 'Idempotency-Key':'second'})
+        waiter = asyncio.create_task(self.call(False))
+        try:
+            # Wait for the loopback request to enter the queue, not for the
+            # producer to release the first turn.
+            for _ in range(50):
+                await asyncio.sleep(.01)
+                r = await self.client.delete('/v1/requests/second', headers=self.headers)
+                if r.status == 200:
+                    break
+                self.assertEqual(r.status, 404)
+            else:
+                self.fail('request did not enter the queue')
+            self.assertEqual(await r.json(), {'local_cancelled':True, 'remote_cancelled':False})
+            done, _ = await asyncio.wait([waiter], timeout=.5)
+            self.assertIn(waiter, done)
+            self.assertEqual((await waiter).status, 503)
+            self.assertFalse(self.driver.stopped.is_set())
+            self.assertEqual(self.driver.submissions, 1)
+        finally:
+            self.driver.step.put_nowait(None)
+            self.assertIn('[DONE]', await first.text())
+            await waiter
+        self.driver.step.put_nowait('one|after')
+        self.driver.step.put_nowait(None)
+        self.assertEqual((await self.call(False)).status, 200)
+        self.assertEqual(self.driver.submissions, 2)
+
+    async def test_ambiguous_tool_arguments_not_delivered(self):
+        tools = [dict(type='function',function=dict(name='read',parameters={'type':'object'}))]
+        self.driver.step.put_nowait('one|{"calls":[{"name":"read","arguments":{"file":"a","file":"b"}}]}')
+        self.driver.step.put_nowait(None)
+        response = await self.call(tools=tools)
+        self.assertEqual(response.status, 409)
+        self.assertNotIn('tool_calls', await response.text())
+
     async def test_cancel_stalled_delivery(self):
         response = await self.opened()
         r = await self.client.delete('/v1/requests/local', headers=self.headers)
@@ -125,6 +163,41 @@ class Delivery(AioHTTPTestCase):
         self.driver.step.put_nowait('one|'+text)
         self.driver.step.put_nowait(None)
         self.assertEqual((await (await self.call(False)).json())['choices'][0]['message']['content'], text)
+
+    async def test_accessible_pipe_deltas_before_end_marker(self):
+        # Real subprocess pipes -> transport.frame -> HTTP SSE. The producer
+        # has no access to the next value until the client sees each delta.
+        import sys
+        import os
+        from transport import Accessible
+        driver = Accessible('fixture')
+        read_fd, write_fd = os.pipe()
+        self.addCleanup(os.close, read_fd)
+        self.addCleanup(os.close, write_fd)
+        setattr(driver, 'guard_fd', read_fd)
+        driver.command = [sys.executable, '-IB', '-c', '''
+import json, os, sys, time
+tag = json.loads(sys.stdin.readline())['tag']
+value = 'B' + tag + '|worker|'
+for part in ['start', 'Δ'*4096, ' end', '|E'+tag]:
+    value += part
+    print(json.dumps(dict(kind='text', value=value, at=time.monotonic())), flush=True)
+    if not part.startswith('|E'):
+        assert os.read(int(sys.argv[1]), 1) == b'+'
+''', str(read_fd)]
+        self.driver.turn = driver.turn
+        response = await self.call()
+        self.assertEqual(await self.delta(response), {'role':'assistant'})
+        received = ''
+        for part in ('start', 'Δ'*4096, ' end'):
+            delta = await self.delta(response)
+            self.assertEqual(delta, {'content':part})
+            received += delta['content']
+            os.write(write_fd, b'+')
+        self.assertEqual(received, 'start'+'Δ'*4096+' end')
+        tail = await asyncio.wait_for(response.text(), 2)
+        self.assertNotIn('"content"', tail)
+        self.assertEqual(tail.count('[DONE]'), 1)
 
     async def test_final_only_not_sliced(self):
         self.driver.step.put_nowait('one|'+'a'*12000)

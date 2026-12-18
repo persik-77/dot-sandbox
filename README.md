@@ -42,7 +42,7 @@ The first test fails. The second passes. You can read the change before deciding
 | Astra | `astra-6.2-ultra`, `astra-6.2-max`, `astra-6.2-xhigh`, `astra-6.2-high` |
 | Sol | `sol-6.2-ultra`, `sol-6.2-max`, `sol-6.2-high` |
 
-**What we tested.** Hermes requested a tool and returned a fresh result. OpenCode 1.15.12 read a disposable file and printed the answer through the JSON wrapper. These checks used Astra Ultra, not all seven profiles. In a separate desktop check, all seven requested profiles returned the expected initial reply and remembered a random code on the next turn. Median completion times were 17.97 seconds for the initial reply and 16.36 seconds for the follow-up. Each of the 14 short replies arrived as a single text chunk. SSE forwards partial text when the desktop exposes it; it cannot guarantee token-by-token output.
+**Earlier desktop tests, not acceptance of this build.** Hermes requested a tool and returned a fresh result. OpenCode 1.15.12 read a disposable file and printed the answer through the JSON wrapper. These checks used Astra Ultra, not all seven profiles. In a separate desktop check, all seven requested profiles returned the expected initial reply and remembered a random code on the next turn. Median completion times were 17.97 seconds for the initial reply and 16.36 seconds for the follow-up. Each of the 14 short replies arrived as a single text chunk. SSE forwards partial text when the desktop exposes it; it cannot guarantee token-by-token output.
 
 **What you share.** The client may send system instructions, conversation history, tool definitions and tool results to the connected Dot chat. The client executes approved tools, not the provider. Use a dedicated test project and a separate chat for each trust boundary. This is not an official Dot API. [Usage observations](#does-it-consume-usage-limits) are not a promise of unlimited access.
 
@@ -174,16 +174,16 @@ Install [Docker Engine for Ubuntu](https://docs.docker.com/engine/install/ubuntu
 
 ### 2. Download and run the demo
 
-Put `dot-sandbox-0.6.1-preview.tar.gz` in a directory that doesn't contain a folder named `dot-sandbox`. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
+Use the full `dot-sandbox-v0.6.1-source.tar.gz` in a fresh directory. Verify the [signature and checksum](RELEASE-0.6.1.md#upgrade-from-060) before extraction. The Core update ZIPs do not include Provider or Autopilot. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
 
 ```sh
-tar -xzf dot-sandbox-0.6.1-preview.tar.gz
-cd dot-sandbox
+tar -xzf dot-sandbox-v0.6.1-source.tar.gz
+cd dot-sandbox-v0.6.1
 sh ./dot-sandbox --version
 sh ./dot-sandbox setup --build --smoke
 ```
 
-Use the preview archive, not the v0.6.0 checkout. Expect `Dot Sandbox 0.6.1`. The version identifies the code, not a published release. Keep this terminal in the `dot-sandbox` folder for the remaining commands.
+Use the preview archive, not the v0.6.0 checkout. Expect `Dot Sandbox 0.6.1`. The version identifies the code, not a published release. Keep this terminal in the `dot-sandbox-v0.6.1` folder for the remaining commands.
 
 ### 3. Check that it worked
 
@@ -233,7 +233,7 @@ Return to the first terminal, still in `dot-sandbox`.
 
 ### Test your Dot connection
 
-1. **On your PC or VPS**, open a terminal in the `dot-sandbox` folder and run:
+1. **On your PC or VPS**, open a terminal in the `dot-sandbox-v0.6.1` folder and run:
 
    ```sh
    sh ./dot-sandbox connect
@@ -278,7 +278,7 @@ Ask for a short reply, then ask a follow-up in the same conversation. This start
 In a disposable project, use the absolute path to the launcher in your extracted copy:
 
 ```sh
-/path/to/dot-sandbox/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
+/path/to/dot-sandbox-v0.6.1/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
 ```
 
 The JSON wrapper can recover a missing final text event from the exact completed OpenCode step. Recovered events have `recovered: true`. It never retries the prompt for that recovery. OpenCode may also load your existing settings.
@@ -299,7 +299,7 @@ The 0.6.1 preview also offers a separate [Docker repair command](provider061/REA
 
 ### Try a local task
 
-From the `dot-sandbox` directory on Linux, as your regular user:
+From the `dot-sandbox-v0.6.1` directory on Linux, as your regular user:
 
 ```sh
 umask 077

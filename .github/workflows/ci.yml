@@ -35,7 +35,9 @@ jobs:
       - name: Offline acceptance, cleanup fixtures and CLI regressions
         run: python3 -IB -m unittest discover -s tests -p 'test_040*.py' -v
       - name: Unsigned release packaging contract
-        run: python3 -IB -m unittest discover -s tests -p test_release_pack.py -v
+        run: |
+          python3 -IB -m unittest discover -s tests -p test_release_pack.py -v
+          python3 -IB -m unittest discover -s tests -p test_distribution061.py -v
       - name: Run isolation and MCP smoke test
         run: sudo python3 -I -B smoke.py
       - name: Prepare and export an offline task

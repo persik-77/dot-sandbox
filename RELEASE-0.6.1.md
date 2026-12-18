@@ -6,12 +6,14 @@ This is a local release candidate, not a published stable tag. See [README](READ
 
 ## Upgrade from 0.6.0
 
-Keep your 0.6.0 directory and task folders intact. Stop any previous provider that uses the same browser or port before live use. Verify the archive next to SHA256SUMS in a new directory, then run:
+Keep your 0.6.0 directory and task folders intact. Use separate private state directories for the new version. Never share a browser or port with an active provider. For the signed release, place the source archive, SHA256SUMS and SHA256SUMS.sig in a new directory. Set `TRUSTED_KEY` to the public PEM key you already verified independently. Stop on any failure. An unsigned local build is for isolated testing only.
 
 ```sh
-sha256sum -c SHA256SUMS
-tar -xzf dot-sandbox-0.6.1-preview.tar.gz
-cd dot-sandbox
+set -eu
+openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
+grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.6\.1-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
+tar -xzf dot-sandbox-v0.6.1-source.tar.gz
+cd dot-sandbox-v0.6.1
 ./dot-sandbox --version
 ./dot-sandbox setup --check
 ```

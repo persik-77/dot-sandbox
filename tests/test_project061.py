@@ -57,6 +57,20 @@ class Project(unittest.TestCase):
         self.assertEqual(list(self.repo.iterdir()), [self.repo/'app.js'])
         self.assertEqual(before,(self.repo/'app.js').read_bytes())
 
+    @unittest.skipUnless(IMAGE, 'requires Node image')
+    def test_folder_js_failed_verification_preserves_source(self):
+        self.plain()
+        (self.repo/'unselected.txt').write_text('not in scope')
+        original = {p.name:p.read_bytes() for p in self.repo.iterdir()}
+        self.plan.update(attempts=1, executor=['node','-e',
+            'const fs=require("fs");if(fs.existsSync("unselected.txt")) process.exit(2);'
+            'fs.writeFileSync("app.js", "console.log(42)\\n")'])
+        tid = self.start()['task_id']
+        self.assertEqual(self.cli('run', tid, success=False)['state'], 'FAILED')
+        self.assertEqual(self.cli('report', tid)['report']['status'], 'FAILED')
+        self.assertFalse((self.state/'autopilot'/'exports'/tid).exists())
+        self.assertEqual(original, {p.name:p.read_bytes() for p in self.repo.iterdir()})
+
     def test_folder_drift(self):
         self.plain()
         tid = self.start()['task_id']
@@ -65,6 +79,32 @@ class Project(unittest.TestCase):
         self.assertEqual(self.cli('run', tid, success=False)['state'], 'NEEDS_INPUT')
         self.assertEqual(f.read_text(), 'changed')
         self.assertEqual(list(self.repo.iterdir()), [f])
+
+    def test_git_and_folder_refuse_same_private_assignment(self):
+        # The same explicitly selected text must not become shareable after git init.
+        for folder in (False, True):
+            if folder:
+                self.plain()
+            (self.repo/'app.js').write_text('ACCESS_TOKEN=' + 'x'*20 + '\n')
+            if not folder:
+                self.git('add', 'app.js')
+                self.git('-c','user.name=Offline','-c','user.email=test@example.invalid','commit','-qm','fixture')
+            with self.subTest(folder=folder):
+                self.start(False)
+        self.assertEqual(self.cli('status')['tasks'], [])
+
+    def test_folder_path_aliases_and_links(self):
+        self.plain()
+        before = (self.repo/'app.js').read_bytes()
+        (self.repo/'linked').symlink_to(self.base/'source', target_is_directory=True)
+        os.link(self.base/'source'/'app.js', self.repo/'hard.js')
+        for name in ('../source/app.js', 'linked/app.js', 'hard.js', './app.js', '.env'):
+            with self.subTest(path=name):
+                self.plan.update(files=[name], editable=[name])
+                self.start(False)
+        self.assertEqual(before, (self.repo/'app.js').read_bytes())
+        self.assertFalse((self.repo/'.git').exists())
+        self.assertEqual(self.cli('status')['tasks'], [])
 
     def test_folder_rejects(self):
         self.plain()
