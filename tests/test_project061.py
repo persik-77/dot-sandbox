@@ -153,7 +153,11 @@ class Project(unittest.TestCase):
         class Offline:
             async def turn(self, prompt, tag, cancel):
                 prompts.append(prompt)
-                yield json.dumps({'attempt_id': tag, 'files': {'app.py': 'print("new")\n'}})
+                answer = json.dumps({'attempt_id': tag, 'files': {'app.py': 'print("new")\n'}})
+                # Outside a code block the chat renderer removes quote escapes.
+                if 'fenced code block' not in prompt:
+                    answer = answer.replace(r'\"', '"')
+                yield answer
         with patch.dict(os.environ, DOT_HOME=str(paired)), patch.object(project061, '_driver', return_value=Offline()):
             result = project061.run(self.state, tid, share=True)
         self.assertEqual(result['state'], 'COMPLETED')

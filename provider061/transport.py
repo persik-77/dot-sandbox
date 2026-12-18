@@ -116,9 +116,10 @@ class Desktop:
             self.guard();self.x('key','Escape');self.guard()
     def selected(self):
         token=secrets.token_hex(16);self.put(token)
-        self.guard();self.x('key','ctrl+a');sleep(.12);self.guard();self.x('key','ctrl+c')
+        self.guard();self.x('key','ctrl+a');sleep(.035);self.guard();self.x('key','ctrl+c')
         try:
-            for delay in (.06,.10,.18,.32,.64):
+            # Probe early, but retain the full timeout for a slow X11 owner.
+            for delay in (.025,.04,.08,.14,.24,.36,.51):
                 sleep(delay);self.guard();value=self.get()
                 if value!=token:return value
             return ''
