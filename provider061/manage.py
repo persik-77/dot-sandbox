@@ -2,7 +2,8 @@ import os,sys,stat,secrets,asyncio,fcntl,json,subprocess,shutil,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from aiohttp import web
-from transport import Browser,Desktop
+from transport import Accessible,Browser,Desktop
+import performance070 as perf
 from server import app,MODELS
 
 ROOT=Path(os.environ.get('DOT_HOME',Path.home()/'.local/share/dot061')).absolute()
@@ -26,9 +27,67 @@ def setup():
     atomic(home/'config.yaml',json.dumps({'providers':{'dot-local':config},'model':{'provider':'custom:dot-local','default':next(iter(names))}},indent=2))
     atomic(ROOT/'opencode.json',json.dumps(oc,indent=2));print('Dot Local',url,ROOT,flush=True)
 
+def instrument(api,driver):
+    # Append after the server's authentication middleware. Never create a
+    # second health route or send a model request as part of a diagnostic.
+    driver.provider_profiles=tuple(MODELS)
+    @web.middleware
+    async def measurements(request,handler):
+        if request.path=='/health' and request.method=='GET':
+            await perf.refresh(driver)
+        if request.path=='/v1/chat/completions' and request.method=='POST':
+            with perf.request_scope(driver):return await handler(request)
+        return await handler(request)
+    api.middlewares.append(measurements)
+
+def doctor(key):
+    # No proxy, redirects, cookies or unfiltered response bodies/errors.
+    from http.client import HTTPConnection,HTTPException
+    client=HTTPConnection('127.0.0.1',port,timeout=4)
+    result: dict=dict(server=False,ready=False,browser=perf.UNKNOWN,authorized=perf.UNKNOWN,
+                last_error='server_offline')
+    try:
+        client.request('GET','/health',headers={'Authorization':'Bearer '+key})
+        reply=client.getresponse();result['server']=True
+        if reply.status!=200:
+            result['last_error']='unauthorized' if reply.status in (401,403) else 'health_unavailable'
+            return result
+        result['last_error']='invalid_health'
+        data=json.loads(reply.read(65537))
+        if not isinstance(data,dict) or data.get('server') is not True:return result
+        for field in ('ready','browser','authorized','busy','warm','pending_verification','tools','vision','image_transport'):
+            value=data.get(field)
+            result[field]=value if type(value) is bool else perf.UNKNOWN
+        for field,choices in [('transport',('Accessible','Browser','Desktop')),
+                              ('streaming',('incremental','single_prefix','final_only')),
+                              ('queue_source',('http_waiters','turn_queue'))]:
+            value=data.get(field)
+            result[field]=value if value in choices else perf.UNKNOWN
+        def number(v):return v if type(v) in (float,int) and 0<=v<10**12 else None
+        for field in ('queue_length','requests_in_flight','samples','average_latency_ms'):
+            result[field]=number(data.get(field))
+        timings=data.get('last_ms')
+        result['last_ms']={k:number(timings.get(k)) for k in perf.STAGES} if isinstance(timings,dict) else {}
+        profiles=data.get('profiles')
+        result['profiles']=[m for m in MODELS if isinstance(profiles,list) and m in profiles]
+        result['confirmed_profiles']=perf.UNKNOWN
+        error=data.get('last_error')
+        result['last_error']=error if error in perf.ERRORS else None
+        if result['pending_verification'] is True or result['browser'] is False or result['authorized'] is False:
+            result['ready']=False
+    except (HTTPException,OSError,ValueError,RecursionError):pass
+    finally:client.close()
+    return result
+
 async def start(driver):
     if isinstance(driver,Browser):await driver.start(ROOT)
+    perf.bind_state(driver,ROOT)
     api=app(ROOT,(ROOT/'key').read_text().strip(),driver)
+    instrument(api,driver)
+    if isinstance(driver,Accessible):
+        await driver.warm()
+        async def shutdown_worker(_):await driver.close()
+        api.on_cleanup.append(shutdown_worker)
     if isinstance(driver,Browser):
         async def shutdown(_):await driver.context.close();await driver.driver.stop()
         api.on_cleanup.append(shutdown)
@@ -59,15 +118,16 @@ def main(cmd,*args):
                 raise SystemExit(run(args))
         os.execvp(cmd,[cmd,*args])
     if cmd=='doctor':
-        from urllib.request import Request,urlopen
-        with urlopen(Request(url+'/models',headers={'Authorization':'Bearer '+(ROOT/'key').read_text().strip()}),timeout=4) as f:print([m['id'] for m in json.load(f)['data']]);return
+        result=doctor((ROOT/'key').read_text().strip())
+        print(json.dumps(result,indent=2))
+        if result['ready'] is False:raise SystemExit(1)
+        return
     fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
     if cmd=='remove':
         backup=ROOT.with_name(ROOT.name+'.disabled-'+secrets.token_hex(4));ROOT.rename(backup);print('Retained private data at',backup);return
     if cmd=='pair':atomic(ROOT/'display',Desktop('').locate());return
     if cmd!='serve':raise SystemExit('setup | pair | serve [--desktop] | doctor | hermes | opencode | remove; stop with Ctrl+C')
     if args==('--accessible',):
-        from transport import Accessible
         driver=Accessible((ROOT/'display').read_text())
         driver.guard_fd=guard
     elif args==('--desktop',):driver=Desktop((ROOT/'display').read_text())

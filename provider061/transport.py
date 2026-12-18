@@ -1,6 +1,9 @@
 """One exclusive, already signed-in Dot desktop per worker. No private API."""
-import asyncio, time, os, hashlib, subprocess, re, secrets
+import asyncio, time, hashlib, subprocess, re, secrets, json
+from contextlib import aclosing
+from functools import wraps
 from time import sleep
+import performance070 as perf
 
 class TransportError(Exception): pass
 
@@ -19,9 +22,48 @@ def frame(page, tag):
             if text.endswith(end[:n]):text=text[:-n];break
     return text,bool(sep)
 
+
+def exclusive(source):
+    """One reader and one send boundary. Never reopen a turn to recover a read."""
+    @wraps(source)
+    async def turn(self,prompt,tag,cancel,**kwargs):
+        state=perf.stats(self)
+        require(not state.busy and not state.pending,'busy or verify delivery')
+        require(not state.mismatch and (not state.target or perf.fingerprint(self)==state.target),'wrong parent')
+        require('images' not in kwargs or isinstance(self,Browser),'images unsupported by transport')
+        require(re.fullmatch('[a-zA-Z0-9_-]{1,128}',tag) and tag not in state.tags,'unsafe turn tag')
+        require(prompt.strip() and 'B'+tag+'|' not in prompt and '|E'+tag not in prompt,'unsafe prompt')
+        require(not cancel.is_set(),'cancelled before submit')
+        timing=perf.begin(self,tag)
+        previous='';ok=False;error='transport_failure'
+        try:
+            async with aclosing(source(self,prompt,tag,cancel,**kwargs)) as stream:
+                async for value in stream:
+                    require(not cancel.is_set(),'cancelled locally')
+                    require(value.startswith(previous),'source changed during delivery')
+                    if value==previous:continue
+                    previous=value
+                    timing.observe(value,self.observed_at or time.monotonic(),self.terminal)
+                    yield value
+            require(self.terminal and previous and not cancel.is_set(),'unconfirmed delivery')
+            ok=True;error=None
+        except (GeneratorExit,asyncio.CancelledError):
+            cancel.set();raise
+        except TransportError:
+            raise
+        except Exception as exc:
+            if isinstance(exc,(TimeoutError,asyncio.TimeoutError)):error='timeout'
+            raise TransportError('verify delivery' if state.pending else 'transport unavailable') from None
+        finally:
+            if cancel.is_set():error='cancelled_locally'
+            elif state.pending and not ok:error='verify_delivery'
+            perf.finish(self,ok,error)
+    return turn
+
+
 class Desktop:
     def __init__(self,url_hash):self.url_hash=url_hash
-    def x(self,*args):return subprocess.check_output(['xdotool',*args],timeout=4).decode().strip()
+    def x(self,*args):return subprocess.check_output(['xdotool',*args],stderr=subprocess.DEVNULL,timeout=4).decode().strip()
     def guard(self):
         require(self.x('getactivewindow')==self.win and self.x('getactivewindow','getwindowname')=='Dot - Google Chrome','Dot not focused')
     def put(self,v):
@@ -31,14 +73,14 @@ class Desktop:
             if delay:sleep(delay)
             if self.get()==v.strip():return
         raise TransportError('clipboard conflict')
-    def get(self):return subprocess.check_output(['xclip','-selection','clipboard','-o'],timeout=4).decode().strip()
+    def get(self):return subprocess.check_output(['xclip','-selection','clipboard','-o'],stderr=subprocess.DEVNULL,timeout=4).decode().strip()
     def locate(self):
         current=self.x('getactivewindow')
         require(current==getattr(self,'win',current),'Dot window changed')
         self.win=current;self.guard()
         require('1600x1000' in self.x('getactivewindow','getwindowgeometry'),'requires 1600x1000')
         self.put(secrets.token_hex(16))
-        self.x('key','ctrl+l')
+        self.guard();self.x('key','ctrl+l')
         try:
             for delay in (.06,.20,.40,.65):
                 sleep(delay);self.guard();self.x('key','ctrl+c')
@@ -48,27 +90,28 @@ class Desktop:
                         return hashlib.sha256(url.encode()).hexdigest()
             raise TransportError('not Dot')
         finally:
-            self.x('key','Escape');self.guard()
+            self.guard();self.x('key','Escape');self.guard()
     def selected(self):
         token=secrets.token_hex(16);self.put(token)
-        self.x('key','ctrl+a');sleep(.12);self.x('key','ctrl+c')
+        self.guard();self.x('key','ctrl+a');sleep(.12);self.guard();self.x('key','ctrl+c')
         try:
             for delay in (.06,.10,.18,.32,.64):
-                sleep(delay);value=self.get()
+                sleep(delay);self.guard();value=self.get()
                 if value!=token:return value
             return ''
-        finally:self.x('key','Right')
+        finally:self.guard();self.x('key','Right')
     @staticmethod
     def owns(actual,wanted):return bool(wanted) and actual==wanted
     def send(self,prompt):
         require(self.locate()==self.url_hash,'wrong Dot tab');self.x('mousemove','715','963','click','1');sleep(.28);self.guard()
         require(not self.selected(),'draft present');self.guard()
         for start in range(0,len(prompt),2500):
+            if getattr(self,'cancel',None):require(not self.cancel.is_set(),'cancelled before paste')
             require(self.locate()==self.url_hash,'wrong Dot tab before paste')
-            self.x('mousemove','715','963','click','1');self.x('key','ctrl+End');self.guard()
+            self.x('mousemove','715','963','click','1');self.guard();self.x('key','ctrl+End');self.guard()
             chunk=prompt[start:start+2500];self.put(chunk)
             require(self.get()==chunk.strip(),'clipboard conflict');self.guard();self.x('key','ctrl+v')
-            # Keep each intermediate clipboard stable until Chrome has consumed it.
+            # X11 alone has no DOM acknowledgement, unlike Browser and Accessible.
             if start+2500<len(prompt):sleep(2.2)
         sleep(.45)
         require(self.owns(self.selected(),prompt),'draft mismatch; inspect before retry')
@@ -77,27 +120,48 @@ class Desktop:
         require(self.owns(self.selected(),prompt),'draft changed')
         self.guard()
         if getattr(self,'cancel',None):require(not self.cancel.is_set(),'cancelled before submit')
+        perf.sending(self);self.guard()
+        if getattr(self,'cancel',None):require(not self.cancel.is_set(),'cancelled before submit')
         self.x('key','Return');self.submitted_at=time.monotonic();self.put(' ')
     def read(self):
+        require(self.locate()==self.url_hash,'wrong Dot tab before read')
         self.guard();self.x('mousemove','475','820','click','1');sleep(.14)
         try:
             value=self.selected();self.observed_at=time.monotonic();self.guard();return value
-        finally:self.x('key','Escape');self.put(' ')
+        finally:self.guard();self.x('key','Escape');self.put(' ')
+    async def probe(self):
+        # Doctor must not steal focus or touch the clipboard to inspect a URL.
+        state=perf.stats(self)
+        focused=await asyncio.to_thread(self.x,'getactivewindow','getwindowname')=='Dot - Google Chrome'
+        state.browser=True if focused else perf.UNKNOWN
+        state.ready=perf.UNKNOWN if focused else False
+    async def _run(self,fn,*args):
+        task=asyncio.create_task(asyncio.to_thread(fn,*args))
+        try:return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            self.cancel.set()
+            await asyncio.gather(task,return_exceptions=True)
+            raise
+    @exclusive
     async def turn(self,prompt,tag,cancel):
         self.cancel=cancel
-        try:await asyncio.to_thread(self.send,prompt)
-        except subprocess.SubprocessError as e:raise TransportError('desktop send unresolved') from e
-        deadline=time.monotonic()+120;prior=None
+        await self._run(self.send,prompt)
+        deadline=time.monotonic()+120
         while time.monotonic()<deadline:
-            try:text,done=frame(await asyncio.to_thread(self.read),tag)
-            except subprocess.SubprocessError as e:raise TransportError('desktop read unresolved') from e
-            if text and text!=prior and not cancel.is_set():yield text;prior=text
-            if done:return
+            require(not cancel.is_set(),'cancelled locally')
+            text,self.terminal=frame(await self._run(self.read),tag)
+            if text is not None:yield text
+            if self.terminal:return
             await asyncio.sleep(.05 if text else .15)
         raise TransportError('reply timeout; verify Dot before resuming')
 
+
 class Browser:
-    """Dedicated new local browser, user signs in interactively. DOM only."""
+    """Dedicated local browser; reuse the page, never a draft or an observer."""
+    supports_images=True
+    edit_selector='[contenteditable=true]:visible,textarea:visible'
+    send_selector='button[data-testid=send-button]:visible,button[aria-label="Send prompt"]:visible'
+    value='e => e.value ?? e.innerText'
     async def start(self,state):
         from playwright.async_api import async_playwright
         self.driver=await async_playwright().start()
@@ -105,66 +169,251 @@ class Browser:
         self.page=self.context.pages[0];await self.page.goto('https://chatgpt.com/')
         await asyncio.to_thread(input,'Open a dedicated Dot chat in this window and press Enter: ')
         self.url=self.page.url;require(self.url.startswith('https://chatgpt.com/dots/'),'not Dot')
+        await self.probe()
+
+    async def probe(self):
+        page=self.page;state=perf.stats(self)
+        state.browser=not page.is_closed()
+        state.authorized=perf.UNKNOWN;state.ready=False
+        if not state.browser:
+            state.error='browser_offline';return
+        login=page.locator('[data-testid=login-button]:visible,input[type=password]:visible')
+        if page.url.startswith('https://chatgpt.com/auth/') or await login.count():
+            state.authorized=False;state.error='login_required';return
+        if page.url!=self.url or not await page.evaluate('url => location.href===url && document.hasFocus() && !document.hidden',self.url):
+            state.error='binding_or_focus';return
+        edit=page.locator(self.edit_selector)
+        if await edit.count()!=1 or not await edit.is_editable():return
+        if (await edit.evaluate(self.value)).strip() or await self.has_attachments():state.error='draft';return
+        if await page.locator('[data-testid=stop-button]:visible').count():return
+        state.ready=True;state.warm=True
+        if await page.locator('[data-testid=profile-button]:visible,[data-testid=accounts-profile-button]:visible').count():
+            state.authorized=True
+        if state.error in ('browser_offline','binding_or_focus','draft','login_required'):state.error=None
+
+    async def guard(self):
+        page=self.page
+        require(not page.is_closed() and page.url==self.url and self.url.startswith('https://chatgpt.com/dots/'),'wrong tab')
+        require(await page.evaluate('''url => location.href===url && document.hasFocus() && !document.hidden &&
+            !Array.from(document.querySelectorAll('[data-testid=login-button],input[type=password],[data-testid=stop-button]')).some(e=>e.getClientRects().length)''',self.url),'Dot not ready or focused')
+
+    async def has_attachments(self):
+        return await self.page.evaluate('''() =>
+            Array.from(document.querySelectorAll('input[type=file]')).some(e=>e.files.length) ||
+            Array.from(document.querySelectorAll('[data-testid=remove-file],[data-testid=remove-attachment],button[aria-label="Remove file"],button[aria-label="Remove attachment"]')).some(e=>e.getClientRects().length)''')
+
     async def wait_change(self,tag,previous,remaining):
-        # Observe rendered changes only. Do not copy the full conversation out of the page.
-        return await self.page.evaluate("""([mark,last,url,ms]) => new Promise(resolve => {
+        # Only the rendered response article containing this turn's nonce.
+        # Do not let a footer, a user echo or an unrelated live region leak in.
+        return await self.page.evaluate('''([mark,last,url,ms]) => new Promise(resolve => {
             let timer;
             const finish = value => { observer.disconnect(); clearTimeout(timer); resolve(value); };
             const read = () => {
-                if(location.href!==url) return finish(null);
-                const body=document.body.innerText, i=body.indexOf(mark);
-                if(i!==-1 && body.slice(i)!==last) finish(body.slice(i));
+                if(location.href!==url || !document.hasFocus() || document.hidden ||
+                   Array.from(document.querySelectorAll('[data-testid=login-button],input[type=password]')).some(e=>e.getClientRects().length)) return finish(null);
+                const articles=document.querySelectorAll('article,[role=article],[data-message-author-role=assistant]');
+                let result;
+                for (let i=articles.length-1;i>=0;i--) {
+                    const node=articles[i];
+                    if (!node.isConnected || !node.getClientRects().length ||
+                        node.closest('[data-message-author-role=user]') ||
+                        node.querySelector('[data-message-author-role],article,[role=article],textarea,[contenteditable=true]')) continue;
+                    if (!node.textContent.includes(mark)) continue;
+                    const rendered=node.innerText, offset=rendered.indexOf(mark);
+                    if (offset<0) continue;
+                    if (result!==undefined || rendered.indexOf(mark,offset+1)!==-1) return finish(null);
+                    result=rendered.slice(offset);
+                }
+                if(result!==undefined && result!==last) finish(result);
             };
             const observer=new MutationObserver(read);
-            observer.observe(document.body,{childList:true,subtree:true,characterData:true});
-            timer=setTimeout(()=>finish(null),ms);read();
-        })""",['B'+tag+'|',previous,self.url,int(remaining*1000)])
-    async def turn(self,prompt,tag,cancel):
-        page=self.page;require(page.url==self.url,'wrong tab')
-        edit=page.locator('[contenteditable=true]:visible,textarea:visible')
-        require(await edit.count()==1,'ambiguous composer')
-        value='e => e.value ?? e.innerText'
-        require(not (await edit.evaluate(value)).strip(),'draft present');await edit.fill(prompt)
-        require(page.url==self.url and (await edit.evaluate(value)).strip()==prompt,'draft mismatch');submit=page.locator('button[data-testid=send-button]:visible,button[aria-label="Send prompt"]:visible')
+            observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden','class','style']});
+            timer=setTimeout(()=>finish(false),ms);read();
+        })''',['B'+tag+'|',previous,self.url,int(min(remaining,1)*1000)])
+
+    async def _submit(self,prompt,images,cancel,tag):
+        page=self.page
+        edit=page.locator(self.edit_selector)
+        # A transient context loss is retryable only before touching the composer.
+        for attempt in range(2):
+            try:
+                await self.guard()
+                require(await edit.count()==1,'ambiguous composer')
+                require(not (await edit.evaluate(self.value)).strip(),'draft present')
+                require(not await self.has_attachments(),'attachment already present')
+                require(not await page.evaluate('mark=>document.body.textContent.includes(mark)','B'+tag+'|'),'stale frame')
+                break
+            except TransportError:raise
+            except Exception:
+                if attempt or page.is_closed() or page.url!=self.url:raise
+                await page.wait_for_load_state('domcontentloaded',timeout=2000)
+        require(not cancel.is_set(),'cancelled before fill')
+        await self.guard();await edit.fill(prompt,timeout=3000)
+        require((await edit.evaluate(self.value)).strip()==prompt,'draft mismatch')
+        if images:
+            await self.guard();require(not cancel.is_set(),'cancelled before upload')
+            try:
+                from vision070 import attach
+                start=time.monotonic()
+                await asyncio.wait_for(attach(page,images),30)
+                timing=perf.stats(self).active
+                assert timing is not None
+                timing.values['upload']=perf.ms(start,time.monotonic())
+            except Exception:raise TransportError('image attachment failed') from None
+        await self.guard()
+        submit=page.locator(self.send_selector)
+        require(await edit.count()==1 and (await edit.evaluate(self.value)).strip()==prompt,'draft mismatch')
         require(await submit.count()==1 and await submit.is_enabled(),'send unavailable')
+        await self.guard();require(not cancel.is_set(),'cancelled before submit')
+        # Pin the elements: never let an auto-wait retarget a replacement button.
+        button=await submit.element_handle(timeout=1500)
+        composer=await edit.element_handle(timeout=1500)
+        await button.click(trial=True,timeout=1500)
+        await self.guard()
         require(not cancel.is_set(),'cancelled before submit')
-        await submit.click(timeout=3000);self.submitted_at=time.monotonic()
-        deadline=time.monotonic()+120;prior=None;last=None
+        perf.sending(self)
+        sent=await page.evaluate('''([button,edit,prompt,url]) => {
+            if(location.href!==url || !document.hasFocus() || document.hidden || !edit.isConnected ||
+                !button.isConnected || button.disabled || button.getAttribute('aria-disabled')==='true' ||
+                !button.getClientRects().length || !edit.getClientRects().length ||
+                (edit.value ?? edit.innerText).trim()!==prompt) return false;
+            button.click();return true;
+        }''',[button,composer,prompt,self.url])
+        require(sent,'submit guard failed')
+        self.submitted_at=time.monotonic()
+
+    @exclusive
+    async def turn(self,prompt,tag,cancel,images=None):
+        try:
+            await asyncio.wait_for(self._submit(prompt,images,cancel,tag),45)
+        except Exception:
+            # A lost click acknowledgement can still leave a confirmed reply.
+            if not perf.stats(self).pending:raise
+        deadline=time.monotonic()+(120 if self.submitted_at else 5)
+        last=None;recoveries=0
         while time.monotonic()<deadline:
-            require(page.url==self.url,'wrong tab')
-            last=await self.wait_change(tag,last,deadline-time.monotonic())
+            require(not cancel.is_set(),'cancelled locally')
+            require(self.page.url==self.url and not self.page.is_closed(),'wrong tab')
+            try:
+                changed=await asyncio.wait_for(self.wait_change(tag,last,deadline-time.monotonic()),3)
+            except Exception:
+                if recoveries or self.page.is_closed() or self.page.url!=self.url:raise
+                recoveries+=1
+                await self.page.wait_for_load_state('domcontentloaded',timeout=2000)
+                continue  # reattach only the reader to the same tagged response
             self.observed_at=time.monotonic()
-            require(last is not None and page.url==self.url,'timeout or changed tab')
-            text,done=frame(last,tag)
-            if text and text!=prior and not cancel.is_set():yield text;prior=text
-            if done:return
-        raise TransportError('reply timeout')
+            require(changed is not None and self.page.url==self.url,'changed tab or ambiguous response')
+            if changed is False:continue
+            last=changed
+            text,self.terminal=frame(last,tag)
+            if text is not None:yield text
+            if self.terminal:return
+        raise TransportError('reply timeout; verify Dot before resuming')
+
+
 class Accessible:
-    """One helper process per turn; only tagged Dot text reaches the API."""
+    """Reusable AT-SPI process. Every turn rediscovers and validates its targets."""
     def __init__(self,url_hash):
         from pathlib import Path
         self.url_hash=url_hash
         self.command=['/usr/bin/python3','-IB',str(Path(__file__).with_name('access.py'))]
-    async def turn(self,prompt,tag,cancel):
-        import json
-        proc=await asyncio.create_subprocess_exec(*self.command,pass_fds=(self.guard_fd,) if hasattr(self,'guard_fd') else (),stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,limit=1048576)
+        self.proc=None
+
+    async def _spawn(self,persistent):
+        fd=getattr(self,'guard_fd',None)
+        return await asyncio.create_subprocess_exec(*self.command,*(['--worker'] if persistent else []),
+            pass_fds=(fd,) if fd is not None else (),stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,limit=1048576)
+
+    async def probe(self):
+        # A separate read-only process never races the live request pipe.
+        state=perf.stats(self)
+        proc=await asyncio.create_subprocess_exec(*self.command,'--probe',
+            stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL)
         try:
-            assert proc.stdin and proc.stdout
-            proc.stdin.write((json.dumps(dict(hash=self.url_hash,tag=tag,prompt=prompt))+'\n').encode());await proc.stdin.drain();proc.stdin.close()
-            deadline=time.monotonic()+145;done=False
-            while True:
-                line=await asyncio.wait_for(proc.stdout.readline(),deadline-time.monotonic())
-                if not line:break
-                data=json.loads(line)
-                if data['kind']!='text':
-                    if data['kind']=='submitted':self.submitted_at=data['at']
-                    continue
-                self.observed_at=data.get('at',time.monotonic())
-                value,done=frame(data['value'],tag)
-                if value and not cancel.is_set():yield value
-            require(await asyncio.wait_for(proc.wait(),3)==0 and done,'accessibility delivery unresolved')
+            out,_=await proc.communicate(json.dumps({'hash':self.url_hash}).encode())
+            available=proc.returncode==0 and json.loads(out)['kind']=='available'
+            state.browser=True if available else perf.UNKNOWN
+            state.ready=available
+            state.warm=bool(self.proc and self.proc.returncode is None)
         finally:
             if proc.returncode is None:
                 try:proc.kill()
                 except ProcessLookupError:pass
                 await proc.wait()
+
+    async def close(self):
+        proc,self.proc=self.proc,None
+        perf.stats(self).warm=False
+        if proc:
+            if proc.returncode is None:
+                if proc.stdin:proc.stdin.close()
+                try:await asyncio.wait_for(proc.wait(),.15)
+                except asyncio.TimeoutError:
+                    try:proc.kill()
+                    except ProcessLookupError:pass
+            await proc.wait()
+
+    async def warm(self):
+        if self.proc and self.proc.returncode is None:return
+        await self.close()
+        self.proc=await self._spawn(True)
+        try:
+            assert self.proc.stdout
+            ready=json.loads(await asyncio.wait_for(self.proc.stdout.readline(),5))
+            require(ready['kind']=='ready','worker not ready')
+            perf.stats(self).warm=True
+        except BaseException:
+            await self.close();raise
+
+    @exclusive
+    async def turn(self,prompt,tag,cancel):
+        # The shipped worker uses prepare/commit. Preserve the old one-shot
+        # protocol for explicitly supplied legacy helpers.
+        persistent=self.proc is not None or self.command[-1].endswith('/access.py')
+        start=time.monotonic();complete=False
+        try:
+            if persistent:await self.warm()
+            else:self.proc=await self._spawn(False)
+            proc=self.proc
+            assert proc and proc.stdin and proc.stdout
+            timing=perf.stats(self).active
+            assert timing is not None
+            timing.values['worker_start']=perf.ms(start,time.monotonic())
+            require(not cancel.is_set(),'cancelled before worker')
+            if not persistent:perf.sending(self)
+            proc.stdin.write((json.dumps(dict(hash=self.url_hash,tag=tag,prompt=prompt))+'\n').encode())
+            await asyncio.wait_for(proc.stdin.drain(),5)
+            if not persistent:proc.stdin.close()
+            deadline=time.monotonic()+145
+            prepared=False
+            while True:
+                require(not cancel.is_set(),'cancelled locally')
+                require(time.monotonic()<deadline,'worker timeout')
+                try:line=await asyncio.wait_for(proc.stdout.readline(),.1)
+                except asyncio.TimeoutError:continue
+                if not line:
+                    require(not persistent and await asyncio.wait_for(proc.wait(),3)==0 and self.terminal,'accessibility delivery unresolved')
+                    return
+                data=json.loads(line);kind=data['kind']
+                require(not persistent or data.get('tag')==tag,'worker turn mismatch')
+                if kind=='prepared':
+                    require(persistent and not prepared and not cancel.is_set(),'invalid prepare')
+                    perf.sending(self);prepared=True
+                    proc.stdin.write((json.dumps({'submit':tag})+'\n').encode())
+                    await asyncio.wait_for(proc.stdin.drain(),2)
+                elif kind=='submitted':
+                    require((prepared or not persistent) and self.submitted_at is None,'invalid submit')
+                    self.submitted_at=data['at']
+                elif kind=='text':
+                    require((not persistent or self.submitted_at is not None) and not self.terminal,'invalid observation')
+                    self.observed_at=data.get('at',time.monotonic())
+                    value,self.terminal=frame(data['value'],tag)
+                    require(value is not None,'missing frame')
+                    yield value
+                elif kind=='done':
+                    require(persistent and self.terminal,'missing terminal frame')
+                    complete=True;return
+                else:require(kind=='echo','worker failure')
+        finally:
+            if not complete:await self.close()
