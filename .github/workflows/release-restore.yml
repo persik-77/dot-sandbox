@@ -2,13 +2,13 @@ name: Release restore
 
 on:
   push:
-    branches: ['release/v0.4.0']
+    branches: ['release/v0.6.1']
 
 permissions:
   contents: read
 
 env:
-  VERSION: '0.4.0'
+  VERSION: '0.6.1'
   DOT_BASE_IMAGE: docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
 jobs:
@@ -78,7 +78,9 @@ jobs:
           else
             docker save "${images[@]}" | gzip -n | split -b 1500M -d -a 3 - "$file.part-"
           fi
-          git archive --prefix="dot-sandbox-v$VERSION/" "$GITHUB_SHA" | gzip -n > "bundle/dot-sandbox-v$VERSION-source.tar.gz"
+          # The launcher rejects group-writable source even after root extraction.
+          git -c tar.umask=0022 archive --prefix="dot-sandbox-v$VERSION/" "$GITHUB_SHA" | gzip -n > "bundle/dot-sandbox-v$VERSION-source.tar.gz"
+          python3 -c 'import sys,tarfile; t=tarfile.open(sys.argv[1]); assert all((m.isdir() or m.isfile()) and not m.mode & 0o022 for m in t)' "bundle/dot-sandbox-v$VERSION-source.tar.gz"
           (cd bundle && sha256sum ./* > SHA256SUMS)
       - name: Freeze a separate protected demo task
         if: matrix.group.suffix == ''

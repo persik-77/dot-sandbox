@@ -25,6 +25,7 @@ _PUBLIC_EVENTS = frozenset({
     "R46_BOOKED", "R46_HOLD", "R46_RECEIPT", "R46_SAMPLE", "CHAT_CHECK_STARTED",
     "STAGE_HANDOFF_INTENT", "STAGE_HANDOFF_ACKNOWLEDGED", "STAGE_HANDOFF_NEEDS_INPUT",
     "DIRECT_DOT_OFFER_RESERVED", "DIRECT_DOT_RECEIPT_VERIFIED",
+    "PROJECT_PIN", "PROJECT_INTENT", "PROJECT_ACK", "PROJECT_EXPORTED", "PROJECT_FAILED", "PROJECT_HOLD",
 })
 _EXPECTED_STATES = {
     "start": {"CREATED", "NEEDS_INPUT"},
@@ -41,6 +42,9 @@ _REASONS = {
     "CREATED": (None, "Queued locally. No agent has been contacted."),
     "NEEDS_INPUT": (
         "Coordinator input is required.",
+        "Check the pinned local image and Docker access before creating a new task.",
+        "Check the selected paths and Git commit for drift.",
+        "Inspect the last attempt and export before retrying. Do not resend an uncertain turn.",
         "Which single goal should be planned first?",
         "Which component or behavior should change, and what is the desired result?",
         "What restrictions must the plan respect?",
@@ -74,11 +78,12 @@ class _Once(argparse.Action):
 
 def _parser():
     parser = _Parser(prog="dot-sandbox autopilot", allow_abbrev=False,
-                     description="Manage local tasks. No agent or remote service is contacted.")
+                     description="Manage local tasks. Direct sharing requires an explicit single-task grant.")
     parser.add_argument("--json", action="store_true", help="print one JSON object")
     actions = parser.add_subparsers(dest="action", required=True)
     for action, summary in (
         ("start", "record a task for a named project"),
+        ("run", "execute a configured task or drain the offline queue"),
         ("status", "list local tasks"),
         ("inspect", "show task details and effective limits"),
         ("pause", "pause a task"),
@@ -92,6 +97,7 @@ def _parser():
                          help="print one JSON object")
         if action == "start":
             sub.add_argument("project", metavar="PROJECT")
+            sub.add_argument("--config", action=_Once, help="owner-controlled project JSON")
             goals = sub.add_mutually_exclusive_group()
             goals.add_argument("--goal-file", "--file", metavar="FILE", action=_Once,
                                help="read a UTF-8 goal from a regular file (16 KiB maximum)")
@@ -103,6 +109,11 @@ def _parser():
             sub.add_argument("--mode", action=_Once,
                              choices=("Quick", "Standard", "Deep", "Research", "Continuous", "Custom"),
                              help="work policy (default: Standard)")
+        elif action == "run":
+            choice = sub.add_mutually_exclusive_group(required=True)
+            choice.add_argument("task_id", nargs="?")
+            choice.add_argument("--all", action="store_true")
+            sub.add_argument("--share-with-dot", action="store_true", help="send goal and selected files to paired Dot for this task only")
         elif action != "status":
             sub.add_argument("task_id", metavar="TASK_ID")
     return parser
@@ -176,12 +187,26 @@ def _command(args):
     root = Path(os.environ[_ROOT]) if _ROOT in os.environ else Path.home() / ".local/state/dot-sandbox"
     if root.anchor != "/" or len(root.parts) < 2 or ".." in root.parts:
         raise _Problem(f"{_ROOT} must be an absolute directory below / without '..'.")
-    params = {}
+    params: dict = {}
     if args.action == "start":
         if not NAME.fullmatch(args.project):
             raise _Problem("Use a lowercase project name with digits and hyphens (1-48 characters).")
         params = dict(project=args.project, goal=_goal(args), profile=args.profile or "Standard",
                       mode=args.mode or "Standard")
+        if args.config is not None:
+            from autopilot.project061 import configure
+            try:
+                params['plan'] = configure(_goal_file(args.config), Path(args.config), root,
+                                           params['profile'], params['mode'])
+            except Exception:
+                raise _Problem('Configure a local image ID, clean Git source, file grants, executor and checks.') from None
+    elif args.action == 'run':
+        if args.task_id and not _ID.fullmatch(args.task_id):
+            raise _Problem('Expected a task ID or --all.')
+        from autopilot.project061 import run
+        if args.share_with_dot and not args.task_id:
+            raise _Problem('Sharing requires one explicit task ID.')
+        return run(root, args.task_id, share=args.share_with_dot)
     elif args.action != "status":
         if not _ID.fullmatch(args.task_id):
             raise _Problem("Use a 32-character lowercase hexadecimal task ID from status.")
@@ -265,6 +290,14 @@ def _check_reply(args, result):
     elif action == "report":
         # The local queue cannot authenticate positive export evidence.
         report = row.pop("report")
+        if ((row['state'] == 'COMPLETED' and report == {'status': 'PASSED',
+                                                        'reason': 'Verified local project export.'}) or
+            (row['state'] == 'FAILED' and report == {'status':'FAILED',
+                                                     'reason':'Required project checks failed.'})):
+            _check_task(row)
+            if row['task_id'] != args.task_id:
+                raise ValueError
+            return
         if (type(report) is not dict or set(report) != {"status", "reason"}
                 or report["status"] not in ("NOT_RUN", "UNAVAILABLE")
                 or type(report["reason"]) is not str
@@ -286,6 +319,8 @@ def _summary(task):
 
 def _human(result):
     action = result["action"]
+    if action == 'run':
+        return '\n'.join(map(_summary, result.get('tasks', [result]))) or 'No configured tasks.'
     if action == "status":
         return "\n".join(map(_summary, result["tasks"])) or "No local Autopilot tasks."
     lines = [_summary(result)]
@@ -328,4 +363,4 @@ def main(argv: list[str]) -> int:
         return _error(machine, "unavailable", "Local Autopilot unavailable or interrupted. "
                       "Check the installation and task status before retrying.")
     print(output)
-    return 0
+    return 0 if result['ok'] else 5

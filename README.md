@@ -1,30 +1,113 @@
 # Dot Sandbox
 
-**Give ChatGPT Dot a copy of your code. Keep the original in your hands.**
+**Give ChatGPT Dot a copy of your code. Keep the final say over every change.**
 
-Choose the files for a task, let Dot work in an offline Docker container, then review the Git diff and test results. Nothing is applied to your project automatically. Start with the included bug and a failing test — no ChatGPT account needed for the local demo.
+Ask Dot to fix a bug, run the tests and show you exactly what changed. You choose the files Dot can see through the sandbox. It works on a separate copy, so you can reject a bad fix without undoing anything in your project.
 
-[Quick start](#quick-start) · [Connect Dot](#connect-chatgpt-dot) · [Use your own project](#use-your-own-project) · [Six-subagent tutorial](#run-six-subagents-in-parallel) · [FAQ](#faq)
+[Dot Provider](#dot-provider--openai-compatible-api-experimental) · [Autopilot](#autopilot) · [Six subagents](#run-six-subagents-in-parallel) · [Usage limits](#does-it-consume-usage-limits) · [Quick start](#quick-start) · [FAQ](#faq)
+
+> Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
+
+**0.6.1 preview.** These instructions describe the attached archive, not a published stable release. [Upgrading from 0.6.0](RELEASE-0.6.1.md#upgrade-from-060).
 
 ## How it works
 
-**Select files → work on a disposable copy → verify the result → decide what to keep.**
+Suppose your app says `2 + 3 = -1`. Ask Dot to reproduce the bug and fix it without changing the test. Here's the change you should see in the included demo:
 
-| In v0.6.0 | What you can do |
+```diff
+ def total(a, b):
+-    return a - b
++    return a + b
+```
+
+The first test fails. The second passes. You can read the change before deciding whether to use it. If you only want an explanation, ask Dot to investigate without editing, or use [read-only review](docs/review.md).
+
+| I want to… | Start here |
 | --- | --- |
-| Core | Build locally on Linux, run the demo and connect Dot through a private tunnel. The container runs offline; the connection to ChatGPT does not. |
-| Local Autopilot | [Record a goal](docs/demo-source.md), inspect its history, pause or cancel it. A queue entry is not a message to Dot. |
-| Dot Provider & Autopilot v2 · experimental | [Test the reference implementation offline](experimental/workspace/README.md). It includes file-based replies, six read-only tools for a supplied snapshot and a queue with bounded corrections. Live use requires a separately configured host. |
+| See it work without an account or my own code | [Run the local demo](#quick-start) |
+| Ask Dot to work on a bug from ChatGPT | [Connect Dot](#connect-chatgpt-dot), then [share selected files](#use-your-own-project) |
+| Ask Dot questions from Hermes instead of switching windows | [Dot Provider](#dot-provider--openai-compatible-api-experimental) · experimental |
+| Save tasks for later or explore automatic assignment | [Autopilot](#autopilot) |
 
-## Autopilot (offline candidate)
+<a name="dot-provider-for-hermes"></a>
 
-[Local queue](docs/autopilot/README.md) · [Launcher installation and removal](docs/autopilot/install.md) · [Public Bridge](docs/public-bridge/README.md) · [Hermes Tools](docs/hermes-tools/README.md)
+## Dot Provider — OpenAI-compatible API (Experimental)
 
-The standard launcher does not start a worker, change Hermes settings or deploy patches. The experimental adapters are separate source examples, not a hosted API. **This release contains source, not a signed updater or prebuilt Docker images.** [Installation and checksums](docs/install-060.md).
+**Use ChatGPT Dot from a compatible coding agent without switching windows.** Dot Provider runs locally and supports a subset of OpenAI Chat Completions (`POST /v1/chat/completions`). It sends your request to an already connected Dot session and returns the reply to your client. A custom provider setting alone doesn't guarantee compatibility.
+
+**Default: Astra 6.2 Ultra** (`astra-6.2-ultra`). The [0.6.1 preview](provider061/README.md) lists seven requested profiles. These are instructions to Dot, not independent proof of the underlying model or billing.
+
+| Family | Available profile IDs |
+| --- | --- |
+| Astra | `astra-6.2-ultra`, `astra-6.2-max`, `astra-6.2-xhigh`, `astra-6.2-high` |
+| Sol | `sol-6.2-ultra`, `sol-6.2-max`, `sol-6.2-high` |
+
+**What we tested.** Hermes requested a tool and returned a fresh result. OpenCode 1.15.12 read a disposable file and printed the answer through the JSON wrapper. These checks used Astra Ultra, not all seven profiles. In a separate desktop check, all seven requested profiles returned the expected initial reply and remembered a random code on the next turn. Median completion times were 17.97 seconds for the initial reply and 16.36 seconds for the follow-up. Each of the 14 short replies arrived as a single text chunk. SSE forwards partial text when the desktop exposes it; it cannot guarantee token-by-token output.
+
+**What you share.** The client may send system instructions, conversation history, tool definitions and tool results to the connected Dot chat. The client executes approved tools, not the provider. Use a dedicated test project and a separate chat for each trust boundary. This is not an official Dot API. [Usage observations](#does-it-consume-usage-limits) are not a promise of unlimited access.
+
+[Set up Dot Provider →](#set-up-dot-provider) · [Connect Hermes](#connect-hermes-and-send-a-first-request) · [Connect OpenCode](#connect-opencode)
+
+<a name="autopilot-offline-candidate"></a>
+
+## Autopilot
+
+**Dot Provider carries a conversation. Autopilot manages a queue.** You can try the queue without setting up the provider.
+
+For code changes, [configure a project](docs/autopilot/project061.md) with an image, exact source paths, an executor and required checks. Run offline jobs in order, or explicitly share one task with a paired Dot. Review the patch and the independent replay before applying anything. No automatic merge or deployment.
+
+### Autopilot v2 — experimental
+
+On a separately configured host, the example can assign text tasks to available Dot sessions, look up a confirmed result after interruption and request up to two corrections for a wrong answer when you supplied an exact reference. It does not automatically judge arbitrary code changes, merge patches or deploy your app. [See the source and offline tests](experimental/workspace/README.md).
+
+[Try a local task →](#try-a-local-task)
+
+## Run six subagents in parallel
+
+**Try it on one bug first.** Each subagent looks at the same code from a different angle. You get six reports instead of six competing edits. This is a manual ChatGPT Dot workflow, not a feature that the local Autopilot queue starts for you.
+
+<details>
+<summary>Optional: ask six agents to investigate one bug</summary>
+
+1. Follow [Quick start](#quick-start) and [Connect ChatGPT Dot](#connect-chatgpt-dot). The offline demo alone does not connect Dot.
+2. [Prepare a task](#prepare-a-task-from-your-own-repo) with the relevant source and tests. In `TASK.md`, include the failing input, expected result and actual result. Allow the six `START-N.txt` and six `REPORT-N.md` files in the task copy only.
+3. [Start the tunnel](#connect-dot-and-run-the-task), select your plugin with `@` in Dot and confirm it can read `TASK.md`. Leave the tunnel running. Paste this **in Dot**, not your terminal:
+
+```text
+Use only the connected Dot Sandbox. Read TASK.md first.
+Start six built-in subagents in parallel. Request model=gpt-6.2-astra
+and reasoning_effort=ultra for each. If unavailable, stop and say so. Do not launch Codex or Work.
+If six subagents are unavailable, tell me how many started. Do not
+simulate extra agents. Report unverified model settings as unknown.
+
+Each agent N writes START-N.txt first, then reads the task copy.
+Do not edit project files. Each agent writes only its own REPORT-N.md:
+1. Trace the failing input to the relevant function.
+2. Describe the expected behavior and cite the source.
+3. Find the smallest input that would reproduce the issue.
+4. Identify edge cases the existing tests miss.
+5. Propose the smallest fix and explain the trade-off.
+6. Look for a case where the proposed behavior would break a caller.
+
+Cite files and lines. Label predictions as untested. Once all agents
+finish, list the files actually present, summarize disagreements and
+suggest one regression test. Do not apply a fix.
+```
+
+### Verify the run
+
+- **Starts:** Ask Dot to list `START-1.txt` through `START-6.txt` while work is in progress. Six files alone don’t prove simultaneous execution. For evidence of overlap, compare the workers’ start and finish times if available.
+- **Results:** Wait for the six reports. Open them and compare their claims against the cited code. A missing report is an incomplete task, not a successful check.
+- **Usage:** Record the five-hour and weekly percentages before and after the run. Note any limit message and whether a reset occurred. Unchanged percentages alone don’t prove zero consumption.
+- **Finish:** [Stop the tunnel and export](#check-what-changed). Check the verification log and make sure only the expected report files were added. Don’t apply the reports as a code patch.
+
+</details>
 
 ## Does it consume usage limits?
 
-In an earlier trial we requested GPT-6.3 Astra with Persistent reasoning and recorded 24 start files across four sessions. That shows activity, not simultaneous execution or the actual model. The walkthrough below requests a different profile (GPT-6.2 Astra, Ultra). Availability varies. Neither a request nor a reply verifies billing or proves unlimited usage.
+**What we tested.** In one [bug-fix run](docs/dot-mcp-usage.md), Dot used the sandbox without launching Codex. The displayed five-hour and weekly balances stayed at 100% and 73%. In a separate experiment, four Dot sessions produced 24 start files. These observations don't prove unlimited use or simultaneous execution. [Try the six-agent walkthrough](#run-six-subagents-in-parallel).
+
+In an earlier trial we requested GPT-6.3 Astra with Persistent reasoning and recorded 24 start files across four sessions. That shows activity, not simultaneous execution or the actual model. The walkthrough above requests a different profile (GPT-6.2 Astra, Ultra). Availability varies. Neither a request nor a reply verifies billing or proves unlimited usage.
 
 The following measurements come from two separate experiments, not the six-subagent run.
 
@@ -32,60 +115,121 @@ In [a ChatGPT Plus test](docs/dot-mcp-usage.md), Dot fixed a Python bug through 
 
 In a separate **Dot Lab** trial, our private Autopilot prototype ran 28 research batches through Dot directly over **1 hour 57 minutes**, including gaps between batches. We measured that interval from the first start to the last batch closing. The percentages above apply only to the bug fix, not to the full trial. They don’t establish unlimited usage.
 
+## What you need
+
+- **For the demo:** a Linux PC or a Linux server you control (a VPS), running on x86-64 or ARM64. You'll need Git to work with snapshots, Python 3.11+ to run it, Docker Engine for the isolated workspace, and permission to use `sudo`. The first build needs internet access. Tests run inside a container without internet access.
+- **To talk to Dot:** access to ChatGPT Dot, custom MCP servers and [Tunnels](https://platform.openai.com/settings/organization/tunnels) in your workspace. Check access before spending time on the live setup. A subscription alone doesn't guarantee these features. You don't need Codex or Hermes for this path.
+- **On Windows, macOS or a phone?** Use a Linux VPS. Connect to it with your SSH app and run the terminal commands **on the server**. Open ChatGPT on your usual device. Don't paste Linux commands into PowerShell or a Dot chat. Native Windows and macOS setup isn't covered here.
+
+## Let a coding assistant help you install it
+
+If you already use Hermes, Claude Code, Codex or another assistant with terminal access to your Linux machine, paste this prompt there. Otherwise skip to [Quick start](#quick-start).
+
+```text
+Help me check the Dot Sandbox 0.6.1 preview from the archive I provide.
+First check Linux architecture, Git, Python 3.11+, Docker Engine, tar and whether
+my normal user can run docker info. Explain anything missing. Ask before
+installing system packages, using sudo, changing permissions or replacing
+an existing Docker image. Don't change existing projects or browser profiles.
+Extract the preview into a fresh folder. Verify the version, then run the
+README local demo. Show me the failing test, the fix and the passing test.
+Stop there. Don't connect accounts, read secrets or start a public service.
+Tell me what to do next in ChatGPT if I decide to connect Dot.
+```
+
+If the assistant already completed the demo, go straight to [Connect ChatGPT Dot](#connect-chatgpt-dot).
+
 <a name="quick-start--v040"></a>
 <a name="local-setup"></a>
 <a name="check-out-the-source-and-build-the-matching-image"></a>
 
 ## Quick start
 
-Try a small Python bug without a ChatGPT account, API key or your own code. The build downloads dependencies. The example runs offline.
+### 1. Check your Linux machine
 
-Open a terminal on your Linux PC or VPS (amd64 or arm64). You'll need Python 3.11+, Git, Docker and sudo. Start in a folder that doesn't already contain a `dot-sandbox` directory.
+Open a terminal as your **regular user**. If you're on a VPS, use the SSH window you opened for that server.
 
 ```sh
-git clone --branch v0.6.0 https://github.com/persik-77/dot-sandbox.git
+uname -m
+git --version
+python3 --version
+docker info --format '{{.OSType}}/{{.Architecture}}'
+```
+
+Look for `x86_64` or `aarch64`, a Git version, Python 3.11 or newer and a Docker result beginning with `linux/`. If `python3` is older, a separate `python3.11` or newer can also work with the launcher.
+
+<details>
+<summary>Missing Git, Python or Docker?</summary>
+
+On a fresh **Ubuntu 24.04** server, install Git, Python and the ZIP utility:
+
+```sh
+sudo apt update
+sudo apt install git python3 python3-venv unzip tar
+```
+
+Install [Docker Engine for Ubuntu](https://docs.docker.com/engine/install/ubuntu/) or [choose your distribution](https://docs.docker.com/engine/install/). If `docker info` only works with sudo, follow [Docker's access instructions](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user), reconnect and repeat the check. Docker access grants administrator-level privileges. Only grant it to a trusted user.
+
+</details>
+
+### 2. Download and run the demo
+
+Put `dot-sandbox-0.6.1-preview.tar.gz` in a directory that doesn't contain a folder named `dot-sandbox`. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
+
+```sh
+tar -xzf dot-sandbox-0.6.1-preview.tar.gz
 cd dot-sandbox
 sh ./dot-sandbox --version
 sh ./dot-sandbox setup --build --smoke
 ```
 
-**Run the remaining commands inside `dot-sandbox`** unless a step says otherwise.
+Use the preview archive, not the v0.6.0 checkout. Expect `Dot Sandbox 0.6.1`. The version identifies the code, not a published release. Keep this terminal in the `dot-sandbox` folder for the remaining commands.
 
-<details>
-<summary>Why does Git say “detached HEAD”?</summary>
+### 3. Check that it worked
 
-You downloaded a specific release (v0.6.0) rather than a development branch. This is normal. Continue with `cd dot-sandbox`.
+Look for these lines in the output:
 
-</details>
+```text
+read -> failing test -> patch -> passing test -> Git diff
+Docker and native image: ready
+```
 
-The version command should print `Dot Sandbox 0.6.0`. [No output or “No such file or directory”?](docs/troubleshooting.md#check-your-folder)
+**The first failure is intentional.** The demo starts with broken code and fixes it. If you see the diff at the top of this page, your local sandbox works. No message has been sent to ChatGPT yet.
 
-Look for `read -> failing test -> patch -> passing test -> Git diff`. The demo fixes a subtraction where the example should add two numbers. **This tests your machine, not the connection to ChatGPT.**
-
-Already built the image? Run `sh ./dot-sandbox setup --check` to check your setup without rebuilding. It expects an image to exist. [Docker access](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user) gives administrator-level privileges. For a machine without internet, see [the source installation notes](docs/install-060.md).
+Already built it? `sh ./dot-sandbox setup --check` checks the existing installation. [Wrong folder or no output?](docs/troubleshooting.md#check-your-folder)
 
 ## Connect ChatGPT Dot
 
-You need access to Dot and a ChatGPT workspace that allows custom MCP servers and tunnels. If you already have a working connection, [try the demo](#test-your-dot-connection) or [use your own project](#use-your-own-project).
+You only need this step to work with Dot. The tunnel lets ChatGPT reach the sandbox tools without you opening a public port. MCP is the protocol ChatGPT uses to call those tools. **Keep the terminal and ChatGPT open side by side.**
 
 ### Prepare the OpenAI tunnel
 
-1. **Get a tunnel ID.** In [OpenAI Platform → Tunnels](https://platform.openai.com/settings/organization/tunnels), create a tunnel or select one linked to your ChatGPT workspace. Copy its ID. [Trouble accessing tunnels?](docs/troubleshooting.md#tunnels-access-required)
-2. **Create a runtime key.** In [API keys](https://platform.openai.com/settings/organization/api-keys), create a restricted key with **Tunnels Read + Use**. Do not use an admin key.
-
-Enter both values in the terminal the first time you run `sh ./dot-sandbox connect`, not in ChatGPT.
+1. **Browser:** open [OpenAI Platform → Tunnels](https://platform.openai.com/settings/organization/tunnels). Select the organization linked to your ChatGPT workspace, create or select a tunnel and keep its ID handy. [Can't see Tunnels?](docs/troubleshooting.md#tunnels-access-required)
+2. **Browser:** open [API keys](https://platform.openai.com/settings/organization/api-keys). Create a restricted runtime key with **Tunnels Read + Use**. Don't use an admin key. Enter it only in the terminal prompt below, never in chat.
 
 ### Install OpenAI’s tunnel client
 
-1. **Download.** Open [Releases → Assets](https://github.com/openai/tunnel-client/releases/latest) and choose the full Linux archive for your native amd64 or arm64 machine. Do not select the runtime-only ZIP.
-2. **Extract.** Unzip it on the Linux machine that will run the sandbox, then open a terminal in the extracted folder.
-3. **Install.** Run:
+On the Linux machine, download the **full** client from [OpenAI's v0.0.23 release](https://github.com/openai/tunnel-client/releases/tag/v0.0.23), plus `SHA256SUMS.txt`. Use the result of `uname -m`:
 
-   ```sh
-   sudo install -m 755 ./tunnel-client /usr/local/bin/tunnel-client
-   ```
+| Machine | ZIP to download |
+| --- | --- |
+| `x86_64` | `tunnel-client-v0.0.23-linux-amd64.zip` |
+| `aarch64` | `tunnel-client-v0.0.23-linux-arm64.zip` |
 
-4. **Check.** Run `tunnel-client --version` to confirm it's on your `PATH`.
+Don't choose a `runtime` ZIP. If you're on a VPS, the ZIP and checksums must be on the VPS. In a **second Linux terminal**, open a fresh folder containing just those two downloads. Run the following in Bash. If verification fails or the destination already exists, stop and check before replacing anything.
+
+```bash
+(
+  set -e
+  sha256sum --ignore-missing -c SHA256SUMS.txt
+  unzip tunnel-client-v0.0.23-linux-*.zip -d client
+  test ! -e /usr/local/bin/tunnel-client
+  sudo install -m 755 client/tunnel-client /usr/local/bin/tunnel-client
+  tunnel-client --version
+)
+```
+
+Return to the first terminal, still in `dot-sandbox`.
 
 ### Test your Dot connection
 
@@ -101,11 +245,71 @@ Enter both values in the terminal the first time you run `sh ./dot-sandbox conne
 
 3. **In your Dot chat**, type `@`, select your plugin and ask it to read the random file path printed in the terminal. Look for `Confirmed MCP read through the tunnel`. Then send:
 
-   > Read `sums.py` and run `python -B -m unittest -q`. Fix the bug in `sums.py`, then run the test again. Do not edit the test.
+   > Use only the connected Dot Sandbox. Read `sums.py` and run `python -B -m unittest -q`. Fix the bug in `sums.py`, then run the test again. Do not edit the test.
 
 4. **Check the result.** On a fresh demo, the first test run should fail. Dot should change `return a - b` to `return a + b`, and the second run should report `OK`. Press **Ctrl+C** in the terminal when you’re done.
 
 For reconnecting, replacing a key, or troubleshooting, see the [remote guide](remote/README.md). The sandbox does not grant account access.
+
+## Set up Dot Provider
+
+### Start the local provider
+
+The provider is optional and off by default. From the extracted **0.6.1 preview** directory on Linux, use a regular user with [uv](https://docs.astral.sh/uv/), Google Chrome, X11, `xdotool` and `xclip`. Install Hermes or OpenCode separately. The first run downloads pinned dependencies. For the tested desktop route, use a dedicated 1600 × 1000 display with one focused English-language Chrome window titled `Dot - Google Chrome`. Sign in yourself, open a fresh Dot chat and leave the composer empty. Run commands over SSH or from a different display so Chrome stays focused.
+
+```sh
+./dot-sandbox provider setup
+./dot-sandbox provider pair
+./dot-sandbox provider serve --desktop
+```
+
+Keep this terminal open. Run `./dot-sandbox provider doctor` from another terminal. It lists profiles on the local server, not the availability of each model in your account. The server listens on `127.0.0.1:18861` by default. Keep it private. Do not share the browser or clipboard with another user or queue. If sending stops halfway, check the chat before retrying. Never repeat an uncertain send automatically.
+
+### Connect Hermes and send a first request
+
+```sh
+./dot-sandbox provider hermes chat -m astra-6.2-ultra
+```
+
+Ask for a short reply, then ask a follow-up in the same conversation. This starts Hermes with a separate generated configuration, not your normal profile. For an unchanged model, tool schema, binding and matching history, the adapter asks Dot to continue the previously reported helper. This is not a guarantee of persistence.
+
+### Connect OpenCode
+
+In a disposable project, use the absolute path to the launcher in your extracted copy:
+
+```sh
+/path/to/dot-sandbox/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
+```
+
+The JSON wrapper can recover a missing final text event from the exact completed OpenCode step. Recovered events have `recovered: true`. It never retries the prompt for that recovery. OpenCode may also load your existing settings.
+
+### Stop or remove
+
+Stop the server with Ctrl+C. `./dot-sandbox provider remove` moves the private state directory aside for recovery. It does not erase stored history. Keep that directory private. See [Provider details](provider061/README.md) for storage, limits and transport options. The [older workspace adapter](experimental/workspace/README.md) is separate; its ports, keys and snapshots are not interchangeable with this provider.
+
+## Set up Autopilot
+
+### Configured projects
+
+Use [the runnable offline example](docs/autopilot/project061.md) to queue a Git project, run a regression and export a verified patch. A plain `start` only saves the goal. The [queue reference](docs/autopilot/README.md), [public Bridge](docs/public-bridge/README.md) and [Hermes tools](docs/hermes-tools/README.md) describe separate interfaces, not prerequisites for the offline executor.
+
+### Experimental single-file repair
+
+The 0.6.1 preview also offers a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
+
+### Try a local task
+
+From the `dot-sandbox` directory on Linux, as your regular user:
+
+```sh
+umask 077
+export DOT_SANDBOX_AUTOPILOT_ROOT=$(mktemp -d "$HOME/demo.XXXXXXXX")
+sh ./dot-sandbox autopilot status --json
+printf '%s\n' 'Fix the addition error in sums.py. Keep the tests unchanged.' | sh ./dot-sandbox autopilot start my-bot --profile Standard --mode Standard --json
+sh ./dot-sandbox autopilot status --json
+```
+
+The first list should be empty. The second should show a task in `CREATED` state. **That means saved locally, not sent to Dot.** Keep this terminal open to reuse the same queue. [View history](docs/demo-source.md) · [Install or remove the launcher](docs/autopilot/install.md)
 
 ## Use your own project
 
@@ -164,43 +368,11 @@ The command prints the results directory. It contains:
 
 Read `changes.patch` and `tests.log` before applying anything. If the fix looks wrong, leave your project as it is. Passing tests only cover what those tests check.
 
-## Run six subagents in parallel
-
-**Try it on one bug first.** Each subagent looks at the same code from a different angle. You get six reports instead of six competing edits. This is a manual ChatGPT Dot workflow, not a feature that the local Autopilot queue starts for you.
-
-1. Follow [Quick start](#quick-start) and [Connect ChatGPT Dot](#connect-chatgpt-dot). The offline demo alone does not connect Dot.
-2. [Prepare a task](#prepare-a-task-from-your-own-repo) with the relevant source and tests. In `TASK.md`, include the failing input, expected result and actual result. Allow the six `START-N.txt` and six `REPORT-N.md` files in the task copy only.
-3. [Start the tunnel](#connect-dot-and-run-the-task), select your plugin with `@` in Dot and confirm it can read `TASK.md`. Leave the tunnel running. Paste this **in Dot**, not your terminal:
-
-```text
-Use only the connected Dot Sandbox. Read TASK.md first.
-Start six built-in subagents in parallel. Request model=gpt-6.2-astra
-and reasoning_effort=ultra for each. If unavailable, stop and say so. Do not launch Codex or Work.
-If six subagents are unavailable, tell me how many started. Do not
-simulate extra agents. Report unverified model settings as unknown.
-
-Each agent N writes START-N.txt first, then reads the task copy.
-Do not edit project files. Each agent writes only its own REPORT-N.md:
-1. Trace the failing input to the relevant function.
-2. Describe the expected behavior and cite the source.
-3. Find the smallest input that would reproduce the issue.
-4. Identify edge cases the existing tests miss.
-5. Propose the smallest fix and explain the trade-off.
-6. Look for a case where the proposed behavior would break a caller.
-
-Cite files and lines. Label predictions as untested. Once all agents
-finish, list the files actually present, summarize disagreements and
-suggest one regression test. Do not apply a fix.
-```
-
-### Verify the run
-
-- **Starts:** Ask Dot to list `START-1.txt` through `START-6.txt` while work is in progress. Six files alone don’t prove simultaneous execution. For evidence of overlap, compare the workers’ start and finish times if available.
-- **Results:** Wait for the six reports. Open them and compare their claims against the cited code. A missing report is an incomplete task, not a successful check.
-- **Usage:** Record the five-hour and weekly percentages before and after the run. Note any limit message and whether a reset occurred. Unchanged percentages alone don’t prove zero consumption.
-- **Finish:** [Stop the tunnel and export](#check-what-changed). Check the verification log and make sure only the expected report files were added. Don’t apply the reports as a code patch.
-
 ## FAQ
+
+**Why does the first test fail?** The example deliberately starts with a subtraction bug. Look at the second test result and the final diff.
+
+**Does setup also connect Hermes?** No. If you just want to use ChatGPT, skip Hermes. For the separate experimental client, see [Dot Provider](#dot-provider--openai-compatible-api-experimental).
 
 **Do I need ChatGPT Plus?** No account is needed for the local demo. For the live connection, check [Dot access](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot) and [tunnel permissions](https://platform.openai.com/settings/organization/tunnels) in your workspace. A plan name alone doesn't confirm both.
 
