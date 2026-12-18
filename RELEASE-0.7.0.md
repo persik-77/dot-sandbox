@@ -1,17 +1,20 @@
-# Dot Sandbox 0.7.0 preview
+# Dot Sandbox 0.7.0 — Multimodal Dot Provider & Universal Autopilot
 
 Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
 
-This is a local release candidate, not a published stable tag. See [README](README.md) for the new setup.
+These notes describe the 0.7.0 files, not proof of publication. See the [README](README.md#quick-start) for a fresh installation. Unsigned candidates are for isolated tests only.
 
 ## Upgrade from 0.6.0
 
-Keep your 0.6.0 directory and task folders intact. Use separate private state directories for the new version. Never share a browser or port with an active provider. For the signed release, place the source archive, SHA256SUMS and SHA256SUMS.sig in a new directory. Set `TRUSTED_KEY` to the public PEM key you already verified independently. Stop on any failure. An unsigned local build is for isolated testing only.
+### Full installation alongside 0.6.0
+
+Keep your 0.6.0 directory and task folders intact. Use separate private state directories for the new version. Never share a browser or port with an active provider. For the signed release, place the source archive, SHA256SUMS and SHA256SUMS.sig in a new directory. Set `TRUSTED_KEY` to the absolute path of the public PEM key you already verified independently. Stop on any failure.
 
 ```sh
 set -eu
 openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
 grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.7\.0-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
+test ! -e dot-sandbox-v0.7.0 && test ! -L dot-sandbox-v0.7.0 || exit 1
 tar -xzf dot-sandbox-v0.7.0-source.tar.gz
 cd dot-sandbox-v0.7.0
 ./dot-sandbox --version
@@ -19,6 +22,37 @@ cd dot-sandbox-v0.7.0
 ```
 
 The check expects a previously built sandbox image. For a fresh install use the README quick start. No automatic migration of private profiles, API keys, pending turns or MCP receipts is performed. Keep using the matching 0.6.0 launcher for unfinished 0.6.0 work. To roll back, stop the preview and return to your original launcher. Never replay a turn with uncertain delivery.
+
+### Managed Core only
+
+Use this route only if you installed 0.6.0 with `sh install.sh`. Keep the original checkout and the same private Core `DOT_HOME`. Stop active operations and back up your data before switching. The checkout launcher `./dot-sandbox` does not follow the managed version selector. This update does not install Provider, Autopilot or Docker images.
+
+In a new directory place the 0.7.0 `manifest.json`, its detached `manifest.sig` and the matching `dot-sandbox-linux-amd64.zip` or `dot-sandbox-linux-arm64.zip`. Use the independently verified public key as above. The first update command verifies and stages without switching. Continue only if it reports `Signed release 0.7.0` and the expected architecture.
+
+```sh
+set -eu
+cli="$HOME/.local/bin/dot-sandbox"
+test "$("$cli" --version)" = 'Dot Sandbox 0.6.0'
+"$cli" update --from-dir "$PWD" --key "${TRUSTED_KEY:?}"
+```
+
+In the same terminal, with the same verified files:
+
+```sh
+"$cli" update --from-dir "$PWD" --key "$TRUSTED_KEY" --apply
+test "$("$cli" --version)" = 'Dot Sandbox 0.7.0'
+```
+
+To roll back that switch, inspect the previous path first. Only apply if it is your original 0.6.0 installation. This switches code, not data. Never open newer databases with an older client.
+
+```sh
+"$cli" rollback
+```
+
+```sh
+"$cli" rollback --apply
+test "$("$cli" --version)" = 'Dot Sandbox 0.6.0'
+```
 
 ## Changes
 
