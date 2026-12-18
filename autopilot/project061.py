@@ -387,7 +387,7 @@ def _run(db, directory, tid, share=False):
             report = dict(task_id=tid, attempt_id=attempt_id, attempts=attempts, changed=changed,
                           plan_digest=digest(plan), candidate_digest=_patch.fingerprint(candidate),
                           commit=plan['commit'], image=plan['image'], patch_sha256=_sha(patch),
-                          log_sha256=_sha(data), at_ms=release._clock(), version='0.6.1')
+                          log_sha256=_sha(data), at_ms=release._clock(), version='0.7.0')
             phase = 'export'
             _export(directory, tid, report, patch, data)
             active()

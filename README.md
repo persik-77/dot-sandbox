@@ -8,7 +8,7 @@ Ask Dot to fix a bug, run the tests and show you exactly what changed. You choos
 
 > Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
 
-**0.6.1 preview.** These instructions describe the attached archive, not a published stable release. [Upgrading from 0.6.0](RELEASE-0.6.1.md#upgrade-from-060).
+**0.7.0 preview.** These instructions describe the attached archive, not a published stable release. [Upgrading from 0.6.0](RELEASE-0.7.0.md#upgrade-from-060).
 
 ## How it works
 
@@ -35,7 +35,7 @@ The first test fails. The second passes. You can read the change before deciding
 
 **Use ChatGPT Dot from a compatible coding agent without switching windows.** Dot Provider runs locally and supports a subset of OpenAI Chat Completions (`POST /v1/chat/completions`). It sends your request to an already connected Dot session and returns the reply to your client. A custom provider setting alone doesn't guarantee compatibility.
 
-**Default: Astra 6.2 Ultra** (`astra-6.2-ultra`). The [0.6.1 preview](provider061/README.md) lists seven requested profiles. These are instructions to Dot, not independent proof of the underlying model or billing.
+**Default: Astra 6.2 Ultra** (`astra-6.2-ultra`). The [0.7.0 preview](provider061/README.md) lists seven requested profiles. These are instructions to Dot, not independent proof of the underlying model or billing.
 
 | Family | Available profile IDs |
 | --- | --- |
@@ -126,7 +126,7 @@ In a separate **Dot Lab** trial, our private Autopilot prototype ran 28 research
 If you already use Hermes, Claude Code, Codex or another assistant with terminal access to your Linux machine, paste this prompt there. Otherwise skip to [Quick start](#quick-start).
 
 ```text
-Help me check the Dot Sandbox 0.6.1 preview from the archive I provide.
+Help me check the Dot Sandbox 0.7.0 preview from the archive I provide.
 First check Linux architecture, Git, Python 3.11+, Docker Engine, tar and whether
 my normal user can run docker info. Explain anything missing. Ask before
 installing system packages, using sudo, changing permissions or replacing
@@ -174,16 +174,16 @@ Install [Docker Engine for Ubuntu](https://docs.docker.com/engine/install/ubuntu
 
 ### 2. Download and run the demo
 
-Use the full `dot-sandbox-v0.6.1-source.tar.gz` in a fresh directory. Verify the [signature and checksum](RELEASE-0.6.1.md#upgrade-from-060) before extraction. The Core update ZIPs do not include Provider or Autopilot. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
+Use the full `dot-sandbox-v0.7.0-source.tar.gz` in a fresh directory. Verify the [signature and checksum](RELEASE-0.7.0.md#upgrade-from-060) before extraction. The Core update ZIPs do not include Provider or Autopilot. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
 
 ```sh
-tar -xzf dot-sandbox-v0.6.1-source.tar.gz
-cd dot-sandbox-v0.6.1
+tar -xzf dot-sandbox-v0.7.0-source.tar.gz
+cd dot-sandbox-v0.7.0
 sh ./dot-sandbox --version
 sh ./dot-sandbox setup --build --smoke
 ```
 
-Use the preview archive, not the v0.6.0 checkout. Expect `Dot Sandbox 0.6.1`. The version identifies the code, not a published release. Keep this terminal in the `dot-sandbox-v0.6.1` folder for the remaining commands.
+Use the preview archive, not the v0.6.0 checkout. Expect `Dot Sandbox 0.7.0`. The version identifies the code, not a published release. Keep this terminal in the `dot-sandbox-v0.7.0` folder for the remaining commands.
 
 ### 3. Check that it worked
 
@@ -233,7 +233,7 @@ Return to the first terminal, still in `dot-sandbox`.
 
 ### Test your Dot connection
 
-1. **On your PC or VPS**, open a terminal in the `dot-sandbox-v0.6.1` folder and run:
+1. **On your PC or VPS**, open a terminal in the `dot-sandbox-v0.7.0` folder and run:
 
    ```sh
    sh ./dot-sandbox connect
@@ -255,7 +255,7 @@ For reconnecting, replacing a key, or troubleshooting, see the [remote guide](re
 
 ### Start the local provider
 
-The provider is optional and off by default. From the extracted **0.6.1 preview** directory on Linux, use a regular user with [uv](https://docs.astral.sh/uv/), Google Chrome, X11, `xdotool` and `xclip`. Install Hermes or OpenCode separately. The first run downloads pinned dependencies. For the tested desktop route, use a dedicated 1600 × 1000 display with one focused English-language Chrome window titled `Dot - Google Chrome`. Sign in yourself, open a fresh Dot chat and leave the composer empty. Run commands over SSH or from a different display so Chrome stays focused.
+The provider is optional and off by default. From the extracted **0.7.0 preview** directory on Linux, use a regular user with [uv](https://docs.astral.sh/uv/), Google Chrome, X11, `xdotool` and `xclip`. Install Hermes or OpenCode separately. The first run downloads pinned dependencies. For the tested desktop route, use a dedicated 1600 × 1000 display with one focused English-language Chrome window titled `Dot - Google Chrome`. Sign in yourself, open a fresh Dot chat and leave the composer empty. Run commands over SSH or from a different display so Chrome stays focused.
 
 ```sh
 ./dot-sandbox provider setup
@@ -278,7 +278,7 @@ Ask for a short reply, then ask a follow-up in the same conversation. This start
 In a disposable project, use the absolute path to the launcher in your extracted copy:
 
 ```sh
-/path/to/dot-sandbox-v0.6.1/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
+/path/to/dot-sandbox-v0.7.0/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
 ```
 
 The JSON wrapper can recover a missing final text event from the exact completed OpenCode step. Recovered events have `recovered: true`. It never retries the prompt for that recovery. OpenCode may also load your existing settings.
@@ -295,11 +295,11 @@ Use [the runnable offline example](docs/autopilot/project061.md) to queue a Git 
 
 ### Experimental single-file repair
 
-The 0.6.1 preview also offers a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
+The 0.7.0 preview also offers a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
 
 ### Try a local task
 
-From the `dot-sandbox-v0.6.1` directory on Linux, as your regular user:
+From the `dot-sandbox-v0.7.0` directory on Linux, as your regular user:
 
 ```sh
 umask 077
