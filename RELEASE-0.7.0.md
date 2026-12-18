@@ -1,4 +1,4 @@
-# Dot Sandbox 0.6.1 preview
+# Dot Sandbox 0.7.0 preview
 
 Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
 
@@ -12,8 +12,8 @@ Keep your 0.6.0 directory and task folders intact. Use separate private state di
 set -eu
 openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
 grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.6\.1-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
-tar -xzf dot-sandbox-v0.6.1-source.tar.gz
-cd dot-sandbox-v0.6.1
+tar -xzf dot-sandbox-v0.7.0-source.tar.gz
+cd dot-sandbox-v0.7.0
 ./dot-sandbox --version
 ./dot-sandbox setup --check
 ```

@@ -1,4 +1,4 @@
-# Dot Provider 0.6.1 — Dot Sandbox preview
+# Dot Provider 0.7.0 — Dot Sandbox preview
 
 This is not a published release or a replacement for the existing Sandbox runtime. The launcher adds a separate provider. It does not register with your normal Hermes profile. Use one private, disposable Dot chat per trust boundary. Prompts, selected context and tool results are sent to that chat. A second binding separates local records but is NOT a security boundary inside the same parent chat.
 
