@@ -23,8 +23,12 @@ SOURCE_ASSETS = {
 
 
 def source_names():
-    # Same input selection as test_040_updates, without creating a key.
-    return set(environments.FILES) | SOURCE_ASSETS | {p.name for p in ROOT.glob("*.py")}
+    # Independently enumerate the legacy source-style archive. Unknown new
+    # top-level modules must still break the exact-membership assertion.
+    return set(environments.FILES) | SOURCE_ASSETS | ({p.name for p in ROOT.glob("*.py")} - SOURCE_ONLY)
+
+
+SOURCE_ONLY = {'setup071.py', 'setup071_common.py', 'security071.py', 'security071_mcp.py'}
 
 
 def archive(names, extra=None):
@@ -65,7 +69,7 @@ class OfflineUpdate(unittest.TestCase):
         self.assertNotIn("verify_repair15z_1.py", release_pack.FILES)
 
     def test_reject_foreign_files_before_extraction(self):
-        for name in ("extra.py", "notes.txt", "verify_repair15z_1.py"):
+        for name in ("extra.py", "notes.txt", "verify_repair15z_1.py", *SOURCE_ONLY):
             with self.subTest(name=name):
                 with self.assertRaisesRegex(ValueError, "^Unexpected release entry$"):
                     updater.extract(archive(release_pack.FILES, name), self.root)
@@ -106,7 +110,7 @@ class OfflineUpdate(unittest.TestCase):
                                       timeout=20)
             show = cli("--version")
             self.assertEqual(show.returncode, 0, show.stderr)
-            self.assertEqual(show.stdout.strip(), "Dot Sandbox 0.4.0")
+            self.assertEqual(show.stdout.strip(), "Dot Sandbox 0.7.1")
             profiles = cli("env", "list")
             self.assertEqual(profiles.returncode, 0, profiles.stderr)
             self.assertTrue(json.loads(profiles.stdout))

@@ -11,6 +11,14 @@ import tempfile
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,47}\Z")
 ARCHES = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}
 
+# Also part of the fixed Core digest. Recovery must not load the environment
+# builder, its CLI imports or a possibly damaged profile manifest to list it.
+RECIPE_FILES = ('Dockerfile','requirements.lock','requirements-test.lock','profiles/manifest.json',
+                'examples/profile-smoke.py','.dockerignore','LICENSE','NOTICE','profiles/package.json',
+                'examples/fullstack/api.py','examples/fullstack/test_api.py',
+                *(f'examples/{example}/{file}' for example in ('react','fullstack')
+                  for file in ('package.json','index.html','src/main.jsx')))
+
 
 def name(value):
     if not isinstance(value, str) or not NAME.fullmatch(value):

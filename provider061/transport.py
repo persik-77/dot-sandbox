@@ -187,6 +187,28 @@ class Browser:
     edit_selector='[contenteditable=true]:visible,textarea:visible'
     send_selector='button[data-testid=send-button]:visible,button[aria-label="Send prompt"]:visible,button[aria-label="Send"]:visible'
     value='e => e.value ?? e.innerText'
+    # Check before scrolling/arming delivery, then again in the click task.
+    # A unique Send, even a direct sibling, does not identify a composer.
+    owns_send='''(edit,button,scope)=>{
+        const root=edit.closest(scope);
+        if(button.closest(scope)!==root || button.form!==edit.closest('form') ||
+           edit.contains(button) || button.contains(edit))return false;
+        const boundary='[data-composer-footer-responsive],[data-composer-rows]';
+        const footer=edit.closest(boundary);
+        if(button.closest(boundary)!==footer)return false;
+        if(!footer)return !!root;
+        if(!footer.matches('div[data-composer-footer-responsive][data-composer-rows]') ||
+           !edit.matches('div[contenteditable=true][role=textbox][data-composer-markdown]') || !edit.isContentEditable ||
+           !button.matches('button[type=button][aria-label="Send"][data-composer-primary-action]'))return false;
+        const excluded='article,[role=article],[data-message-id],dialog,[role=dialog],nav,aside';
+        if(edit.closest(excluded) || button.closest(excluded) || footer.querySelector(excluded) ||
+           footer.matches('[role=main],[role=document],[id=app],[id=root]'))return false;
+        const owns=(selector,node,other)=>{
+            const branches=footer.querySelectorAll(selector);
+            return branches.length===1 && branches[0]!==node && branches[0].contains(node) && !branches[0].contains(other);
+        };
+        return owns('[data-composer-input]',edit,button) && owns('[data-composer-trailing-controls]',button,edit);
+    }'''
     page: Any
     url: str
     bound_page=None
@@ -356,11 +378,14 @@ class Browser:
         button=await submit.element_handle(timeout=1500)
         # Long drafts can push the send button below the visible viewport.
         # Scroll the pinned node; the final hit-test still rejects overlays.
-        await button.evaluate("""node=>{
+        owned=await button.evaluate('''(node,[edit,scope])=>{
+            if(!('''+self.owns_send+''')(edit,node,scope))return false;
             const r=node.getBoundingClientRect();
             if(r.top<0 || r.bottom>innerHeight || r.left<0 || r.right>innerWidth)
                 node.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
-        }""")
+            return true;
+        }''',[composer,_ROOT])
+        require(owned,'submit guard failed')
         await self.guard()
         require(not cancel.is_set(),'cancelled before submit')
         names=None
@@ -376,16 +401,22 @@ class Browser:
         sent=await page.evaluate('''([button,edit,prompt,url,scope,card,names,bound,remove,mark,history]) => {
             const only=(q,node)=>{
                 const matches=[...document.querySelectorAll(q)].filter(e=>e.getClientRects().length);
-                return matches.length===1 && matches[0]===node && getComputedStyle(node).visibility==='visible';
+                if(matches.length!==1 || matches[0]!==node || node.hasAttribute('form') ||
+                   node.closest('[inert],[hidden],[aria-hidden=true],[aria-disabled=true]'))return false;
+                for(let e=node;e;e=e.parentElement){
+                    const css=getComputedStyle(e);
+                    if(css.visibility!=='visible' || +css.opacity===0)return false;
+                }
+                return true;
             };
             if(!('''+binding.CHECK+''')(url,bound) || !edit.isConnected || (history && ('''+binding.HAS_HISTORY+''')(history)) ||
                 !only('textarea,[contenteditable=true]',edit) || !only('button[data-testid=send-button],button[aria-label="Send prompt"],button[aria-label="Send"]',button) ||
-                document.body.textContent.includes(mark) || edit.matches(':disabled,[readonly],[aria-disabled=true]') ||
-                !button.isConnected || button.disabled || button.getAttribute('aria-disabled')==='true' ||
+                document.body.textContent.includes(mark) || edit.matches(':disabled,[readonly],[aria-readonly=true]') ||
+                !button.isConnected || button.disabled || button.matches(':disabled') ||
                 !button.getClientRects().length || !edit.getClientRects().length ||
                 (edit.value ?? edit.innerText)!==prompt) return false;
+            if(!('''+self.owns_send+''')(edit,button,scope))return false;
             const root=edit.closest(scope);
-            if(root && !root.contains(button))return false;
             const rect=button.getBoundingClientRect();
             if(!button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)))return false;
             if(names && (!root || !root.contains(button) ||

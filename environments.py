@@ -9,17 +9,11 @@ from pathlib import Path
 
 import dot
 from core import ARCHES, atomic_json, locked, private, state_root, bounded_read
+from core import RECIPE_FILES as FILES
 
 ROOT = Path(__file__).resolve().parent
 SMOKE = json.loads((ROOT / "profiles/manifest.json").read_text())
 PROFILES = {p: "dot-sandbox:" + p for p in SMOKE}
-
-
-FILES = ('Dockerfile','requirements.lock','requirements-test.lock','profiles/manifest.json',
-         'examples/profile-smoke.py','.dockerignore','LICENSE','NOTICE','profiles/package.json',
-         'examples/fullstack/api.py','examples/fullstack/test_api.py',
-         *(f'examples/{example}/{file}' for example in ('react','fullstack')
-           for file in ('package.json','index.html','src/main.jsx')))
 
 
 def context(dest):

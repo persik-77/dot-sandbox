@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 0  # Test the pinned previous updater, not the current tree twice.
       - name: Reproduce unsigned updater files from commit objects
         shell: bash
         run: |

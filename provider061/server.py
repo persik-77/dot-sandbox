@@ -13,6 +13,10 @@ import api071
 MODELS, EFFORTS = api071.MODELS, api071.EFFORTS
 def dump(v):return json.dumps(v,ensure_ascii=False,separators=(',',':'),allow_nan=False)
 def timing(v):return v if type(v) in (int,float) and 0<=v<10**12 else None
+def log_timing(**values):
+    # A supervisor closing its diagnostic pipe is not a client disconnect.
+    try:print(dump(values),flush=True)
+    except (OSError,ValueError):pass
 def digest(v):return hashlib.sha256(json.dumps(v,sort_keys=True,allow_nan=False).encode()).hexdigest()
 def err(msg,status=400):return web.json_response({'error':{'message':msg,'type':'dot_error','code':status}},status=status,headers={'x-should-retry':'false'})
 def check(ok,msg):
@@ -229,7 +233,11 @@ class Stream:
     def __init__(self,r,meta):self.r=r;self.meta=meta;self.response=None;self.text='';self.fragments=0
     async def write(self,delta,reason=None):
         if self.response is None:
-            self.response=web.StreamResponse(headers={'Content-Type':'text/event-stream','Cache-Control':'no-cache','X-Accel-Buffering':'no'});await self.response.prepare(self.r)
+            self.response=web.StreamResponse(headers={'Content-Type':'text/event-stream','Cache-Control':'no-store','X-Accel-Buffering':'no'})
+            # One completion per connection. Some consumers drain the HTTP
+            # body even after receiving the application-level [DONE] marker.
+            self.response.force_close()
+            await self.response.prepare(self.r)
             await self.write({'role':'assistant'})
         # Send potentially large attachment metadata once, with definitive source status.
         meta=self.meta if reason else {k:v for k,v in self.meta.items() if k!='dot'}
@@ -239,7 +247,7 @@ class Stream:
         check(value.startswith(self.text),'non-monotonic streamed answer')
         if value!=self.text:
             await self.write({'content':value[len(self.text):]});self.text=value;self.fragments+=1
-            if observed is not None:print(dump(dict(observed=observed,written=time.monotonic())),flush=True)
+            if observed is not None:log_timing(observed=observed,written=time.monotonic())
     async def finish(self,obj):
         c=obj['choices'][0];msg=c['message']
         if msg.get('tool_calls'):await self.write({'tool_calls':[dict(t,index=i) for i,t in enumerate(msg['tool_calls'])]})
@@ -247,7 +255,11 @@ class Stream:
         self.meta['dot']['text_deltas']=self.fragments
         await self.write({},c['finish_reason'])
         assert self.response is not None
-        await self.response.write(b'data: [DONE]\n\n');return self.response
+        await self.response.write(b'data: [DONE]\n\n')
+        # Finish chunked framing before receipts, diagnostics and cleanup.
+        # Never put this in a finally: a broken source must stay incomplete.
+        await self.response.write_eof()
+        return self.response
 
 @asynccontextmanager
 async def turn_slot(lock,request,cancel):
@@ -506,11 +518,11 @@ def app(root,key,driver):
                 if b['model']=='astra-6.2-ultra' and msgs[-1]['role']=='user':
                     receipts.record(client,msgs[-1]['content'],msg['content'])
                 finished=time.monotonic();latency.append((finished-started)*1000)
-                print(dump(dict(started=started,queued=t,admitted=admitted,prepared=prepared,launch=launch,
-                                submitted=timing(getattr(driver,'submitted_at',None)),first=first,source_end=final,
-                                tool_request=final if msg.get('tool_calls') else None,
-                                tool_return=started if msgs[-1]['role']=='tool' else None,
-                                tool_roundtrip_ms=tool_roundtrip_ms,finished=finished)),flush=True)
+                log_timing(started=started,queued=t,admitted=admitted,prepared=prepared,launch=launch,
+                           submitted=timing(getattr(driver,'submitted_at',None)),first=first,source_end=final,
+                           tool_request=final if msg.get('tool_calls') else None,
+                           tool_return=started if msgs[-1]['role']=='tool' else None,
+                           tool_roundtrip_ms=tool_roundtrip_ms,finished=finished)
                 return response
         except asyncio.CancelledError:
             event.set();raise
