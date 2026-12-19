@@ -158,7 +158,9 @@ class Project(unittest.TestCase):
                 if 'fenced code block' not in prompt:
                     answer = answer.replace(r'\"', '"')
                 yield answer
-        with patch.dict(os.environ, DOT_HOME=str(paired)), patch.object(project061, '_driver', return_value=Offline()):
+        with patch.dict(os.environ, DOT_HOME=str(paired)), patch.object(project061, '_driver', return_value=Offline()), \
+             patch('sys.stdin.isatty',return_value=True), patch('sys.stdout.isatty',return_value=True), \
+             patch('builtins.input',side_effect=['1','y']):
             result = project061.run(self.state, tid, share=True)
         self.assertEqual(result['state'], 'COMPLETED')
         self.assertEqual(len(prompts), 1)

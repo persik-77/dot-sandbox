@@ -1,0 +1,36 @@
+{
+  "name": "Dot 0.7.1 - one local request",
+  "active": false,
+  "settings": {"executionOrder": "v1", "saveDataSuccessExecution": "none", "saveDataErrorExecution": "none", "saveManualExecutions": false},
+  "nodes": [
+    {
+      "id": "b8b92905-61a7-45bc-997a-d13fd0f27eca",
+      "name": "Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "5042e178-5e95-450f-909d-834f7a43ea4b",
+      "name": "Dot Chat Completions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0],
+      "retryOnFail": false,
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:18861/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"astra-6.2-ultra\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply exactly READY\"}],\"store\":false}",
+        "options": {"timeout": 210000, "redirect": {"redirect": {"followRedirects": false}}}
+      }
+    }
+  ],
+  "connections": {
+    "Manual": {"main": [[{"node": "Dot Chat Completions", "type": "main", "index": 0}]]}
+  }
+}

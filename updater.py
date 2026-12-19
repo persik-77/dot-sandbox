@@ -32,13 +32,13 @@ def member(raw):
 
 
 def core_files():
-    # The v0.4.0 digest binds exactly 49 files, not a mutable directory listing.
+    # The installation digest binds the explicit Core file set, not a mutable directory listing.
     from environments import FILES
     required = set(FILES) | {'dot','dot-sandbox','run.sh','remote/connect.py','examples/demo/sums.py',
                              'examples/demo/test_sums.py','examples/demo/README.md'}
     required.update(n+'.py' for n in ('build_env checkpoints cli040 compare connect_guide core dashboard '
         'dot environments handoff init_wizard integrations intelligence lifecycle policy projects results '
-        'review sessions setup_cli smoke storage updater verify wire_meter').split())
+        'review security071 security071_mcp sessions setup_cli smoke storage updater verify wire_meter').split())
     return required
 
 

@@ -177,6 +177,7 @@ def sending(driver):
             raise RuntimeError('wrong parent')
         if not pin.exists():
             with pin.open('x') as f:
+                os.fchmod(f.fileno(), 0o600)
                 f.write(target)
                 f.flush()
                 os.fsync(f.fileno())

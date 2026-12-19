@@ -1,7 +1,7 @@
 ARG DOT_BASE_IMAGE=docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 FROM ${DOT_BASE_IMAGE} AS common
 LABEL org.opencontainers.image.licenses="Apache-2.0" org.opencontainers.image.source="https://github.com/persik-77/dot-sandbox"
-ARG DOT_VERSION=0.7.0
+ARG DOT_VERSION=0.7.1
 ARG DOT_REVISION=unknown
 LABEL org.opencontainers.image.version="$DOT_VERSION" org.opencontainers.image.revision="$DOT_REVISION"
 RUN apt-get update && apt-get install -y --no-install-recommends \

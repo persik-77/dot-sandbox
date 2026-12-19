@@ -1,4 +1,4 @@
-"""Build unsigned v0.7.0 Core updater assets from Git objects, never the worktree."""
+"""Build unsigned v0.7.1 Core updater assets from Git objects, never the worktree."""
 import argparse
 import hashlib
 import io
@@ -9,7 +9,7 @@ import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '0.7.0'
+VERSION = '0.7.1'
 ARCHES = ('amd64', 'arm64')
 LIMIT = 64 * 1024 * 1024
 # Exact paths only: even tracked local state, credentials and build outputs stay out.
@@ -18,7 +18,7 @@ FILES = frozenset('''
 install.sh dot dot-sandbox run.sh remote/connect.py
 build_env.py checkpoints.py cli040.py compare.py connect_guide.py core.py dashboard.py
 dot.py environments.py handoff.py init_wizard.py integrations.py intelligence.py
-lifecycle.py policy.py projects.py results.py review.py sessions.py setup_cli.py
+lifecycle.py policy.py security071.py security071_mcp.py projects.py results.py review.py sessions.py setup_cli.py
 smoke.py storage.py updater.py verify.py wire_meter.py
 profiles/manifest.json profiles/package.json examples/profile-smoke.py
 examples/demo/sums.py examples/demo/test_sums.py examples/demo/README.md

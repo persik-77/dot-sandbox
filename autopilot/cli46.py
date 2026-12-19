@@ -81,6 +81,8 @@ def _parser():
                      description="Manage local tasks. Direct sharing requires an explicit single-task grant.")
     parser.add_argument("--json", action="store_true", help="print one JSON object")
     actions = parser.add_subparsers(dest="action", required=True)
+    if (Path(__file__).resolve().parent/'setup071.py').is_file():
+        actions.add_parser('setup', help='create or reopen an isolated project interactively', allow_abbrev=False)
     for action, summary in (
         ("start", "record a task for a named project"),
         ("run", "execute a configured task or drain the offline queue"),
@@ -206,6 +208,8 @@ def _command(args):
         from autopilot.project061 import run
         if args.share_with_dot and not args.task_id:
             raise _Problem('Sharing requires one explicit task ID.')
+        if args.share_with_dot and (args.json or not sys.stdin.isatty() or not sys.stdout.isatty()):
+            raise _Problem('Review direct sharing interactively without --json.')
         return run(root, args.task_id, share=args.share_with_dot)
     elif args.action != "status":
         if not _ID.fullmatch(args.task_id):
@@ -354,6 +358,11 @@ def main(argv: list[str]) -> int:
             args = _parser().parse_args(argv)
         except SystemExit as exc:  # argparse --help
             return exc.code
+        if args.action == 'setup':
+            if machine:
+                raise _Problem('The setup wizard requires an interactive terminal.')
+            from setup071 import main as wizard
+            return wizard(['autopilot', 'setup'])
         result = _command(args)
         output = json.dumps(result, allow_nan=False) if args.json else _human(result)
     except _Problem as exc:

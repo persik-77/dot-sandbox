@@ -1,6 +1,11 @@
 import os,sys,stat,secrets,asyncio,fcntl,json,subprocess,shutil,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+LEGACY=('setup','pair','serve','hermes','opencode','autopilot','doctor','remove')
+if __name__=='__main__' and (not sys.argv[1:] or sys.argv[1] not in LEGACY):
+    # New management commands must work before the transport is installed.
+    os.execv(sys.executable,[sys.executable,'-IB',str(Path(__file__).with_name('setup071.py')),*sys.argv[1:]])
+from api071 import private_key
 from aiohttp import web
 from transport import Accessible,Browser,Desktop
 import performance070 as perf
@@ -19,11 +24,12 @@ def setup():
     key=ROOT/'key'
     if not key.exists():
         with key.open('x') as f:f.write(secrets.token_hex(32))
-    if key.is_symlink() or key.stat().st_mode&0o077:raise SystemExit('private key required')
+    private_key(key)
     names={m:m.split('-')[0].title()+' 6.2 '+m.split('-')[-1].title().replace('Xhigh','XHigh') for m in MODELS}
     config={'name':'Dot','base_url':url,'key_env':'DOT_LOCAL_API_KEY','extra_headers':{'X-Dot-Binding':'${DOT_CHAT_BINDING}'},'transport':'chat_completions','default_model':next(iter(names)),'models':{k:{'name':v,'supports_tools':True} for k,v in names.items()}}
     oc={'$schema':'https://opencode.ai/config.json','enabled_providers':['dot-local'],'provider':{'dot-local':{'npm':'@ai-sdk/openai-compatible','name':'Dot','options':{'headers':{'X-Dot-Binding':'{env:DOT_CHAT_BINDING}'},'baseURL':url,'apiKey':'{env:DOT_LOCAL_API_KEY}'},'models':{k:{'name':v} for k,v in names.items()}}},'model':'dot-local/'+next(iter(names))}
-    home=ROOT/'hermes';home.mkdir(exist_ok=True)
+    home=ROOT/'hermes';home.mkdir(mode=0o700,exist_ok=True)
+    if home.is_symlink() or home.stat().st_uid!=os.getuid() or home.stat().st_mode&0o077:raise SystemExit('private Hermes directory required')
     atomic(home/'config.yaml',json.dumps({'providers':{'dot-local':config},'model':{'provider':'custom:dot-local','default':next(iter(names))}},indent=2))
     atomic(ROOT/'opencode.json',json.dumps(oc,indent=2));print('Dot Local',url,ROOT,flush=True)
 
@@ -40,13 +46,16 @@ def instrument(api,driver):
         return await handler(request)
     api.middlewares.append(measurements)
 
-def doctor(key):
+def doctor(key, *, verify_peer=False):
     # No proxy, redirects, cookies or unfiltered response bodies/errors.
     from http.client import HTTPConnection,HTTPException
     client=HTTPConnection('127.0.0.1',port,timeout=4)
     result: dict=dict(server=False,ready=False,browser=perf.UNKNOWN,authorized=perf.UNKNOWN,
                 last_error='server_offline')
     try:
+        if verify_peer:
+            from provider061.setup071_runtime import connect_owned
+            connect_owned(client,ROOT,port)
         client.request('GET','/health',headers={'Authorization':'Bearer '+key})
         reply=client.getresponse();result['server']=True
         if reply.status!=200:
@@ -90,21 +99,34 @@ def doctor(key):
 async def start(driver):
     if isinstance(driver,Browser):await driver.start(ROOT)
     perf.bind_state(driver,ROOT)
-    api=app(ROOT,(ROOT/'key').read_text().strip(),driver)
+    api=app(ROOT,private_key(ROOT/'key'),driver)
     instrument(api,driver)
     if isinstance(driver,Accessible):
         await driver.warm()
         async def shutdown_worker(_):await driver.close()
         api.on_cleanup.append(shutdown_worker)
     if isinstance(driver,Browser):
-        async def shutdown(_):await driver.context.close();await driver.driver.stop()
+        async def shutdown(_):await driver.close()
         api.on_cleanup.append(shutdown)
     return api
 
 def main(cmd,*args):
+    if cmd not in LEGACY:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        from provider061.setup071 import main as lifecycle
+        return lifecycle([cmd,*args])
+    supervisor=os.environ.pop('DOT071_SUPERVISOR',None)
+    if cmd=='serve' and supervisor:
+        import ctypes,signal
+        if ctypes.CDLL(None).prctl(1,signal.SIGTERM,0,0,0) or os.getppid()!=int(supervisor):
+            raise SystemExit('Supervisor unavailable')
     os.umask(0o077);ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
-    if ROOT.is_symlink() or ROOT.stat().st_uid!=os.getuid() or ROOT.stat().st_mode&0o077:raise SystemExit('private DOT_HOME required')
+    if ROOT.resolve()!=ROOT or ROOT.stat().st_uid!=os.getuid() or ROOT.stat().st_mode&0o077:raise SystemExit('private DOT_HOME required')
     marker=ROOT/'owner'
+    if os.path.lexists(marker):
+        info=marker.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_uid!=os.getuid()
+                or info.st_mode&0o077 or info.st_size!=6):raise SystemExit('invalid owner marker')
     guard=os.open(ROOT,os.O_DIRECTORY|os.O_RDONLY)
     if cmd=='setup':
         fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -117,7 +139,7 @@ def main(cmd,*args):
         return repair(ROOT,port,args)
     if cmd in ('hermes','opencode'):
         os.environ.setdefault('DOT_CHAT_BINDING',secrets.token_hex(16))
-        os.environ['DOT_LOCAL_API_KEY']=(ROOT/'key').read_text().strip()
+        os.environ['DOT_LOCAL_API_KEY']=private_key(ROOT/'key')
         if cmd=='hermes':os.environ['HERMES_HOME']=str(ROOT/'hermes')
         else:
             os.environ['OPENCODE_CONFIG']=str(ROOT/'opencode.json')
@@ -126,7 +148,8 @@ def main(cmd,*args):
                 raise SystemExit(run(args))
         os.execvp(cmd,[cmd,*args])
     if cmd=='doctor':
-        result=doctor((ROOT/'key').read_text().strip())
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        result=doctor(private_key(ROOT/'key'),verify_peer=True)
         print(json.dumps(result,indent=2))
         if result['ready'] is False:raise SystemExit(1)
         return
