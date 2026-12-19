@@ -30,10 +30,10 @@ class Update(unittest.TestCase):
             arch = ARCHES[platform.machine()]
             archive = root/f"dot-sandbox-linux-{arch}.zip"
             with zipfile.ZipFile(archive,"w") as z:
-                import environments
-                for n in sorted(set(environments.FILES) | {f.name for f in ROOT.glob('*.py')} |
-                                {'dot','dot-sandbox','run.sh','remote/connect.py','examples/demo/sums.py',
-                                 'examples/demo/test_sums.py','examples/demo/README.md'}):
+                import release_pack
+                # Sign the actual Core layout; a full-source glob is not a release.
+                self.assertEqual(len(release_pack.FILES), 50)
+                for n in sorted(release_pack.FILES):
                     z.write(ROOT/n,n)
             manifest = dict(version="0.4.0",settings_schema=1,sha256={arch:hashlib.sha256(archive.read_bytes()).hexdigest()})
             (root/"manifest.json").write_text(json.dumps(manifest))

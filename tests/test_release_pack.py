@@ -1,7 +1,10 @@
-"""Offline package contract tests. No signing, Git mutations or installations."""
+"""Offline Core contract. Only disposable fixtures; no Git mutations."""
 import hashlib
+import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -49,7 +52,13 @@ class ReleasePack(unittest.TestCase):
                          {p.name: p.read_bytes() for p in second.iterdir()})
         self.assertEqual(sorted(p.name for p in first.iterdir()),
                          ['dot-sandbox-linux-amd64.zip', 'dot-sandbox-linux-arm64.zip', 'manifest.json'])
-        self.assertTrue({'security071.py','security071_mcp.py'} <= pack.FILES)
+        # Both security implementations must be inside the legacy digest, not
+        # two extra paths that the installed updater cannot accept or verify.
+        self.assertEqual(len(updater.core_files()), 49)
+        self.assertEqual(pack.FILES, updater.core_files() | {'install.sh'})
+        self.assertTrue({'connect_guide.py','integrations.py'} <= updater.core_files())
+        self.assertIn(b'def review_blobs(', self.files['connect_guide.py'])
+        self.assertIn(b'def open_task(', self.files['integrations.py'])
         hashes = {}
         for arch in ('amd64', 'arm64'):
             path = first / f'dot-sandbox-linux-{arch}.zip'
@@ -72,6 +81,110 @@ class ReleasePack(unittest.TestCase):
                          dict(version='0.7.1', revision=self.rev, settings_schema=1, sha256=hashes))
         self.assertEqual((ROOT/'VERSION').read_text().strip(), pack.VERSION)
         self.assertIn(b'Dot Sandbox 0.7.1\'', self.files['dot.py'])
+
+    def test_previous_launcher_update_and_recovery(self):
+        # HEAD^ of the 0.7.1 candidate, pinned so a later commit cannot silently
+        # test the new updater against itself. Do not copy any ambient files.
+        rev = 'a0693ec337d342c3f06677635c66c9d0296bb7a3'
+        old, release = self.root/'old', self.root/'release'
+        old.mkdir()
+        env = dict(PATH=os.environ['PATH'], HOME=str(self.root), DOT_HOME=str(self.root/'home'),
+                   GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='')
+        for name in sorted(updater.core_files() - {'security071.py','security071_mcp.py'}):
+            path = old/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(subprocess.check_output(['git','--no-replace-objects','show',rev+':'+name],
+                                                     cwd=ROOT, env=env))
+        pack.build(self.rev, release)
+        # Only the public half and signature land on disk. Exercise the actual
+        # signature check and manifest/archive digest, not a patched verifier.
+        def openssl(*args, data=None):
+            return subprocess.check_output(['openssl',*args], input=data, cwd=release, env=env, timeout=15)
+        fixture = openssl('genrsa','2048')
+        (release/'fixture.pub').write_bytes(openssl('pkey','-pubout',data=fixture))
+        (release/'manifest.sig').write_bytes(openssl('dgst','-sha256','-sign','/dev/stdin','manifest.json',data=fixture))
+        del fixture
+        def run(*args, ok=True):
+            p = subprocess.run([sys.executable,'-IB',*args],env=env,cwd=self.root,
+                               capture_output=True,text=True,timeout=15)
+            self.assertEqual(p.returncode, 0 if ok else 1, p.stderr)
+            return p.stdout.strip()
+        launcher = old/'updater.py'
+        args = ('update','--from-dir',release,'--key',release/'fixture.pub')
+        selector = self.root/'home/versions/active.json'
+        self.assertEqual(run(launcher,'--version'),'Dot Sandbox 0.7.0')
+        run(launcher,*args)
+        self.assertFalse(selector.exists())
+        run(launcher,*args,'--apply')
+        activated = selector.read_bytes()
+        choice = json.loads(activated)
+        self.assertEqual(updater.checked(choice,'previous'),old)
+        new = updater.checked(choice,'current')
+        self.assertEqual(run(launcher,'--version'),'Dot Sandbox 0.7.1')
+        self.assertTrue(json.loads(run(launcher,'env','list')))
+        self.assertEqual({p.relative_to(new).as_posix() for p in new.rglob('*') if p.is_file()},pack.FILES)
+        # No missing imports and no reliance on source-only shims, even if a
+        # foreign module with the same name is present on the search path.
+        for name in ('security071','security071_mcp'):
+            (self.root/(name+'.py')).write_text('raise AssertionError("outside Core")')
+        run('-c', '''
+import sys, pathlib
+from unittest.mock import patch
+sys.path[:0] = [sys.argv[1],str(pathlib.Path.cwd())]
+import dot, connect_guide
+root = pathlib.Path('project').resolve()
+root.mkdir()
+(root/'ok.py').write_bytes(b'x=1')
+def serve(recipient,task,session,bearer,request,revoke):
+    result = request('Bearer '+bearer,task,session,'tools/call',dict(name='read_file',arguments={'path':'ok.py'}))
+    assert result['content'][0]['text']=='x=1'
+with patch('builtins.input',side_effect=['1','y','1','y']), patch.object(sys.stdin,'isatty',return_value=True), patch.object(sys.stdout,'isatty',return_value=True):
+    assert connect_guide.review_blobs(root,[('ok.py',b'x=1',False)]).paths==('ok.py',)
+    assert dot.project071(root,['ok.py'],task='t',session='s',recipient='demo',serve=serve)==b''
+''', new)
+        run(new/'updater.py','rollback')
+        self.assertEqual(selector.read_bytes(),activated)
+        run(new/'updater.py','rollback','--apply')
+        self.assertEqual(run(launcher,'--version'),'Dot Sandbox 0.7.0')
+        run(launcher,'rollback','--apply')
+        self.assertEqual(selector.read_bytes(),activated)
+        # A local recovery invocation must not execute a broken CLI or import
+        # the environment helper from the tree it is trying to leave.
+        for name in ('dot.py','environments.py'):
+            path = new/name
+            before = path.read_bytes()
+            path.write_text('raise RuntimeError("damaged current installation")')
+            run(new/'updater.py','rollback','--apply')
+            self.assertEqual(run(launcher,'--version'),'Dot Sandbox 0.7.0')
+            run(launcher,'rollback','--apply',ok=False)
+            path.write_bytes(before)
+            run(launcher,'rollback','--apply')
+            self.assertEqual(selector.read_bytes(),activated)
+        for name in ('integrations.py','connect_guide.py'):
+            path = new/name
+            before = path.read_bytes()
+            path.write_bytes(before+b'\n# altered\n')
+            run(launcher,'--version',ok=False)
+            with self.assertRaises(ValueError):
+                updater.checked(choice,'current')
+            run(launcher,'rollback','--apply')  # recovery must not re-pin damage
+            restored = selector.read_bytes()
+            self.assertEqual(json.loads(restored)['hashes']['previous'],choice['hashes']['current'])
+            run(launcher,'rollback','--apply',ok=False)
+            self.assertEqual(selector.read_bytes(),restored)
+            path.write_bytes(before)
+            run(launcher,'rollback','--apply')
+            self.assertEqual(selector.read_bytes(),activated)
+
+    def test_unbound_modules_rejected_before_extraction(self):
+        for name in ('security071.py','security071_mcp.py','connect_guide/__init__.py','other.py'):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data,'w') as archive:
+                archive.writestr('dot.py',b'pass')
+                archive.writestr(name,b'pass')
+            with self.assertRaisesRegex(ValueError,'Unexpected release entry'):
+                updater.extract(data.getvalue(),self.root)
+            self.assertFalse(list(self.root.iterdir()))
 
     def test_reject_missing_or_linked_input(self):
         for mode in ('120000', '160000'):

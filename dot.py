@@ -88,7 +88,7 @@ def source_files(repo, revision, names, *, review_recipient=None, required=()):
         if sum(len(b) for _, b, _ in blobs) > 64 * 1024 * 1024:
             raise SetupError('Selected inputs exceed 64 MiB')
     if review_recipient is not None:
-        from security071 import review_blobs
+        from connect_guide import review_blobs
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             raise SetupError('Review project access on the local operator terminal')
         approved = review_blobs(repo, blobs, required=required, recipient=review_recipient)
@@ -99,7 +99,7 @@ def source_files(repo, revision, names, *, review_recipient=None, required=()):
 def project071(root, paths, *, task, session, recipient, serve, required=(),
                profile='read-only', editable=(), checks=None):
     """Host integration only. serve must bind a private authenticated route to this recipient."""
-    from security071_mcp import open_task
+    from integrations import open_task
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise SetupError('Review project access on the local operator terminal')
     handler, bearer = open_task(root, paths, task=task, session=session, recipient=recipient,

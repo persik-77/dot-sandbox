@@ -24,8 +24,8 @@ if os.environ.get('DOT_TEST_LOCAL_CHROME') == '1':
             self.page = d.page = await browser.new_page(service_workers='block')
             d.url = 'https://chatgpt.com/dots/offline-fixture'
             await self.page.route('**/*', lambda route: route.fulfill(content_type='text/html', body='''
-                <textarea></textarea><button data-testid="send-button"
-                onclick="window.n++;document.querySelector('textarea').value=''">Send</button>
+                <div data-testid="composer"><textarea></textarea><button data-testid="send-button"
+                onclick="window.n++;document.querySelector('textarea').value=''">Send</button></div>
                 <article data-message-author-role="assistant"></article><footer>PRIVATE</footer>
                 <script>window.n=0</script>'''))
             await self.page.goto(d.url)
@@ -34,6 +34,15 @@ if os.environ.get('DOT_TEST_LOCAL_CHROME') == '1':
 
         async def render(self, value):
             await self.page.evaluate('(s)=>document.querySelector("article").innerText=s', value)
+
+        async def test_unscoped_textarea_never_sent(self):
+            await self.page.evaluate('''() => {
+                const wrapper=document.querySelector('[data-testid=composer]');
+                wrapper.replaceWith(...wrapper.children);
+            }''')
+            with self.assertRaisesRegex(TransportError,'submit guard failed'):
+                await self.driver._submit('fixture',None,self.cancel,'t')
+            self.assertEqual(await self.page.evaluate('window.n'),0)
 
         async def test_observed_prefixes_before_final_and_no_footer(self):
             d = self.driver

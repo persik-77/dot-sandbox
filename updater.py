@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from core import ARCHES, atomic_json, bounded_read, locked, private, state_root
+from core import ARCHES, RECIPE_FILES, atomic_json, bounded_read, locked, private, state_root
 
 BASE = "https://api.github.com/repos/persik-77/dot-sandbox/releases/latest"
 LIMIT = 64*1024*1024
@@ -32,13 +32,13 @@ def member(raw):
 
 
 def core_files():
-    # The installation digest binds the explicit Core file set, not a mutable directory listing.
-    from environments import FILES
-    required = set(FILES) | {'dot','dot-sandbox','run.sh','remote/connect.py','examples/demo/sums.py',
+    # Keep the 0.7.0 launcher's fixed digest for updates AND recovery. Consent
+    # and task handlers live in connect_guide and integrations, not sidecars.
+    required = set(RECIPE_FILES) | {'dot','dot-sandbox','run.sh','remote/connect.py','examples/demo/sums.py',
                              'examples/demo/test_sums.py','examples/demo/README.md'}
     required.update(n+'.py' for n in ('build_env checkpoints cli040 compare connect_guide core dashboard '
         'dot environments handoff init_wizard integrations intelligence lifecycle policy projects results '
-        'review security071 security071_mcp sessions setup_cli smoke storage updater verify wire_meter').split())
+        'review sessions setup_cli smoke storage updater verify wire_meter').split())
     return required
 
 
@@ -271,11 +271,18 @@ def main(op,argv):
 
 if __name__=="__main__":
     try:
+        # Use the launcher's recovery code, never the unverified current CLI.
+        if sys.argv[1:2]==['rollback']:
+            try:
+                main('rollback',sys.argv[2:])
+            except ValueError as exc:
+                raise SystemExit('dot-sandbox: '+str(exc)) from None
+            raise SystemExit(0)
         root = private(state_root()/"versions")
         with locked(root/'lock'):
             choice=selected(root)
             current=Path(__file__).resolve().parent
-            if 'hashes' in choice and sys.argv[1:2]!=['rollback']:
+            if 'hashes' in choice:
                 current=checked(choice,'current')
             exe=current/'dot.py'
         os.execv(sys.executable,[sys.executable,"-IB",str(exe),*sys.argv[1:]])
