@@ -147,7 +147,7 @@ def main(cmd,*args):
             os.environ['OPENCODE_CONFIG']=str(ROOT/'opencode.json')
             if args[:1]==('run',) and ('--format=json' in args or ('--format','json') in zip(args,args[1:])):
                 from oc_tail import run
-                raise SystemExit(run(args,recover=os.environ.get('DOT_OPENCODE_RECOVER')=='export'))
+                raise SystemExit(run(args,recover=os.environ.get('DOT_OPENCODE_RECOVER')=='export',first_timeout=300))
         os.execvp(cmd,[cmd,*args])
     if cmd=='doctor':
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]))

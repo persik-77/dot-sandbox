@@ -25,7 +25,7 @@ WINDOW = 60
 PENDING = 'rotate071.pending'
 AUTO = 'dot-auto'
 CLIENT = re.compile(r'(hermes|opencode|openclaw|cline|continue)-[0-9a-f]{24}')
-CHALLENGE = re.compile(r'DOT071-[a-f0-9]{24}')
+CHALLENGE = re.compile(r'DOT07[12]-[a-f0-9]{24}')
 
 
 class Window:
@@ -72,16 +72,16 @@ class Receipts:
     def __init__(self):
         self.seen = deque(maxlen=64)
 
-    def record(self, client, question, answer):
-        if (client and isinstance(answer, str) and CHALLENGE.fullmatch(answer.strip())
+    def record(self, client, question, answer, model='astra-6.2-ultra'):
+        if (client and model in MODELS and isinstance(answer, str) and CHALLENGE.fullmatch(answer.strip())
                 and isinstance(question, str) and answer.strip() in question):
-            self.seen.append((client, answer.strip(), time.monotonic()))
+            self.seen.append((client, answer.strip(), model, time.monotonic()))
 
-    def consume(self, client, code):
+    def consume(self, client, code, model='astra-6.2-ultra'):
         for entry in self.seen:
-            if entry[:2] == (client, code):
+            if entry[:3] == (client, code, model):
                 self.seen.remove(entry)
-                return time.monotonic() - entry[2] <= 300
+                return time.monotonic() - entry[3] <= 300
         return False
 
 

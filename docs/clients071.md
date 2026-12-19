@@ -4,14 +4,12 @@ This is a Chat Completions adapter, not the full OpenAI API. By default, the ser
 
 ## Connecting
 
-Require a running, verified provider with the same `DOT_HOME` and `DOT_PORT`. The defaults are `~/.local/share/dot061` (0700) and `18861`. In a Python environment with provider dependencies, the following are available from the project root:
+Candidate 0.7.2: full distribution, Linux amd64, Python 3.11+, Chrome Stable. A provider of the same version must be running with the same `DOT_HOME` and `DOT_PORT`. The defaults are `~/.local/share/dot061` (0700) and `18861`. From the project root:
 
-    python -IB provider061/clients071.py connect
-    python -IB provider061/clients071.py connect --hermes --opencode
-    python -IB provider061/clients071.py disconnect --opencode
-    python -IB provider061/clients071.py rotate-key
+    ./dot-sandbox provider doctor
+    ./dot-sandbox provider connect --cline
 
-Target commands for the shared CLI once routes are wired into `provider up`: `./dot-sandbox provider up --hermes`, `./dot-sandbox provider up --opencode`. They should call `clients071.main(['connect', '--hermes'])` or the OpenCode equivalent **after** checking the server. This does not replace the existing `provider hermes` and `provider opencode`, which use generated isolated configurations.
+First verify that the server is ready, authenticated and idle, with no unconfirmed sends. For Cline, see the separate procedure below. `provider up --cline` is not supported. For existing file-based profiles, use e.g. `connect --hermes --opencode` instead of `connect --cline`; disconnect with `disconnect --opencode` and change the shared key with `rotate-key`. This does not replace `provider hermes` and `provider opencode`, which use generated isolated configurations.
 
 1. Run as the profile owner on the agent host. With Termius, that's the VPS, not the phone. For Remote SSH, check where the extension host runs. `127.0.0.1` on another host or inside a different container does not point to this server. Do not expose the port.
 2. Discovery looks for existing user configurations and extension directories under HOME. A configuration indicates a profile, not that a binary is installed or running. Check the displayed paths. For one profile, confirm with “yes”; for several, enter comma-separated numbers, “all” or “skip”. Flags filter the list; they do not grant consent. If nothing is found, the API remains available and manual settings are displayed. Directories owned by others, unsafe directories, symlinks and hard links are skipped.
@@ -22,7 +20,7 @@ Target commands for the shared CLI once routes are wired into `provider up`: `./
 
 ### Verification matrix
 
-The versions below refer to formats, not product certification. This pass checked synthetic requests and SSE bytes without sockets; live clients and native YAML were not tested. [0.7.2 acceptance commands](provider072.md).
+The versions below refer to formats, not product certification. This pass checked synthetic requests through the aiohttp handler, JSON Schema, SSE bytes and resumption of a signed call without sockets. Real clients and native YAML were not tested. [Thinking and migration notes](provider072.md).
 
 | Target | Profile and scope |
 | --- | --- |
@@ -30,13 +28,38 @@ The versions below refer to formats, not product certification. This pass checke
 | OpenCode | `~/.config/opencode/opencode.json`, XDG or `OPENCODE_CONFIG` with the same filename. `provider.dot-local`, `@ai-sdk/openai-compatible`, `{env:DOT_LOCAL_API_KEY}`. An existing allowlist is extended; explicit denials remain in place. Version 1.15.12, previously described in 0.7.0, was not tested here. |
 | OpenClaw | `~/.openclaw/openclaw.json`, `.openclaw-*/openclaw.json`, `OPENCLAW_CONFIG_PATH` with this filename. Strict JSON, `models.providers.dot-local`, `openai-completions`, `${DOT_LOCAL_API_KEY}`. Agent restrictions, merge mode and primary remain unchanged. If the selected version does not allow temporary provider selection, cancel verification. |
 | Continue | `continue.continue-*` extension in local/server VS Code, Insiders or Cursor. `~/.continue/config.yaml` with `schema: v1`, reference `${{ secrets.DOT_LOCAL_API_KEY }}`; otherwise legacy `config.json` with `models` and `${DOT_LOCAL_API_KEY}`. Entries are appended to a nonempty list. Substitution in older versions is unverified. |
-| Cline | Detects `saoudrizwan.claude-dev-*` in the same IDEs. `connect --cline` performs a manual check with a receipt if the version supports OpenAI Compatible and custom headers. In a separate profile, use the IDE to set the displayed address, model, headers and secret. Do not overwrite the main profile. Writing to SecretStorage / globalState, backup, disconnection and Cline secret rotation are not automated. On failure, remove the separate profile via the IDE. |
+| Cline IDE | Detects `saoudrizwan.claude-dev-*` in the same IDEs. Requires a separate profile, OpenAI Compatible, a secure key field and custom headers. No specific release has been verified; the presence of a manifest does not prove support. Cline CLI is not configured and was not tested. |
+
+### Cline IDE: separate profile
+
+1. Run `./dot-sandbox provider connect --cline` in the owner's terminal. Check the extension location. Enter `yes` to confirm the displayed preset (initially `astra-6.2-ultra`); enter an exact ID from the list to confirm another choice. A blank response cancels setup. After consent, access to `/v1/models` is also checked. The wizard neither starts the IDE nor queries the model itself.
+2. Create an empty IDE profile just for Dot; do not copy your working profile. If the version separates Plan and Act, check the settings for the modes you use; stop if they are shared with the main profile or the secret cannot be isolated. Select **OpenAI Compatible**, Base URL `http://127.0.0.1:<DOT_PORT>/v1`, Chat Completions, not Responses. The client appends `/chat/completions` itself. Enter the API key from `DOT_HOME/key` only in the secure field, not in headers, the project or chat. `connect` does not display the key or edit SecretStorage, globalState or IDE settings.
+3. Model ID sets both model and effort level: `astra-6.2-high`, `astra-6.2-xhigh`, `astra-6.2-max`, `astra-6.2-ultra`; `sol-6.2-high`, `sol-6.2-max`, `sol-6.2-ultra`. Do not add `reasoning_effort` or a global override. Copy both displayed headers, `X-Dot-Client` and `X-Dot-Binding: dot-auto`. Do not use the permanent profile ID as a task ID.
+4. In a new task without tools, send the wizard's phrase once and confirm the exact reply. The single-use receipt is bound to the requested preset, client ID and code. Without `X-Dot-Check-Model`, the check uses the original `astra-6.2-ultra`. For other presets, the wizard uses the new `DOT072-` prefix, which the old server does not acknowledge. This does not prove which model ran. If the client wraps the response in a completion tool, verification may fail; do not bypass it.
+5. Only on success does `DOT_HOME/clients071/cline.json` (0600) retain the client ID, port and preset. One marker per DOT_HOME; this is neither an IDE configuration nor a saved receipt. Rerunning uses the same ID and a fresh check. On failure, the previous marker is not replaced; restore the separate profile's settings manually or delete the new profile. Before changing ports, disconnect the old binding. After rotation, update the IDE secret and verify again.
+6. `./dot-sandbox provider disconnect --cline` works without the server or extension. Switch back to your previous profile, use the IDE to remove only the dedicated profile and its secret, then confirm removal of the local marker. The command does not revoke the shared key. Ordinary `disconnect` and provider removal do not change the IDE. Perform this step separately before removing or rolling back the distribution.
+
+### Quick host check
+
+Owner only, one case at a time. Use the same DOT_HOME and DOT_PORT in two private terminals. Require preconfigured isolated CLIs and a separate IDE on this host. Check versions and permissions in advance, and disable automatic retries and action approval. Do not pass the key as an argument. The [script](../examples/clients071/host_smoke.py) creates a disposable directory, **does not launch** clients and does not read the key. Run the displayed command in the second terminal or the task in the IDE; enter only the exact reply line.
+
+    python3.11 -IB examples/clients071/host_smoke.py hermes
+    python3.11 -IB examples/clients071/host_smoke.py opencode
+    python3.11 -IB examples/clients071/host_smoke.py cline
+
+- Hermes CLI: if `chat --provider` is supported, select Thinking High; otherwise select the same profile from the menu before sending. The parent chat must contain one request `model=gpt-6.2-astra reasoning_effort=high.`
+- OpenCode CLI: just one read of `marker.txt`, then the exact text, `step_finish` with `stop`, exit 0. Export is disabled for this case. Do not count extra actions or a recovered reply as success.
+- Cline IDE: open only the provided directory. For one new task, add the specified `X-Dot-Conversation` before the first request, leaving `dot-auto` unchanged. Do not start other tasks; remove the header immediately after the check, even on failure. If you cannot isolate the header or preserve the exact history of native function calls, do not start. Allow only reading and editing `marker.txt`. The script checks the reply and new file bytes, not the action count or reply source.
+
+On mismatch or timeout, stop; do not retry the request. The owner removes directories after inspection. Report only versions, the requested pair, whether the marker matched and the action count, without logs or identifiers.
 
 ## Binding, tools and SSE
 
 **Dot Thinking** (`/hermes/v1`) offers `gpt-6.2-astra` (high, xhigh, max) and `gpt-6.2-sol` (high, max). The direct API also accepts explicit `reasoning_effort: ultra` for both models. Stock Hermes may map Ultra to Max twice before sending, even with `reasoning_efforts`. For Ultra, choose **Dot** → `astra-6.2-ultra` or `sol-6.2-ultra` without a separate effort level. A conflict returns 400; the server does not change Max to Ultra. Both routes share authentication, queue and rate limit.
 
-For OpenCode 1.15.12, `step_start` alone and exit code 0 are insufficient. The `provider opencode run --format json` wrapper returns an error on an incomplete response. Before a new request, you may enable public export verification via `DOT_OPENCODE_RECOVER=export`. Recovered events are marked `recovered: true`. Do not rerun the request to recover the response.
+For OpenCode 1.15.12, `step_start` alone and exit code 0 are insufficient. The `provider opencode run --format json` wrapper returns an error on an incomplete response. Before a **new** request, you may enable `DOT_OPENCODE_RECOVER=export`: only on exit 0 with a known unfinished step is one `opencode export --pure` allowed, with a 30 s limit. Only the exact continuation of the matching last Dot message is appended (`recovered: true`). No export runs on empty stdout or exit 124. Do not guess which session was last or resend the request.
+
+Setting `DOT_OPENCODE_DIAGNOSTICS=1` before a new run enables `dot-oc` markers with elapsed time on stderr, each at most once. `spawned` without `stdout_line` means the wrapper has not read a line yet; `stop` without `stdout_eof` means stdout closure has not been observed; `stdout_eof` without `exit` means the process wait has not returned yet. These are **not** HTTP events. `stdout_empty` is recorded at EOF. `exit=124` is possible only if the child returned that code; an external timer may terminate the wrapper itself earlier. The wrapper has no overall run timer. The server's 160 s delivery limit per send does not cover the full client run and tool chain. The `400` indicator also appeared on success; it does not prove HTTP 400. The timeout cause is unknown. Native stderr and stdout may contain private data; do not publish them.
 
 `GET /v1/models` returns seven profiles. For `POST /v1/chat/completions`, use e.g. `astra-6.2-ultra` (requests Astra and ultra) or `gpt-6.2-astra` with explicit `reasoning_effort`. The effort level must not conflict with the profile. Supported: standard responses, `stream: true`, client-side function tools, `text` parts, `file` with `file_data` and `image_url` subject to [transport](../provider061/README.md) limits. Body limit: 32 MiB. Requested model and effort are not confirmed values. No support is claimed for Responses, Assistants or uploads via a separate Files API.
 

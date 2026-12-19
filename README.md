@@ -10,7 +10,7 @@ Ask Dot to fix a bug, run the tests and show you exactly what changed. You choos
 
 ## Choose your setup · 0.7.2
 
-Use the **full source** directory on Linux as a regular user. Core update ZIPs do not include Provider or Autopilot. The published 0.7.0 instructions are [here](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
+**[Download the signed 0.7.2 release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.2).** Use the **full source** directory on Linux as a regular user. Core update ZIPs do not include Provider or Autopilot. The published 0.7.0 instructions are [here](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
 
 | Goal | Run one command from the full source directory |
 | --- | --- |
@@ -62,7 +62,7 @@ For separate `model` and `reasoning_effort` fields, see the [request example and
 
 **What you share.** The client may send system instructions, conversation history, tool definitions and tool results to the connected Dot chat. The client executes approved tools, not the provider. Use a dedicated test project and a separate chat for each trust boundary. This is not an official Dot API. [Usage observations](#does-it-consume-usage-limits) are not a promise of unlimited access.
 
-[Set up Dot Provider →](#set-up-dot-provider) · [Connect Hermes](#connect-hermes-and-send-a-first-request) · [Connect OpenCode](#connect-opencode)
+[Set up Dot Provider →](#set-up-dot-provider) · [Connect Hermes](#connect-hermes-and-send-a-first-request) · [Connect OpenCode](#connect-opencode) · [Cline IDE](#connect-cline-ide) · [Owner smoke](#short-owner-smoke)
 
 <a name="autopilot-offline-candidate"></a>
 
@@ -318,7 +318,27 @@ In a disposable project, use the absolute path to the launcher in your extracted
 /path/to/dot-sandbox-v0.7.2/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
 ```
 
-The wrapper returns nonzero on incomplete JSON output. To allow one public session export for an incomplete final step, set `DOT_OPENCODE_RECOVER=export` **before** starting a new run. Recovered events have `recovered: true`. Do not repeat an uncertain prompt. [Limits and acceptance](docs/provider072.md). OpenCode may also load your existing settings.
+If the JSON client produces no stdout for 300 seconds, the launcher stops it and exits 124. On Linux with `/usr/bin/setpriv`, the client also stops if the wrapper dies. This does not cancel a request already submitted to Dot. Check the original session before taking further action.
+
+The wrapper returns nonzero on incomplete JSON output. To allow one public session export for an incomplete final step, set `DOT_OPENCODE_RECOVER=export` **before** starting a new run. Only exit 0 with a known unfinished step qualifies. Recovered events have `recovered: true`. Empty stdout or exit 124 gives no recovery. For a fresh run, `DOT_OPENCODE_DIAGNOSTICS=1` adds bounded `dot-oc` milestones to stderr. Native logs and JSON remain private. An isolated `400` indicator is not an HTTP status. Never repeat an uncertain prompt. [Limits and acceptance](docs/provider072.md). OpenCode may also load your existing settings.
+
+### Connect Cline IDE
+
+With a ready local provider run `./dot-sandbox provider connect --cline` from the full source. This guides a detected IDE extension, **not Cline CLI**. Require a separate empty IDE profile on the provider host, private key storage, OpenAI Compatible Chat Completions and custom headers. If these cannot be isolated, stop. Enter a listed preset ID to consent (or `yes` for the displayed default). In that profile only, use the displayed `/v1` base URL, model and headers, no separate effort override, and enter the key only in the protected UI. Send the one-time challenge from a new chat. Confirm only the exact reply.
+
+Reconnecting reuses the namespace and checks a fresh receipt. `./dot-sandbox provider disconnect --cline` guides restoration and forgets the local note with consent. It cannot change IDE settings or revoke the shared key. For native tools, an independent task ID is mandatory from the first request. [Profile and tool limits](docs/clients071.md).
+
+### Short owner smoke
+
+**Unverified on live clients.** Use a trusted disposable environment, no auto-approval or automatic retries. Check `./dot-sandbox provider doctor` first. Use the same `DOT_HOME` and `DOT_PORT` in two private terminals. Require current isolated Hermes/OpenCode configs and a separately connected Cline IDE. Run one case at a time from the source root:
+
+```sh
+python3.11 -IB examples/clients071/host_smoke.py hermes
+python3.11 -IB examples/clients071/host_smoke.py opencode
+python3.11 -IB examples/clients071/host_smoke.py cline
+```
+
+The [verifier](examples/clients071/host_smoke.py) creates a disposable folder; **you** run the printed CLI command or IDE task and enter just the reply marker. Check Hermes Thinking High in the Dot parent, one OpenCode read followed by native text and stop, and one Cline read and edit with the temporary conversation header. Remove that header even on failure. Stop on unsupported controls, unexpected tools, timeout or mismatch. Inspect and discard each folder afterwards. Report only version, requested pair, marker match and tool counts, never logs, headers or keys.
 
 ### Stop or remove
 

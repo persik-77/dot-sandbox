@@ -144,9 +144,12 @@ def status(port, key, method='GET', path='/v1/models', headers=None):
 
 def confirm(record, key):
     # Only the agent sends a model request. The operator must also see its answer.
-    code = 'DOT071-' + secrets.token_hex(12)
-    print(f'Restart the selected client with the current {ENV} and select Dot / {MODEL}.')
     name = record['client'].split('-')[0]
+    model = record['model'] if name=='cline' else MODEL
+    # Older providers ignore the model header and only recognize DOT071.
+    code = ('DOT071-' if model==MODEL else 'DOT072-') + secrets.token_hex(12)
+    if name!='cline':
+        print(f'Restart the selected client with the current {ENV} and select Dot / {MODEL}.')
     if name == 'hermes':
         print('For Ultra, choose dot-local / astra-6.2-ultra without a separate reasoning_effort. '
               'The standard Hermes Thinking menu may replace Ultra with Max.')
@@ -157,8 +160,10 @@ def confirm(record, key):
     print('In a new chat without tools, send: Reply exactly ' + code)
     if input('Press Enter if the reply matches exactly; otherwise type no: ').strip():
         return False
-    return status(record['port'], key, 'HEAD', '/v1/client-check',
-                  {'X-Dot-Client':record['client'], 'X-Dot-Check':code}) == 204
+    headers = {'X-Dot-Client':record['client'], 'X-Dot-Check':code}
+    if model!=MODEL:
+        headers['X-Dot-Check-Model'] = model
+    return status(record['port'], key, 'HEAD', '/v1/client-check', headers) == 204
 
 
 def choose(found):
@@ -181,26 +186,66 @@ def manual(port):
     print('X-Dot-Binding: unique chat ID. If unavailable, omit the header.')
 
 
-def cline_check(port, key):
-    # There is no supported on-disk SecretStorage editor. Do not silently
-    # replace the active model or claim ownership of a user's IDE settings.
-    print('Cline: manual setup verification only, no IDE changes or automatic rotation.')
-    if input('Verify a separate Cline profile? [y/N] ').strip().lower() not in ('\u0434\u0430','\u0434','y','yes'):
+def cline_check(root, port, path, remove):
+    # Only a local setup note, never an IDE profile or a reusable receipt.
+    raw = read(path) if os.path.lexists(path) else None
+    previous = parse(raw) if raw is not None else None
+    if previous is not None:
+        require(set(previous)=={'client','port','model'} and not path.lstat().st_mode & 0o077
+                and api071.CLIENT.fullmatch(previous['client']) and previous['client'].startswith('cline-')
+                and type(previous['port']) is int and 1 <= previous['port'] <= 65535
+                and previous['model'] in MODELS)
+    yes = ('\u0434\u0430','\u0434','y','yes')
+    if remove:
+        print('Restore the previous IDE profile. Remove only the separate Dot profile and its secret. '
+              'Dot does not verify removal or revoke the shared key.')
+        if not previous:
+            print('No local Cline record.')
+            return True
+        if input('Remove the Cline record from DOT_HOME? [y/N] ').strip().lower() not in yes:
+            return False
+        require(read(path)==raw)
+        path.unlink()
+        return True
+    if previous and previous['port']!=port:
+        print('Port changed. Check DOT_PORT or run disconnect --cline first.')
         return False
-    client = 'cline-'+secrets.token_hex(12)
-    print('Select OpenAI Compatible in a separate profile; leave the current profile unchanged.')
-    print(f'http://127.0.0.1:{port}/v1, {MODEL}, key from secure IDE storage.')
+    default = previous['model'] if previous else MODEL
+    print('Use only a separate IDE profile on the Dot host with OpenAI Compatible, custom headers and SecretStorage. '
+          'Cancel if any requirement is missing. Make one IDE request; Dot saves only the ID, port and preset.')
+    print('Model ID (effort already set):', ', '.join(MODELS))
+    choice = input(f'Verify a separate Cline profile? yes = {default}; enter an exact Model ID to confirm that choice [No]: ').strip().lower()
+    model = default if choice in yes else choice
+    if model not in MODELS:
+        return False
+    key = api071.private_key(root/'key')
+    if status(port,key)!=200:
+        print('Could not verify /v1/models. Run provider doctor.')
+        return False
+    client = previous['client'] if previous else 'cline-'+secrets.token_hex(12)
+    record = dict(client=client,port=port,model=model)
+    print('Select the separate profile you created earlier.' if previous else
+          'Create a blank IDE profile for Dot. Leave existing settings unchanged.')
+    print(f'OpenAI Compatible · Base URL: http://127.0.0.1:{port}/v1 · Model ID: {model}')
+    print('Chat Completions, no reasoning_effort override. Enter the API key from DOT_HOME/key only in the secure IDE field.')
     print('Custom headers: X-Dot-Binding: dot-auto; X-Dot-Client: '+client)
-    ok = confirm({'client':client,'port':port},key)
-    print('Cline response verified; manage the profile manually.' if ok else
-          'Cline response not confirmed; remove the new profile in the IDE.')
-    return ok
+    print('Without a unique task ID, only independent requests work; tool results cannot be returned.')
+    print('If cancelled or unsuccessful, restore the previous settings of the separate profile or delete the new one in the IDE.')
+    if not confirm(record,key):
+        print('Cline response not confirmed. Do not retry a request with an uncertain outcome.')
+        return False
+    if previous!=record:
+        replace(path,raw,encode(record))
+    require(parse(read(path))==record)
+    print('Receipt obtained for',model,'· disconnect: provider disconnect --cline')
+    return True
 
 
 class Profiles:
     def __init__(self, root, port, home, state):
         self.root, self.port, self.home = root, port, home
         self.registry = state/'profiles.json'
+        self.cline = state/'cline.json'
         self.raw = read(self.registry) if os.path.lexists(self.registry) else None
         self.records = parse(self.raw) if self.raw is not None else {}
         for path, record in self.records.items():
@@ -274,6 +319,8 @@ class Profiles:
                 print(name,path,'not verified')
             return 1
         print('New key accepted, old key rejected. Update your environment from DOT_HOME/key and restart clients.')
+        if os.path.lexists(self.cline):
+            print('Cline not verified: update the secret in the separate IDE profile and run connect --cline.')
         failed = False
         for name,path in self.registered():
             record = self.records[str(path)]
@@ -293,24 +340,30 @@ class Profiles:
         if verb=='rotate-key':
             return self.rotate()
         remove = verb=='disconnect'
-        assisted = False
+        assisted = 'cline' in selected
         if remove:
             found = self.registered()
+            if not assisted and os.path.lexists(self.cline):
+                print('Cline is not managed automatically. For a separate profile: provider disconnect --cline.')
         else:
             found, extensions = discover(self.home)
+            assisted = assisted and bool(extensions['cline'])
             for name, locations in extensions.items():
                 if locations and (not selected or name in selected):
                     print(name, 'IDE environment:', ', '.join(sorted(set(locations))))
-            if extensions['cline'] and (not selected or 'cline' in selected):
-                print('Cline: manual only (SecretStorage); see docs/clients071.md.')
-                assisted = 'cline' in selected
+            if extensions['cline'] and not selected:
+                print('Cline: separate IDE profile (SecretStorage); provider connect --cline.')
         remove_all = remove and selected == {'all'}
         if remove_all:
             selected = set()
         found = [(n,p) for n,p in found if not selected or n in selected]
         missing = selected - {n for n,_ in found}
-        if assisted and cline_check(self.port,api071.private_key(self.root/'key')):
+        if assisted:
+            if not cline_check(self.root,self.port,self.cline,remove):
+                return 1
             missing.discard('cline')
+            if selected=={'cline'}:
+                return 0
         if missing:
             print('Supported profiles not found:', ', '.join(sorted(missing)))
         if not found:

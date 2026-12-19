@@ -1,5 +1,5 @@
 """Check OpenCode JSON stdout; opt in to one public export, never a resend."""
-import json, os, re, subprocess, sys
+import json, os, re, subprocess, sys, time
 
 
 def identifier(value):
@@ -32,17 +32,52 @@ def missing(doc, step, emitted):
     if isinstance(emitted,dict) and list(emitted.items())!=[(p['id'],p['text']) for p in tail[:-1]][:len(emitted)]:
         return []
     # Do not echo arbitrary private export metadata to stdout.
-    fields=('id','sessionID','messageID','type','text','reason')
-    return [dict(type=p['type'].replace('-','_'),sessionID=sid,part={k:p[k] for k in fields if k in p},
-                 timestamp=p.get('time',{}).get('end',info['time']['completed']),recovered=True)
-            for p in tail if p['id'] not in emitted]
+    events=[]
+    for p in tail:
+        if p['id'] in emitted:continue
+        stamp=p.get('time',{}).get('end',info['time']['completed'])
+        if type(stamp) not in (int,float) or not 0 <= stamp < 10**15:return []
+        fields=('id','sessionID','messageID','type','text' if p['type']=='text' else 'reason')
+        events.append(dict(type=p['type'].replace('-','_'),sessionID=sid,part={k:p[k] for k in fields},
+                           timestamp=stamp,recovered=True))
+    return events
 
 
-def run(args, *, recover=False):
+def run(args, *, recover=False, first_timeout=None):
+    # Emit each fixed milestone once, even across many tool steps. An outer
+    # timeout can kill the wrapper before wait() returns a child exit code.
+    diagnostic=os.environ.get('DOT_OPENCODE_DIAGNOSTICS')=='1'
+    started=time.monotonic(); reported=set()
+    def mark(stage):
+        if not diagnostic or stage in reported:return
+        reported.add(stage)
+        try:
+            print(f'dot-oc +{time.monotonic()-started:.1f}s {stage}',file=sys.stderr,flush=True)
+        except (OSError,ValueError):pass
+
     step=None; emitted={}; failed=False; complete=False; sid=None; line=b''
-    with subprocess.Popen(['opencode',*args],stdout=subprocess.PIPE) as proc:
+    mark('launch')
+    command=['opencode',*args]
+    if first_timeout is not None:
+        import select
+        # Keep argv and pipes intact. A killed wrapper must not leave the Linux
+        # client running with the provider credential in its environment.
+        if sys.platform.startswith('linux') and os.access('/usr/bin/setpriv',os.X_OK):
+            command[:0]=['/usr/bin/setpriv','--pdeathsig','KILL','--']
+    with subprocess.Popen(command,stdout=subprocess.PIPE) as proc:
+        mark('spawned')
         assert proc.stdout is not None
+        if first_timeout is not None:
+            poll=select.poll()
+            poll.register(proc.stdout,select.POLLIN)
+            if not poll.poll(first_timeout*1000):
+                proc.kill()
+                proc.wait()
+                mark('first_output_timeout no_export no_replay')
+                print('OpenCode produced no output before the deadline. Check the original session; do not resend.',file=sys.stderr)
+                return 124
         for line in proc.stdout:
+            mark('stdout_line')
             sys.stdout.buffer.write(line);sys.stdout.buffer.flush()
             try:event=json.loads(line)
             except (ValueError,RecursionError):failed=True;continue
@@ -56,30 +91,47 @@ def run(args, *, recover=False):
                     or not identifier(part.get('id')) or part.get('type')!=kind.replace('_','-')):
                 failed=True;continue
             if kind=='step_start':
+                mark('step_start')
                 if step or complete:failed=True
                 step=part;emitted={}
             elif not step or part['messageID']!=step['messageID'] or part['id']==step['id'] or part['id'] in emitted:
                 failed=True
             elif kind=='text':
                 if not visible(part):failed=True
-                else:emitted[part['id']]=part['text']
+                else:
+                    emitted[part['id']]=part['text']
+                    mark('text')
             else:
                 complete=part.get('reason')=='stop' and bool(emitted)
+                if complete:mark('stop')
+                elif part.get('reason')=='tool-calls':mark('tool_calls')
                 if not complete and part.get('reason')!='tool-calls':failed=True
                 step=None
+        if not line:mark('stdout_empty')
+        if failed:mark('invalid_events')
+        mark('stdout_eof')
         rc=proc.wait()
-    if rc:return rc
+    mark(f'exit={rc}')
+    if rc:
+        mark('no_export no_replay')
+        return rc
     if complete and not failed:return 0
     try:
-        if failed or not recover or not step or not sid:raise ValueError()
+        if failed or not recover or not step or not sid:
+            mark('no_export no_replay')
+            raise ValueError()
         env=os.environ.copy();env.pop('DOT_LOCAL_API_KEY',None)
+        mark('export')
         exported=subprocess.run(['opencode','export','--pure',sid],env=env,stdin=subprocess.DEVNULL,
                                 capture_output=True,check=True,timeout=30)
         tail=missing(json.loads(exported.stdout),step,emitted)
         if not tail:raise ValueError()
         separator='' if line.endswith(b'\n') else '\n'
         print(separator+'\n'.join(json.dumps(event,allow_nan=False) for event in tail),flush=True)
+        mark('recovered')
         return 0
-    except (ValueError,TypeError,KeyError,IndexError,AttributeError,RecursionError,subprocess.SubprocessError,OSError):
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,RecursionError,subprocess.SubprocessError,OSError) as exc:
+        if 'export' in reported:
+            mark('export_timeout' if isinstance(exc,subprocess.TimeoutExpired) else 'export_rejected')
         print('Incomplete OpenCode output; inspect the original session. Do not retry automatically.',file=sys.stderr)
         return 1

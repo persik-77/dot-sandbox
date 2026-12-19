@@ -366,14 +366,13 @@ def run(argv):
     if not argv or argv in (['-h'], ['--help']) or argv[1:] in (['-h'], ['--help']):
         print('provider up [--autostart] [agents] | status | key | models | test | doctor | connect [agents] | '
               'disconnect [agents] | rotate-key | restart | stop | logs | login [--ssh] | autostart on|off | remove\n'
-              'Agents: --hermes --opencode --openclaw --continue; connect --cline checks manual setup only.\n'
+              'Agents: --hermes --opencode --openclaw --continue; connect/disconnect --cline guides a separate IDE profile.\n'
               'Legacy: setup | pair | serve [--desktop | --accessible] | hermes | opencode | autopilot')
         return 0 if argv else 2
     cmd, *args = argv
     flags = set(AGENTS) if cmd in ('up','connect','disconnect') else set()
-    if cmd != 'connect':
-        flags.discard('--cline')
     if cmd == 'up':
+        flags.discard('--cline')
         flags.add('--autostart')
     if cmd == 'login':
         flags.add('--ssh')
@@ -382,7 +381,7 @@ def run(argv):
             raise Problem('Use provider autostart on or provider autostart off.')
         flags.update(args)
     if set(args) - flags or len(set(args)) != len(args):
-        raise Problem('Unexpected arguments; use provider --help. Cline is manual only.')
+        raise Problem('Unexpected arguments; use provider --help.')
     home, port = settings()
     if cmd == 'models':
         profiles(*registry())

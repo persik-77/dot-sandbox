@@ -370,7 +370,8 @@ def app(root,key,driver):
         receipts=api071.Receipts();cache.drop_vision();cache.entries.clear()
         return web.Response(status=204,headers={'Cache-Control':'no-store'})
     async def client_check(r):
-        ok=receipts.consume(r.headers.get('X-Dot-Client'),r.headers.get('X-Dot-Check'))
+        ok=receipts.consume(r.headers.get('X-Dot-Client'),r.headers.get('X-Dot-Check'),
+                            r.headers.get('X-Dot-Check-Model','astra-6.2-ultra'))
         return web.Response(status=204 if ok else 404,headers={'Cache-Control':'no-store'})
     async def models(r):
         catalog=api071.HERMES_EFFORTS if r.path=='/hermes/v1/models' else MODELS
@@ -541,8 +542,8 @@ def app(root,key,driver):
                 for doc_key,doc in staged.items():cache.put(doc_key,doc)
                 completed=True
                 response=await stream.finish(obj) if stream else web.json_response(obj)
-                if b['model']=='astra-6.2-ultra' and msgs[-1]['role']=='user':
-                    receipts.record(client,msgs[-1]['content'],msg['content'])
+                if msgs[-1]['role']=='user':
+                    receipts.record(client,msgs[-1]['content'],msg['content'],b['model'])
                 finished=time.monotonic();latency.append((finished-started)*1000)
                 log_timing(started=started,queued=t,admitted=admitted,prepared=prepared,launch=launch,
                            submitted=timing(getattr(driver,'submitted_at',None)),first=first,source_end=final,
