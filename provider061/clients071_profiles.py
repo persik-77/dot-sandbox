@@ -3,6 +3,11 @@ import json
 from copy import deepcopy
 from typing import Any
 
+if __package__:
+    from .api071 import HERMES_EFFORTS
+else:
+    from api071 import HERMES_EFFORTS
+
 
 NAMES = ('hermes', 'opencode', 'openclaw', 'cline', 'continue')
 PROVIDER = 'dot-local'
@@ -71,6 +76,17 @@ def entries(name, client, port, models, legacy=False) -> Any:
              'requestOptions':{'headers':headers}} for m,v in catalog.items()]
 
 
+def thinking(port, headers):
+    # Stock custom OpenAI profiles normalize Ultra to Max. Offer Ultra only
+    # by explicit preset in dot-local; never reinterpret an incoming Max.
+    return {'name':'Dot Thinking', 'base_url':f'http://127.0.0.1:{port}/hermes/v1',
+            'key_env':ENV, 'extra_headers':headers, 'transport':'chat_completions',
+            'default_model':next(iter(HERMES_EFFORTS)),
+            'models':{m:dict(name='Dot '+m, supports_tools=True,
+                             reasoning_efforts=[v for v in levels if v!='ultra'])
+                      for m,levels in HERMES_EFFORTS.items()}}
+
+
 def yaml_edit(raw, field, entry, remove, created, record, empty):
     # Touch only our JSON flow-style line(s), not YAML comments, scalars or layout.
     lines = raw.decode().splitlines(keepends=True)
@@ -88,8 +104,8 @@ def yaml_edit(raw, field, entry, remove, created, record, empty):
     stop = next((i for i in range(start,len(lines)) if lines[i].strip() and not lines[i].startswith((' ', '#'))), len(lines))
     indent = next((len(s)-len(s.lstrip()) for s in lines[start:stop] if s.strip() and not s.lstrip().startswith('#')), 2)
     require(indent > 0)
-    block = [' '*indent + ('- ' if seq else PROVIDER+': ') + json.dumps(item) + '\n'
-             for item in (entry if seq else [entry])]
+    items = (('- ',v) for v in entry) if seq else ((k+': ',v) for k,v in entry.items())
+    block = [' '*indent + label + json.dumps(item) + '\n' for label,item in items]
     if remove:
         position, = [i for i in range(start,stop) if lines[i:i+len(block)] == block]
         del lines[position:position+len(block)]
@@ -164,14 +180,22 @@ def edit(raw, path, record, models, remove=False):
             parents.append((current,part))
             current = current[part]
             require(type(current) is dict and '$include' not in current)
+        entry = {PROVIDER:entry}
+        if name == 'hermes':
+            # A pre-0.7.2 record owns only dot-local. Never adopt another entry.
+            if not remove:
+                record['thinking'] = True
+            if record.get('thinking') is True:
+                entry['dot-thinking'] = thinking(record['port'],entry[PROVIDER]['extra_headers'])
         if remove:
-            require(current.pop(PROVIDER) == entry)
+            for label,value in entry.items():
+                require(current.pop(label,None) == value)
             for parent,part in reversed(parents):
                 if part in created and not parent[part]:
                     del parent[part]
         else:
-            require(PROVIDER not in current)
-            current[PROVIDER] = entry
+            require(not current.keys() & entry.keys())
+            current.update(entry)
     require(doc != previous)
     if not yaml:
         return encode(doc)

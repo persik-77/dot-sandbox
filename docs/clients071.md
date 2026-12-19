@@ -1,4 +1,4 @@
-# Dot Sandbox 0.7.1 — local API clients
+# Dot Sandbox 0.7.2 — local API clients
 
 This is a Chat Completions adapter, not the full OpenAI API. By default, the server listens only on `127.0.0.1:18861`. Use a dedicated private Dot chat for one trusted environment. Separate local records do not isolate participants in a shared parent Dot chat. There are no per-agent keys.
 
@@ -22,17 +22,21 @@ Target commands for the shared CLI once routes are wired into `provider up`: `./
 
 ### Verification matrix
 
-No live agent version was run in this section. The versions below refer to formats, not product certification. Python 3.11.15 and, separately, PyYAML 6.0.3 were verified locally. For four editors, tests use temporary files, a mock client and a real in-memory API router: selection, backup, addition, receipt, repeat, disconnection and rejection of a corrupt configuration. Only a request from the application confirms support for a specific version and variable substitution.
+The versions below refer to formats, not product certification. This pass checked synthetic requests and SSE bytes without sockets; live clients and native YAML were not tested. [0.7.2 acceptance commands](provider072.md).
 
 | Target | Profile and scope |
 | --- | --- |
-| Hermes Agent | `~/.hermes/config.yaml`, named `profiles/*/config.yaml`, `HERMES_HOME`. The `providers.dot-local` schema as in `manage.py`, `key_env`, `extra_headers`. The alternative `custom_providers` format is not migrated. |
+| Hermes Agent | `~/.hermes/config.yaml`, named `profiles/*/config.yaml`, `HERMES_HOME`. New connections add `providers.dot-local` and `providers.dot-thinking` with `key_env`, `extra_headers`. Disconnect the old managed entry first, then reconnect. The alternative `custom_providers` format is not migrated. |
 | OpenCode | `~/.config/opencode/opencode.json`, XDG or `OPENCODE_CONFIG` with the same filename. `provider.dot-local`, `@ai-sdk/openai-compatible`, `{env:DOT_LOCAL_API_KEY}`. An existing allowlist is extended; explicit denials remain in place. Version 1.15.12, previously described in 0.7.0, was not tested here. |
 | OpenClaw | `~/.openclaw/openclaw.json`, `.openclaw-*/openclaw.json`, `OPENCLAW_CONFIG_PATH` with this filename. Strict JSON, `models.providers.dot-local`, `openai-completions`, `${DOT_LOCAL_API_KEY}`. Agent restrictions, merge mode and primary remain unchanged. If the selected version does not allow temporary provider selection, cancel verification. |
 | Continue | `continue.continue-*` extension in local/server VS Code, Insiders or Cursor. `~/.continue/config.yaml` with `schema: v1`, reference `${{ secrets.DOT_LOCAL_API_KEY }}`; otherwise legacy `config.json` with `models` and `${DOT_LOCAL_API_KEY}`. Entries are appended to a nonempty list. Substitution in older versions is unverified. |
 | Cline | Detects `saoudrizwan.claude-dev-*` in the same IDEs. `connect --cline` performs a manual check with a receipt if the version supports OpenAI Compatible and custom headers. In a separate profile, use the IDE to set the displayed address, model, headers and secret. Do not overwrite the main profile. Writing to SecretStorage / globalState, backup, disconnection and Cline secret rotation are not automated. On failure, remove the separate profile via the IDE. |
 
 ## Binding, tools and SSE
+
+**Dot Thinking** (`/hermes/v1`) offers `gpt-6.2-astra` (high, xhigh, max) and `gpt-6.2-sol` (high, max). The direct API also accepts explicit `reasoning_effort: ultra` for both models. Stock Hermes may map Ultra to Max twice before sending, even with `reasoning_efforts`. For Ultra, choose **Dot** → `astra-6.2-ultra` or `sol-6.2-ultra` without a separate effort level. A conflict returns 400; the server does not change Max to Ultra. Both routes share authentication, queue and rate limit.
+
+For OpenCode 1.15.12, `step_start` alone and exit code 0 are insufficient. The `provider opencode run --format json` wrapper returns an error on an incomplete response. Before a new request, you may enable public export verification via `DOT_OPENCODE_RECOVER=export`. Recovered events are marked `recovered: true`. Do not rerun the request to recover the response.
 
 `GET /v1/models` returns seven profiles. For `POST /v1/chat/completions`, use e.g. `astra-6.2-ultra` (requests Astra and ultra) or `gpt-6.2-astra` with explicit `reasoning_effort`. The effort level must not conflict with the profile. Supported: standard responses, `stream: true`, client-side function tools, `text` parts, `file` with `file_data` and `image_url` subject to [transport](../provider061/README.md) limits. Body limit: 32 MiB. Requested model and effort are not confirmed values. No support is claimed for Responses, Assistants or uploads via a separate Files API.
 

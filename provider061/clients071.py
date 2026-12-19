@@ -147,6 +147,9 @@ def confirm(record, key):
     code = 'DOT071-' + secrets.token_hex(12)
     print(f'Restart the selected client with the current {ENV} and select Dot / {MODEL}.')
     name = record['client'].split('-')[0]
+    if name == 'hermes':
+        print('For Ultra, choose dot-local / astra-6.2-ultra without a separate reasoning_effort. '
+              'The standard Hermes Thinking menu may replace Ultra with Max.')
     if name in ('hermes', 'opencode', 'openclaw'):
         print(f'From the full distribution root: python3 -IB examples/clients071/with_key.py {name}')
     elif name == 'continue':

@@ -15,6 +15,9 @@ MODELS = {f'{name}-6.2-{level}': (f'gpt-6.2-{name}', level)
           for level in levels.split()}
 EFFORTS = {'gpt-6.2-astra': ('low', 'medium', 'high', 'xhigh', 'max', 'ultra'),
            'gpt-6.2-sol': ('high', 'max', 'ultra')}
+HERMES_EFFORTS = {model: tuple(level for level in levels if (model, level) in MODELS.values())
+                  for model, levels in EFFORTS.items()}
+CHAT_PATHS = ('/v1/chat/completions', '/hermes/v1/chat/completions')
 
 
 LIMIT = 30

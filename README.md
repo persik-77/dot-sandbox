@@ -8,7 +8,7 @@ Ask Dot to fix a bug, run the tests and show you exactly what changed. You choos
 
 > Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
 
-## Choose your setup · 0.7.1 candidate
+## Choose your setup · 0.7.2
 
 Use the **full source** directory on Linux as a regular user. Core update ZIPs do not include Provider or Autopilot. The published 0.7.0 instructions are [here](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
 
@@ -22,7 +22,7 @@ Use the **full source** directory on Linux as a regular user. Core update ZIPs d
 
 The first successful interactive setup prints the endpoint, local API key and profiles together. Select a detected client or skip. See [client configuration](docs/clients071.md) and [file review](docs/security071.md).
 
-**Installer menu:** `sh ./bootstrap071.sh` checks requirements (option 5) or installs signed release files (options 1–4). Installation through the menu requires published 0.7.1 assets and the publisher fingerprint from an independent trusted source. Until release, use the direct commands above in a reviewed checkout. Do not pipe downloaded scripts into a root shell.
+**Installer menu:** `sh ./bootstrap071.sh` checks requirements (option 5) or installs signed release files (options 1–4). Installation through the menu requires published 0.7.2 assets and the publisher fingerprint from an independent trusted source. Until release, use the direct commands above in a reviewed checkout. Do not pipe downloaded scripts into a root shell.
 
 ## How it works
 
@@ -49,7 +49,7 @@ The first test fails. The second passes. You can read the change before deciding
 
 **Use ChatGPT Dot from a compatible coding agent without switching windows.** Dot Provider runs locally and supports a subset of OpenAI Chat Completions (`POST /v1/chat/completions`). It sends your request to an already connected Dot session and returns the reply to your client. A custom provider setting alone doesn't guarantee compatibility.
 
-**Default: Astra 6.2 Ultra** (`astra-6.2-ultra`). The [0.7.1 guide](provider061/README.md) lists seven requested profiles. These are instructions to Dot, not independent proof of the underlying model or billing.
+**Default: Astra 6.2 Ultra** (`astra-6.2-ultra`). The [0.7.2 guide](provider061/README.md) covers seven presets and two Hermes Thinking models. These are instructions to Dot, not independent proof of the underlying model or billing. See [release notes](RELEASE-0.7.2.md).
 
 | Family | Available profile IDs |
 | --- | --- |
@@ -142,7 +142,7 @@ In a separate **Dot Lab** trial, our private Autopilot prototype ran 28 research
 If you already use Hermes, Claude Code, Codex or another assistant with terminal access to your Linux machine, paste this prompt there. Otherwise skip to [Quick start](#quick-start).
 
 ```text
-Help me check the Dot Sandbox 0.7.1 candidate from the archive I provide.
+Help me check the Dot Sandbox 0.7.2 from the archive I provide.
 First check Linux architecture, Git, Python 3.11+, Docker Engine, tar and whether
 my normal user can run docker info. Explain anything missing. Ask before
 installing system packages, using sudo, changing permissions or replacing
@@ -161,7 +161,7 @@ If the assistant already completed the demo, go straight to [Connect ChatGPT Dot
 
 ## Quick start
 
-The following manual steps target the signed **0.7.1** release once published. For 0.7.1 use [Choose your setup](#choose-your-setup--071-candidate).
+The following manual steps target the signed **0.7.2** release. See [Choose your setup](#choose-your-setup--072).
 
 ### 1. Check your Linux machine
 
@@ -192,20 +192,20 @@ Install [Docker Engine for Ubuntu](https://docs.docker.com/engine/install/ubuntu
 
 ### 2. Download and run the demo
 
-In a new directory, place `dot-sandbox-v0.7.1-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
+In a new directory, place `dot-sandbox-v0.7.2-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
 
 ```sh
 set -eu
 openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
-grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.7\.1-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
-test ! -e dot-sandbox-v0.7.1 && test ! -L dot-sandbox-v0.7.1 || exit 1
-tar -xzf dot-sandbox-v0.7.1-source.tar.gz
-cd dot-sandbox-v0.7.1
+grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.7\.2-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
+test ! -e dot-sandbox-v0.7.2 && test ! -L dot-sandbox-v0.7.2 || exit 1
+tar -xzf dot-sandbox-v0.7.2-source.tar.gz
+cd dot-sandbox-v0.7.2
 sh ./dot-sandbox --version
 sh ./dot-sandbox setup --build --smoke
 ```
 
-Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.7.1`. Keep this terminal in the `dot-sandbox-v0.7.1` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
+Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.7.2`. Keep this terminal in the `dot-sandbox-v0.7.2` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
 
 ### 3. Check that it worked
 
@@ -255,7 +255,7 @@ Return to the first terminal, still in `dot-sandbox`.
 
 ### Test your Dot connection
 
-1. **On your PC or VPS**, open a terminal in the `dot-sandbox-v0.7.1` folder and run:
+1. **On your PC or VPS**, open a terminal in the `dot-sandbox-v0.7.2` folder and run:
 
    ```sh
    sh ./dot-sandbox connect
@@ -286,7 +286,7 @@ Run `./dot-sandbox provider up` as a regular user on Linux amd64 with Python 3.1
 3. Sign in **inside the VPS Chrome window**, not in the terminal. On a phone, tap the remote field, then **Keyboard**. Swipe to scroll, pinch to zoom. Open a new Dot on first use, or the previously paired Dot when reconnecting. No Enter or refocusing is needed. The viewer closes before the API starts. Cancel with Ctrl+C; after a disconnect or expiry (at most five minutes), use `./dot-sandbox provider login` for a new link.
 4. The API remains on **the VPS's** `127.0.0.1`, not on the client device. To restore a valid session at VPS boot, use `./dot-sandbox provider up --autostart` or `./dot-sandbox provider autostart on` after setup. `provider stop` stops the current instance; `provider autostart off` removes boot registration. See [Provider lifecycle and trust boundaries](provider061/README.md#managed-sign-in-and-recovery).
 
-**Candidate status:** local synthetic TLS, screen/input and process recovery tests only. HTTPS requires the publisher's matching static viewer and a reachable localhost.run relay. Public deployment, real Dot sign-in, a physical phone and an actual reboot are not attested. If HTTPS fails, the wizard offers a separately confirmed **SSH fallback**. To select it explicitly run `./dot-sandbox provider login --ssh`. Only in this fallback, forward the printed loopback port locally to that same port on the VPS, open the printed loopback URL and choose Connect. Remove the forward afterwards.
+**Viewer test scope:** local synthetic TLS, screen/input and process recovery tests only. HTTPS requires the publisher's matching static viewer and a reachable localhost.run relay. Public deployment, real Dot sign-in, a physical phone and an actual reboot are not attested. If HTTPS fails, the wizard offers a separately confirmed **SSH fallback**. To select it explicitly run `./dot-sandbox provider login --ssh`. Only in this fallback, forward the printed loopback port locally to that same port on the VPS, open the printed loopback URL and choose Connect. Remove the forward afterwards.
 
 ### Manual foreground transport
 
@@ -302,6 +302,8 @@ Keep this terminal open. Run `./dot-sandbox provider doctor` from another termin
 
 ### Connect Hermes and send a first request
 
+For adjustable effort select **Dot Thinking** (`custom:dot-thinking`, `/hermes/v1`) and a base model. For Ultra use **Dot** (`custom:dot-local`) and `astra-6.2-ultra` or `sol-6.2-ultra` without a separate effort. The stock custom OpenAI selector can turn Ultra into Max before sending. See [compatibility and owner checks](docs/provider072.md) before upgrading an existing profile.
+
 ```sh
 ./dot-sandbox provider hermes chat -m astra-6.2-ultra
 ```
@@ -313,10 +315,10 @@ Ask for a short reply, then ask a follow-up in the same conversation. This start
 In a disposable project, use the absolute path to the launcher in your extracted copy:
 
 ```sh
-/path/to/dot-sandbox-v0.7.1/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
+/path/to/dot-sandbox-v0.7.2/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
 ```
 
-The JSON wrapper can recover a missing final text event from the exact completed OpenCode step. Recovered events have `recovered: true`. It never retries the prompt for that recovery. OpenCode may also load your existing settings.
+The wrapper returns nonzero on incomplete JSON output. To allow one public session export for an incomplete final step, set `DOT_OPENCODE_RECOVER=export` **before** starting a new run. Recovered events have `recovered: true`. Do not repeat an uncertain prompt. [Limits and acceptance](docs/provider072.md). OpenCode may also load your existing settings.
 
 ### Stop or remove
 
@@ -330,11 +332,11 @@ Use [the runnable offline example](docs/autopilot/project061.md) to queue a Git 
 
 ### Experimental single-file repair
 
-The 0.7.1 preview also offers a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
+The 0.7.2 preview also offers a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
 
 ### Try a local task
 
-From the `dot-sandbox-v0.7.1` directory on Linux, as your regular user:
+From the `dot-sandbox-v0.7.2` directory on Linux, as your regular user:
 
 ```sh
 umask 077

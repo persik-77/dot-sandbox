@@ -5,7 +5,8 @@ LEGACY=('setup','pair','serve','hermes','opencode','autopilot','doctor','remove'
 if __name__=='__main__' and (not sys.argv[1:] or sys.argv[1] not in LEGACY):
     # New management commands must work before the transport is installed.
     os.execv(sys.executable,[sys.executable,'-IB',str(Path(__file__).with_name('setup071.py')),*sys.argv[1:]])
-from api071 import private_key
+from api071 import private_key,CHAT_PATHS
+from clients071_profiles import thinking
 from aiohttp import web
 from transport import Accessible,Browser,Desktop
 import performance070 as perf
@@ -30,7 +31,8 @@ def setup():
     oc={'$schema':'https://opencode.ai/config.json','enabled_providers':['dot-local'],'provider':{'dot-local':{'npm':'@ai-sdk/openai-compatible','name':'Dot','options':{'headers':{'X-Dot-Binding':'{env:DOT_CHAT_BINDING}'},'baseURL':url,'apiKey':'{env:DOT_LOCAL_API_KEY}'},'models':{k:{'name':v} for k,v in names.items()}}},'model':'dot-local/'+next(iter(names))}
     home=ROOT/'hermes';home.mkdir(mode=0o700,exist_ok=True)
     if home.is_symlink() or home.stat().st_uid!=os.getuid() or home.stat().st_mode&0o077:raise SystemExit('private Hermes directory required')
-    atomic(home/'config.yaml',json.dumps({'providers':{'dot-local':config},'model':{'provider':'custom:dot-local','default':next(iter(names))}},indent=2))
+    providers={'dot-local':config,'dot-thinking':thinking(port,config['extra_headers'])}
+    atomic(home/'config.yaml',json.dumps({'providers':providers,'model':{'provider':'custom:dot-local','default':next(iter(names))}},indent=2))
     atomic(ROOT/'opencode.json',json.dumps(oc,indent=2));print('Dot Local',url,ROOT,flush=True)
 
 def instrument(api,driver):
@@ -41,7 +43,7 @@ def instrument(api,driver):
     async def measurements(request,handler):
         if request.path=='/health' and request.method=='GET':
             await perf.refresh(driver)
-        if request.path=='/v1/chat/completions' and request.method=='POST':
+        if request.path in CHAT_PATHS and request.method=='POST':
             with perf.request_scope(driver):return await handler(request)
         return await handler(request)
     api.middlewares.append(measurements)
@@ -145,7 +147,7 @@ def main(cmd,*args):
             os.environ['OPENCODE_CONFIG']=str(ROOT/'opencode.json')
             if args[:1]==('run',) and ('--format=json' in args or ('--format','json') in zip(args,args[1:])):
                 from oc_tail import run
-                raise SystemExit(run(args))
+                raise SystemExit(run(args,recover=os.environ.get('DOT_OPENCODE_RECOVER')=='export'))
         os.execvp(cmd,[cmd,*args])
     if cmd=='doctor':
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]))

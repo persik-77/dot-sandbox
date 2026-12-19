@@ -20,7 +20,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def bundle(*, version=b'0.7.1', extra=None):
+def bundle(*, version=b'0.7.2', extra=None):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode='w:gz') as archive:
         for name in sorted(boot.REQUIRED):
@@ -79,7 +79,7 @@ class BootstrapTests(unittest.TestCase):
         link.type = tarfile.SYMTYPE
         link.linkname = '/'
         for raw in [bundle(extra=link), bundle(extra=tarfile.TarInfo(boot.PREFIX+'/../escaped')),
-                    bundle(extra=tarfile.TarInfo(boot.PREFIX+'/VERSION')), bundle(version=b'0.7.0')]:
+                    bundle(extra=tarfile.TarInfo(boot.PREFIX+'/VERSION')), bundle(version=b'0.7.0'), bundle(version=b'0.7.1')]:
             with tempfile.TemporaryDirectory(dir=self.root) as d, self.assertRaises(boot.Stop):
                 boot.unpack(Path(d), raw, sha(raw))
         with self.assertRaises(boot.Stop):
@@ -101,7 +101,7 @@ class BootstrapTests(unittest.TestCase):
             boot.install(self.root, '4')
             self.assertEqual(run.call_count, 4)
             self.assertEqual(run.call_args.args[0][-2:], ['autopilot', 'setup'])
-            self.assertEqual((link/'VERSION').read_bytes(), b'0.7.1')
+            self.assertEqual((link/'VERSION').read_bytes(), b'0.7.2')
             self.assertEqual((link/'dot-sandbox').stat().st_mode & 0o777, 0o700)
             self.assertEqual((link/'VERSION').stat().st_mode & 0o777, 0o600)
             (link/'dot.py').write_bytes(b'tampered')
