@@ -45,8 +45,9 @@ class SetupError(Exception):
 
 def clean_path(name):
     path = PurePosixPath(name)
+    policy.scan(os.fsencode(name))
     if (path.is_absolute() or path.as_posix() != name or name == '.' or '\\' in name
-            or any(ord(c) < 32 or ord(c) == 127 for c in name)
+            or not name.isprintable() or policy.excluded(name)
             or any(p in ('..', '') or p.casefold() in BLOCKED or p.casefold().startswith('.env')
                    or PurePosixPath(p.lower()).suffix in SUFFIXES for p in path.parts)):
         raise SetupError('Include explicit relative source files, without secret or Git metadata paths')
@@ -63,7 +64,7 @@ def git(workspace, *args, data=None):
                        'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_NO_LAZY_FETCH': '1'}).stdout
 
 
-def source_files(repo, revision, names):
+def source_files(repo, revision, names, *, review_recipient=None, required=()):
     if not names or len(names) != len(set(names)) or len(names) > 256:
         raise SetupError('Choose 1–256 distinct --include paths')
     paths = [clean_path(name) for name in names]
@@ -81,11 +82,32 @@ def source_files(repo, revision, names):
         if not OID.fullmatch(oid) or int(git(repo, 'cat-file', '-s', oid)) > MAX_FILE:
             raise SetupError(f'Unexpected file size or object: {path}')
         data = git(repo, 'cat-file', 'blob', oid)
-        policy.scan(data)
+        if review_recipient is None:
+            policy.scan_file(path, data)
         blobs.append((path, data, fields[0] == b'100755'))
         if sum(len(b) for _, b, _ in blobs) > 64 * 1024 * 1024:
             raise SetupError('Selected inputs exceed 64 MiB')
+    if review_recipient is not None:
+        from security071 import review_blobs
+        if not sys.stdin.isatty() or not sys.stdout.isatty():
+            raise SetupError('Review project access on the local operator terminal')
+        approved = review_blobs(repo, blobs, required=required, recipient=review_recipient)
+        blobs = [(PurePosixPath(n), b, x) for n, b, x in approved.files]
     return commit, blobs
+
+
+def project071(root, paths, *, task, session, recipient, serve, required=(),
+               profile='read-only', editable=(), checks=None):
+    """Host integration only. serve must bind a private authenticated route to this recipient."""
+    from security071_mcp import open_task
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise SetupError('Review project access on the local operator terminal')
+    handler, bearer = open_task(root, paths, task=task, session=session, recipient=recipient,
+                                required=required, profile=profile, editable=editable, checks=checks)
+    with handler:
+        # Never inject the issued bearer on behalf of an unauthenticated caller.
+        serve(recipient, task, session, bearer, handler.request, handler.revoke)
+        return handler.close(export=True)
 
 
 def write_blobs(directory, blobs):
@@ -109,8 +131,9 @@ def stage(target, blobs, origin, request, check, *, operator_gid=None, checks=()
     policy.scan(check.encode())
     if mode == 'review':
         raise SetupError('Use review.py for read-only Review tasks')
-    for _, data, _ in (*blobs, *checks):
-        policy.scan(data)
+    for path, data, _ in (*blobs, *checks):
+        clean_path(str(path))
+        policy.scan_file(path, data)
     if os.getuid() != 0:
         raise SetupError('Run prepare/demo as root via sudo to set the isolated workspace UID')
     target = target.absolute()
@@ -249,8 +272,20 @@ def verify_inputs(directory, entries):
         if meta.st_uid != 0 or meta.st_mode & 0o022 or not (stat.S_ISDIR(meta.st_mode) or stat.S_ISREG(meta.st_mode)):
             raise SetupError('Unsafe prepared verification files')
         if stat.S_ISREG(meta.st_mode):
-            found[path.relative_to(directory).as_posix()] = {
-                'sha256': sha(path.read_bytes()), 'executable': bool(meta.st_mode & 0o111)}
+            name = path.relative_to(directory).as_posix()
+            clean_path(name)
+            # storage.pinned owns this exact descriptor. Never follow an arbitrary
+            # /proc symlink or resolve a task back through mutable parent names.
+            if (_pinned_task is not None and _pinned_task.parent == Path('/proc/self/fd')
+                    and directory.is_relative_to(_pinned_task)):
+                body, executable, identity = policy.read_member(directory.relative_to(_pinned_task), name,
+                                                               anchor_fd=int(_pinned_task.name))
+            else:
+                body, executable, identity = policy.read_member(directory, name)
+            if identity != (meta.st_dev, meta.st_ino, meta.st_ctime_ns):
+                raise SetupError('Prepared input changed during preflight')
+            policy.scan_file(name, body)
+            found[name] = {'sha256': sha(body), 'executable': executable}
     if found != entries:
         raise SetupError('Prepared verification files have changed; prepare a new task')
 
@@ -292,6 +327,8 @@ def _matching_result(task, identity, *, fresh=None):
                 continue
             log = bounded_read(path/'tests.log',9*1024*1024,**options)
             patch = bounded_read(path/'changes.patch',9*1024*1024,**options)
+            policy.scan(log, path='tests.log')
+            policy.patch_scan(patch)
             if (record.get('test_exit') == 0
                     and all(record.get(key) == value for key, value in identity.items())
                     and sha(patch) == identity['patch_sha256']
@@ -320,6 +357,7 @@ def check_patch(task, work, diff, data, image, checks):
                              image=image, input_bytes=diff)
             if applied.returncode:
                 raise SetupError('The exported patch could not be applied to the prepared baseline')
+        policy.workspace(candidate)
         tested = None
         if data.get('scopes') is not None:
             from checkpoints import collect
@@ -379,7 +417,7 @@ def export(target, *, resume=False, metrics=None):
     except sp.TimeoutExpired as exc:
         log = (exc.stdout or b'') + (exc.stderr or b'') + b'\nVerification timed out.\n'
         outcome = {'test_exit': None, 'timed_out': True}
-    policy.scan(log)
+    policy.scan(log, path='tests.log')
     from compare import evidence_kind
     kind = evidence_kind(data['check'],log,outcome['test_exit'])
     outcome['evidence'] = kind
@@ -504,6 +542,19 @@ def main():
     if len(sys.argv) > 1:
         operation, argv = sys.argv[1], sys.argv[2:]
         try:
+            if operation == 'provider':
+                entry = FROM / 'provider061/setup071.py'
+                if not entry.is_file() or entry.resolve() != entry:
+                    raise SetupError('Provider requires the full source archive')
+                if argv[:1] and argv[0] in ('setup','pair','serve','hermes','opencode','autopilot'):
+                    return sp.call(['sh', str(FROM/'dot-sandbox'), 'provider', *argv])
+                return sp.call([sys.executable, '-IB', str(entry), *argv])
+            if operation == 'connect' and any((FROM/name).exists() for name in ('setup071.py','bootstrap071.sh','provider061/manage.py')):
+                entry = FROM/'setup071.py'
+                if not entry.is_file() or entry.resolve() != entry:
+                    raise SetupError('Incomplete connect wizard; recover the full source archive')
+                from setup071 import main as wizard
+                return wizard([operation, *argv])
             if operation == 'autopilot':
                 # Keep the optional group out of every existing command's import path.
                 try:
@@ -554,8 +605,10 @@ def main():
             return 1
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
-    parser.add_argument('--version', action='version', version='Dot Sandbox 0.7.0')
+    parser.add_argument('--version', action='version', version='Dot Sandbox 0.7.1')
     sub.add_parser('autopilot', help='manage local Autopilot tasks')
+    if (FROM/'provider061/manage.py').is_file():
+        sub.add_parser('provider', help='set up and manage the local Dot API')
     for command, help_text in cli040.HELP.items():
         sub.add_parser(command, help=help_text)
     prep = sub.add_parser('prepare', help='prepare an isolated task')

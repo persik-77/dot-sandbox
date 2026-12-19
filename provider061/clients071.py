@@ -1,0 +1,369 @@
+"""Consent-based local profile management. main(argv) includes the verb."""
+import fcntl
+import http.client
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import sys
+import tempfile
+import time
+
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+from setup071_common import local_package, Problem
+if __name__ == '__main__':
+    try:
+        local_package('provider061')
+    except Problem as exc:
+        raise SystemExit(str(exc)) from None
+from provider061 import api071, setup071_runtime as runtime
+from provider061.clients071_profiles import NAMES, MODEL, ENV, edit, encode, parse, require
+
+MODELS = api071.MODELS
+
+
+MAX_SIZE = 4 * 1024**2
+
+
+def secure_dir(path, private=False):
+    info = path.lstat()
+    require(path.is_absolute() and path.resolve(strict=True) == path and stat.S_ISDIR(info.st_mode)
+            and info.st_uid == os.getuid() and not info.st_mode & (0o077 if private else 0o022))
+
+
+def read(path):
+    secure_dir(path.parent)
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), 'rb') as f:
+        info = os.fstat(f.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid()
+                and not info.st_mode & 0o022 and info.st_size <= MAX_SIZE)
+        raw = f.read(MAX_SIZE+1)
+    require(len(raw) <= MAX_SIZE)
+    return raw
+
+
+def replace(path, before, data, mode=0o600):
+    secure_dir(path.parent)
+    require(len(data) <= MAX_SIZE)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix='.dot071-')
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        require(read(tmp) == data)
+        if path.suffix == '.json':
+            parse(data)
+        if before is None:
+            require(not os.path.lexists(path))
+        else:
+            require(read(path) == before)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def safe_profile(home, path):
+    require(path.is_relative_to(home) and '..' not in path.parts and str(path).isprintable())
+    secure_dir(home)
+    for folder in path.relative_to(home).parts[:-1]:
+        home = home / folder
+        secure_dir(home)
+    info = path.lstat()
+    require(info.st_uid == os.getuid() and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+            and not info.st_mode & 0o022 and info.st_size <= MAX_SIZE)
+
+
+def installed(home, folder, pattern):
+    base = home / folder
+    try:
+        secure_dir(base)
+        return sorted(base.glob(pattern))
+    except (OSError, ValueError):
+        return []
+
+
+def discover(home):
+    candidates = [('hermes', home/'.hermes/config.yaml'),
+                  ('opencode', home/'.config/opencode/opencode.json'),
+                  ('openclaw', home/'.openclaw/openclaw.json')]
+    for base in installed(home, '.hermes/profiles', '*'):
+        candidates.append(('hermes', base/'config.yaml'))
+    for base in installed(home, '.', '.openclaw-*'):
+        candidates.append(('openclaw', base/'openclaw.json'))
+    for var, name, suffix in [('HERMES_HOME','hermes','config.yaml'),
+                              ('XDG_CONFIG_HOME','opencode','opencode/opencode.json'),
+                              ('OPENCODE_CONFIG','opencode',''), ('OPENCLAW_CONFIG_PATH','openclaw','')]:
+        if os.environ.get(var):
+            path = Path(os.environ[var])/suffix
+            if path.name == {'hermes':'config.yaml','opencode':'opencode.json','openclaw':'openclaw.json'}[name]:
+                candidates.append((name,path))
+    extensions = {'continue':[], 'cline':[]}
+    for ide in ('.vscode', '.vscode-server', '.vscode-insiders', '.vscode-server-insiders', '.cursor', '.cursor-server'):
+        for name, ext in [('continue','continue.continue'),('cline','saoudrizwan.claude-dev')]:
+            for path in installed(home, ide+'/extensions', ext+'-*'):
+                try:
+                    safe_profile(home,path/'package.json')
+                except (OSError, ValueError):
+                    continue
+                extensions[name].append(ide)
+    if extensions['continue']:
+        directory = home/'.continue'
+        cfg = directory/'config.yaml'
+        candidates.append(('continue', cfg if os.path.lexists(cfg) else directory/'config.json'))
+    found = []
+    for name,path in dict.fromkeys(candidates):
+        try:
+            safe_profile(home,path)
+        except (OSError, ValueError):
+            continue
+        if name == 'opencode' and os.path.lexists(path.with_suffix('.jsonc')):
+            continue
+        found.append((name,path))
+    return found, extensions
+
+
+def status(port, key, method='GET', path='/v1/models', headers=None):
+    # Never use an inherited proxy, follow a redirect or print a response body.
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+    try:
+        root = Path(os.environ.get('DOT_HOME',Path.home()/'.local/share/dot061')).absolute()
+        runtime.connect_owned(conn,root,port)
+        conn.request(method, path, headers={**(headers or {}), 'Authorization':'Bearer '+key})
+        return conn.getresponse().status
+    except (OSError, http.client.HTTPException):
+        return 0
+    finally:
+        conn.close()
+
+
+def confirm(record, key):
+    # Only the agent sends a model request. The operator must also see its answer.
+    code = 'DOT071-' + secrets.token_hex(12)
+    print(f'Restart the selected client with the current {ENV} and select Dot / {MODEL}.')
+    name = record['client'].split('-')[0]
+    if name in ('hermes', 'opencode', 'openclaw'):
+        print(f'From the full distribution root: python3 -IB examples/clients071/with_key.py {name}')
+    elif name == 'continue':
+        print(f'Set {ENV} in the local Continue secret store. Do not paste the key into the configuration.')
+    print('In a new chat without tools, send: Reply exactly ' + code)
+    if input('Press Enter if the reply matches exactly; otherwise type no: ').strip():
+        return False
+    return status(record['port'], key, 'HEAD', '/v1/client-check',
+                  {'X-Dot-Client':record['client'], 'X-Dot-Check':code}) == 204
+
+
+def choose(found):
+    for index,(name,path) in enumerate(found,1):
+        print(f'{index}. {name}: {path}')
+    if len(found)==1:
+        return found if input('Apply changes? [y/N] ').strip().lower() in ('y','yes','\u0434','\u0434\u0430') else []
+    answer = input('Numbers separated by commas / all / skip [skip]: ').strip().lower()
+    if answer in ('all','\u0432\u0441\u0435','\u0432\u0441\u0451'):
+        return found
+    if answer in ('','skip','\u043f\u0440\u043e\u043f\u0443\u0441\u0442\u0438\u0442\u044c','\u043d\u0435\u0442'):
+        return []
+    indexes = [int(x) for x in re.split(r'[, ]+',answer)]
+    require(all(1 <= i <= len(found) for i in indexes))
+    return [v for i,v in enumerate(found,1) if i in indexes]
+
+
+def manual(port):
+    print(f'Chat Completions: http://127.0.0.1:{port}/v1, {MODEL}; key from {ENV}.')
+    print('X-Dot-Binding: unique chat ID. If unavailable, omit the header.')
+
+
+def cline_check(port, key):
+    # There is no supported on-disk SecretStorage editor. Do not silently
+    # replace the active model or claim ownership of a user's IDE settings.
+    print('Cline: manual setup verification only, no IDE changes or automatic rotation.')
+    if input('Verify a separate Cline profile? [y/N] ').strip().lower() not in ('\u0434\u0430','\u0434','y','yes'):
+        return False
+    client = 'cline-'+secrets.token_hex(12)
+    print('Select OpenAI Compatible in a separate profile; leave the current profile unchanged.')
+    print(f'http://127.0.0.1:{port}/v1, {MODEL}, key from secure IDE storage.')
+    print('Custom headers: X-Dot-Binding: dot-auto; X-Dot-Client: '+client)
+    ok = confirm({'client':client,'port':port},key)
+    print('Cline response verified; manage the profile manually.' if ok else
+          'Cline response not confirmed; remove the new profile in the IDE.')
+    return ok
+
+
+class Profiles:
+    def __init__(self, root, port, home, state):
+        self.root, self.port, self.home = root, port, home
+        self.registry = state/'profiles.json'
+        self.raw = read(self.registry) if os.path.lexists(self.registry) else None
+        self.records = parse(self.raw) if self.raw is not None else {}
+        for path, record in self.records.items():
+            require(api071.CLIENT.fullmatch(record['client']) and record['client'].split('-')[0] != 'cline'
+                    and type(record['port']) is int and 1 <= record['port'] <= 65535
+                    and Path(path).is_relative_to(home) and '..' not in Path(path).parts and path.isprintable())
+
+    def registered(self):
+        return [(record['client'].split('-')[0], Path(path)) for path,record in self.records.items()]
+
+    def change(self, name, path, remove):
+        safe_profile(self.home, path)
+        key = None if remove else api071.private_key(self.root/'key')
+        old = read(path)
+        mode = path.stat().st_mode & 0o777
+        records = self.records.copy()
+        record = records.get(str(path))
+        if record:
+            require(record['client'].startswith(name+'-'))
+            new = edit(old, path, record, MODELS, remove=True)
+            if not remove:
+                require(record['port']==self.port and confirm(record, key) and read(path)==old)
+                print(name, 'verified, already registered')
+                return
+            del records[str(path)]
+        else:
+            require(not remove)
+            record = {'client':name+'-'+secrets.token_hex(12), 'port':self.port}
+            new = edit(old, path, record, MODELS)
+            records[str(path)] = record
+        data = encode(records)
+        stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
+        backup = self.registry.parent/f'{stamp}-{name}-{secrets.token_hex(6)}.bak'
+        replace(backup, None, old)
+        require(read(backup)==old)
+        print('Private backup:', backup)
+        replace(path, old, new)
+        try:
+            require(read(path)==new)
+            if not remove:
+                require(confirm(record,key))
+            require(read(path)==new)
+            replace(self.registry, self.raw, data)
+        except BaseException:
+            try:
+                replace(path, new, old, mode)
+                require(read(path)==old and path.stat().st_mode & 0o777 == mode)
+                print(name, 'rollback verified')
+            except Exception:
+                print(name, 'rollback not confirmed: compare manually with backup', backup)
+            raise
+        self.raw, self.records = data, records
+        print(name, 'disconnected' if remove else 'response verified')
+
+    def rotate(self):
+        old = api071.private_key(self.root/'key')
+        fresh = secrets.token_hex(32)
+        pending = self.root/api071.PENDING
+        require(status(self.port,old)==200)
+        replace(pending, None, fresh.encode())
+        try:
+            status(self.port, old, 'POST', '/v1/credentials/rotate', {'X-Dot-Rotation':api071.proof(fresh)})
+        finally:
+            if os.path.lexists(pending) and read(pending) == fresh.encode():
+                pending.unlink()
+        current = api071.private_key(self.root/'key')
+        new_status, old_status = status(self.port,fresh), status(self.port,old)
+        if current != fresh or new_status != 200 or old_status != 401:
+            print('Rotation not confirmed. Check the queue, DOT_HOME, DOT_PORT and provider doctor; do not repeat requests.')
+            for name,path in self.registered():
+                print(name,path,'not verified')
+            return 1
+        print('New key accepted, old key rejected. Update your environment from DOT_HOME/key and restart clients.')
+        failed = False
+        for name,path in self.registered():
+            record = self.records[str(path)]
+            try:
+                safe_profile(self.home, path)
+                edit(read(path),path,record,MODELS,remove=True)
+                require(self.port==record['port'])
+                print(name,path)
+                require(confirm(record,current))
+                print(name,'new connection verified')
+            except (Exception, KeyboardInterrupt):
+                failed = True
+                print(name,path,'not confirmed; update the key reference, restart and verify using connect --'+name)
+        return int(failed)
+
+    def run(self, verb, selected):
+        if verb=='rotate-key':
+            return self.rotate()
+        remove = verb=='disconnect'
+        assisted = False
+        if remove:
+            found = self.registered()
+        else:
+            found, extensions = discover(self.home)
+            for name, locations in extensions.items():
+                if locations and (not selected or name in selected):
+                    print(name, 'IDE environment:', ', '.join(sorted(set(locations))))
+            if extensions['cline'] and (not selected or 'cline' in selected):
+                print('Cline: manual only (SecretStorage); see docs/clients071.md.')
+                assisted = 'cline' in selected
+        remove_all = remove and selected == {'all'}
+        if remove_all:
+            selected = set()
+        found = [(n,p) for n,p in found if not selected or n in selected]
+        missing = selected - {n for n,_ in found}
+        if assisted and cline_check(self.port,api071.private_key(self.root/'key')):
+            missing.discard('cline')
+        if missing:
+            print('Supported profiles not found:', ', '.join(sorted(missing)))
+        if not found:
+            if not remove and not assisted:
+                manual(self.port)
+            elif remove:
+                print('No managed connections.')
+            return int(bool(missing) and not remove)
+        print('Disconnect Dot:' if remove else 'Set up Dot and send one test request from each selected client:')
+        chosen = choose(found)
+        if remove_all and chosen != found:
+            print('Removal cancelled: select all managed connections to proceed.')
+            return 1
+        if chosen and not remove:
+            require(status(self.port,api071.private_key(self.root/'key'))==200)
+        failed = bool(missing and not remove)
+        for name,path in chosen:
+            try:
+                print('Profile:',name,path)
+                self.change(name,path,remove)
+            except ModuleNotFoundError:
+                print(name,path,'YAML parsing unavailable; use an environment with PyYAML.')
+                failed = True
+            except Exception:
+                print(name,path,'not confirmed: check format, permissions, conflicts and client response.')
+                failed = True
+        return int(failed)
+
+
+def main(argv):
+    if argv != ['disconnect','--all'] and (not argv or argv[0] not in ('connect','disconnect','rotate-key') or (
+            argv[0]=='rotate-key' and len(argv)>1) or any(arg not in ['--'+n for n in NAMES] for arg in argv[1:])):
+        print('connect | disconnect [--hermes --opencode --openclaw --cline --continue] | rotate-key')
+        return 2
+    try:
+        home = Path.home()
+        root = Path(os.environ.get('DOT_HOME',home/'.local/share/dot061')).absolute()
+        port = int(os.environ.get('DOT_PORT','18861'))
+        secure_dir(root,private=True)
+        require(1 <= port <= 65535 and read(root/'owner')==b'dot061')
+        state = root/'clients071'
+        state.mkdir(mode=0o700,exist_ok=True)
+        secure_dir(state,private=True)
+        fd = os.open(state,os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            return Profiles(root,port,home,state).run(argv[0],{arg[2:] for arg in argv[1:]})
+        finally:
+            os.close(fd)
+    except (Exception, KeyboardInterrupt):
+        print('Stopped: check private DOT_HOME, provider status, versions and profile selection.')
+        return 1
+
+
+if __name__ == '__main__':
+    from provider061.setup071 import interactive
+    if not interactive() or not os.getuid() or os.getuid() != os.geteuid():
+        raise SystemExit('Use the owner’s foreground terminal without sudo.')
+    raise SystemExit(main(sys.argv[1:]))

@@ -1,0 +1,8 @@
+# Use in a disposable project. Supply OPENAI_API_KEY via the environment.
+openai-api-base: http://127.0.0.1:18861/v1
+model: openai/astra-6.2-ultra
+weak-model: openai/astra-6.2-ultra
+chat-mode: ask
+auto-commits: false
+check-update: false
+analytics: false

@@ -1,4 +1,4 @@
-# Configured projects in 0.7.0
+# Configured projects in 0.7.1
 
 Use the full checkout or preview tarball, Linux, Python 3.11+, Git and a trusted local Docker Engine with cgroup limits. No model or account is required for the offline example. There is no host command fallback. A task has one ordered plan: freeze selected Git inputs, optionally reproduce the failure, run an executor, check its changes, replay the patch and repeat the checks. The original is never written by the runner.
 

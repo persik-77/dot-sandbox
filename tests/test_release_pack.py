@@ -49,6 +49,7 @@ class ReleasePack(unittest.TestCase):
                          {p.name: p.read_bytes() for p in second.iterdir()})
         self.assertEqual(sorted(p.name for p in first.iterdir()),
                          ['dot-sandbox-linux-amd64.zip', 'dot-sandbox-linux-arm64.zip', 'manifest.json'])
+        self.assertTrue({'security071.py','security071_mcp.py'} <= pack.FILES)
         hashes = {}
         for arch in ('amd64', 'arm64'):
             path = first / f'dot-sandbox-linux-{arch}.zip'
@@ -68,9 +69,9 @@ class ReleasePack(unittest.TestCase):
             self.assertTrue((dest / 'dot-sandbox').stat().st_mode & 0o100)
         self.assertEqual(hashes['amd64'], hashes['arm64'])
         self.assertEqual(json.loads((first / 'manifest.json').read_bytes()),
-                         dict(version='0.7.0', revision=self.rev, settings_schema=1, sha256=hashes))
+                         dict(version='0.7.1', revision=self.rev, settings_schema=1, sha256=hashes))
         self.assertEqual((ROOT/'VERSION').read_text().strip(), pack.VERSION)
-        self.assertIn(b'Dot Sandbox 0.7.0\'', self.files['dot.py'])
+        self.assertIn(b'Dot Sandbox 0.7.1\'', self.files['dot.py'])
 
     def test_reject_missing_or_linked_input(self):
         for mode in ('120000', '160000'):

@@ -73,6 +73,8 @@ def load_profile(path):
     inc, approved = obj["include"], obj["approved_revision"]
     if not isinstance(inc, list) or not 1 <= len(inc) <= 64 or not all(map(safe_path, inc)):
         raise ValueError("Specify 1–64 explicit eligible paths; no project-root selection or globs")
+    for name in inc:
+        policy.scan(name.encode())
     if not isinstance(approved, str) or not OID.fullmatch(approved):
         raise ValueError("Set approved_revision to the full commit hash after reviewing its selected bytes")
     return repo, store, sorted(set(inc)), approved
@@ -146,7 +148,7 @@ def committed_sources(repo, revision, includes):
         except ValueError:
             omit("binary_or_invalid_utf8")
             continue
-        policy.scan(blob)
+        policy.scan_file(name, blob)
         total += len(blob)
         if total > MAX_TOTAL or len(files) >= MAX_FILES:
             raise ValueError("Selected source exceeds the snapshot size or file-count limit")
@@ -254,10 +256,10 @@ def open_member(root, name, limit):
         leaf = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
         with os.fdopen(leaf, "rb") as stream:
             meta = os.fstat(stream.fileno())
-            if not stat.S_ISREG(meta.st_mode) or meta.st_size > limit:
+            if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1 or meta.st_size > limit:
                 raise ValueError("Invalid snapshot member")
             data = stream.read(limit + 1)
-            if len(data) > limit:
+            if len(data) > limit or len(data) != meta.st_size or os.fstat(leaf).st_ctime_ns != meta.st_ctime_ns:
                 raise ValueError("Snapshot member exceeds size limit")
             return data
     finally:
@@ -276,11 +278,19 @@ def selected_snapshot(config):
     return snapshot
 
 
+def snapshot_id(entries):
+    return digest(json.dumps(entries, sort_keys=True, separators=(',', ':')).encode())
+
+
 def arm(root):
     manifest = json.loads(open_member(root, "manifest.json", MAX_MANIFEST))
     if (manifest["version"] != 1 or not OID.fullmatch(manifest["revision"])
             or not 1 <= len(manifest["files"]) <= MAX_FILES):
         raise ValueError("Invalid snapshot manifest")
+    if manifest.get('source') == 'selection071' and (
+            snapshot_id(manifest['files']) != manifest['revision'] or
+            manifest['include'] != [item['path'] for item in manifest['files']]):
+        raise ValueError('Reviewed selection changed')
     files, total = {}, 0
     for entry in manifest["files"]:
         name = entry["path"]
@@ -293,6 +303,7 @@ def arm(root):
         total += len(data)
         if total > MAX_TOTAL:
             raise ValueError("Snapshot exceeds size limit")
+        policy.scan_file(name, data)
         files[name] = text_source(data)
     return manifest["revision"], files
 

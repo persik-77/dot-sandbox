@@ -1,0 +1,174 @@
+"""Read-only discovery in Provider's own Chrome context. Never pick by focus."""
+import asyncio
+import hashlib
+import os
+import re
+import socket
+import stat
+import tempfile
+import time
+
+DOT = re.compile(r'https://chatgpt\.com/dots/(?:[a-zA-Z0-9_-]{64}~[a-zA-Z0-9_-]{32}|[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*)/?')
+PROFILE = '[data-testid=profile-button],[data-testid=accounts-profile-button],button[aria-label="Open profile menu"][aria-haspopup=menu]'
+LOGIN = '[data-testid=login-button],input[type=password]'
+STOP = '[data-testid=stop-button],[data-testid=composer-stop-button]'
+HISTORY = 'article,[role=article],[data-message-author-role],[data-message-id]'
+# Treat only the exact, fixed onboarding transcript as empty. Re-evaluate
+# synchronously at both fill and submit so a new message invalidates it.
+HAS_HISTORY = r"""selector=>{
+    const nodes=[...document.querySelectorAll(selector)];
+    if (!nodes.length) return false;
+    const text=["Dots is in preview and can make mistakes. Check key details before letting your dot take actions. Control which apps your dot can access proactively in settings.", "Hi! I'm your dot, an AI assistant. I can spot ways to help before you ask and learn to get work done your way.", "Want to give me a name?", "I’ll start looking for ways to help. Anything top of mind?"];
+    const clean=e=>e.innerText.replace(/\s+/g,' ').trim();
+    if (nodes.length!==7 || nodes.some(e=>e.hasAttribute('data-message-author-role')) ||
+        !nodes[0].matches('div[data-content-search-unit-key][data-message-id]') || clean(nodes[0])!==text[0]) return true;
+    for (let i=1;i<=3;i++) {
+        const article=nodes[2*i-1], body=nodes[2*i];
+        if (!article.matches('article[data-dot-message=true][data-message-id]') ||
+            !body.matches('[data-markdown-copy-link-urls][data-message-id]') || !article.contains(body) ||
+            clean(article)!=='dot '+text[i] || clean(body)!==text[i]) return true;
+    }
+    return false;
+}"""
+EMPTY = '''e=>{
+    if(e instanceof HTMLTextAreaElement) return e.value==='';
+    if(!e.isContentEditable || e.textContent || e.querySelector('[contenteditable=false]'))return false;
+    // A single placeholder break inside an otherwise empty paragraph is not a draft.
+    return !e.children.length || (e.children.length===1 && (e.firstElementChild.matches('br') ||
+        (e.firstElementChild.matches('p,div') && (!e.firstElementChild.children.length ||
+        (e.firstElementChild.children.length===1 && e.firstElementChild.firstElementChild.matches('br'))))));
+}'''
+REMOVE = ('[data-testid=remove-file],[data-testid=remove-attachment],'
+          'button[aria-label="Remove file"],button[aria-label="Remove attachment"]')
+
+# Also used inside the synchronous fill/click and response observer. A background
+# tab must have positive auth evidence; foreground alone never grants a binding.
+CHECK = '''(url, bound, reading=false) => {
+    const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible';
+    const any=q=>[...document.querySelectorAll(q)].some(visible);
+    if(location.href!==url || any('%s') || (!reading && any('%s'))) return false;
+    if(bound) return any('%s');
+    return document.hasFocus() && !document.hidden;
+}''' % (LOGIN, STOP, PROFILE)
+
+
+def digest(url):
+    return hashlib.sha256(hashlib.sha256(url.encode()).hexdigest().encode()).hexdigest()
+
+
+def private(path):
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
+            info = os.fstat(f.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                    or info.st_mode & 0o077 or info.st_size > 1024):
+                raise ValueError('Unsafe binding file')
+            return f.read(1025).decode('ascii')
+    except FileNotFoundError:
+        return None
+
+
+def saved(root):
+    pin = private(root/'transport-target')
+    url = private(root/'browser-target071')
+    if pin is not None and not re.fullmatch('[a-f0-9]{64}', pin):
+        raise ValueError('Invalid transport pin')
+    if url is not None and (not DOT.fullmatch(url) or pin and digest(url) != pin):
+        raise ValueError('Invalid browser binding')
+    return url, pin
+
+
+def remember(root, url):
+    existing, pin = saved(root)
+    if not DOT.fullmatch(url) or (pin and digest(url) != pin) or (existing and existing != url):
+        raise ValueError('Wrong Dot parent')
+    if existing is None:
+        with tempfile.NamedTemporaryFile(dir=root, delete=False) as f:
+            try:
+                f.write(url.encode('ascii'))
+                f.flush()
+                os.fsync(f.fileno())
+                os.replace(f.name, root/'browser-target071')
+            finally:
+                if os.path.exists(f.name):
+                    os.unlink(f.name)
+
+
+def unique(context):
+    pages = [p for p in context.pages if not p.is_closed() and p.url.startswith('https://chatgpt.com/dots/')]
+    return pages[0] if len(pages) == 1 and DOT.fullmatch(pages[0].url) else None
+
+
+async def discover(driver, root, *, timeout=300, notify=None):
+    from playwright.async_api import Error
+    url, pin = saved(root)
+    since = start = time.monotonic()
+    driver.fresh = not pin
+    candidate = None
+    while time.monotonic() - start < timeout:
+        if not driver.context.pages:
+            raise RuntimeError('Chrome closed')
+        page = unique(driver.context)
+        current = None
+        if page and (not url or page.url == url) and (not pin or digest(page.url) == pin):
+            driver.page, driver.url = page, page.url
+            driver.bound_page = page
+            try:
+                await driver.probe()
+                if driver.available() and page.url == driver.url and unique(driver.context) is page:
+                    current = (page, driver.url)
+            except Error:
+                pass  # navigation during login, never mutate the page
+        now = time.monotonic()
+        if current != candidate:
+            candidate, since = current, now
+        elif current and now - since >= 1:
+            remember(root, current[1])
+            driver.binding_root = root
+            return
+        if notify and (not url or now - start > 8):
+            notify()
+            notify = None
+        await asyncio.sleep(.25)
+    raise TimeoutError('Sign-in required: open only the dedicated Dot with an empty composer')
+
+
+async def connect(driver, root):
+    # The supervisor owns the display and viewer. Do not bind the API until it
+    # has revoked access. The service/recovery path never requests a viewer.
+    fd = os.environ.pop('DOT071_SIGNIN_FD', None)
+    channel = socket.socket(fileno=int(fd)) if fd else None
+    unattended = os.environ.pop('DOT071_RESTORE_ONLY', '') == '1'
+    try:
+        url, pin = saved(root)
+        if unattended and not url:
+            raise TimeoutError('No saved Dot')
+        context = driver.context
+        if not any(p.url.startswith('https://chatgpt.com/dots/') for p in context.pages):
+            page = next((p for p in context.pages if p.url == 'about:blank'), None) or await context.new_page()
+            await page.goto(url or 'https://chatgpt.com/', wait_until='commit', timeout=30000)
+
+        def prompt():
+            if channel:
+                channel.sendall(b'L')
+            else:
+                print('Sign in and open only the ' + ('previously paired' if pin or url else 'fresh dedicated')
+                      + ' Dot with an empty composer. Detection is automatic.', flush=True)
+
+        await discover(driver, root, timeout=40 if unattended else 340,
+                       notify=None if unattended else prompt)
+        if channel:
+            channel.sendall(b'R')
+            channel.setblocking(False)
+            if await asyncio.wait_for(asyncio.get_running_loop().sock_recv(channel, 1), 15) != b'K':
+                raise RuntimeError('Sign-in cancelled')
+        await driver.probe()
+        if not driver.available():
+            raise RuntimeError('Binding changed')
+    except TimeoutError:
+        if channel:
+            channel.sendall(b'X')
+        raise
+    finally:
+        if channel:
+            channel.close()

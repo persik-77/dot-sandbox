@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess as sp
+import sys
 import tempfile
 import time
 
@@ -31,8 +32,11 @@ def _sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def _check_source(body):
-    policy.scan(body)
+def _check_source(body, path=None):
+    if path is None:
+        policy.scan(body)
+    else:
+        policy.scan_file(path, body)
     require(not re.search(rb'(?im)^\s*[A-Z0-9_]*(?:API[_-]?KEY|ACCESS[_-]?TOKEN|PASSWORD|CLIENT[_-]?SECRET|BOT[_-]?TOKEN)\s*[:=]\s*\S+', body))
 
 
@@ -61,7 +65,7 @@ def _folder_snapshot(plan, deadline):
                 require(len(body) == info.st_size and after.st_ctime_ns == info.st_ctime_ns)
         finally:
             os.close(fd)
-        _check_source(body)
+        _check_source(body, path)
         remaining -= len(body)
         files[path] = (body, bool(info.st_mode & 0o111))
     for path in plan['create']:
@@ -78,7 +82,7 @@ def _folder_snapshot(plan, deadline):
         identity = b'Sandbox <snapshot@example.invalid> 1000000000 +0000'
         raw = (b'tree ' + tree + b'\nauthor ' + identity + b'\ncommitter ' + identity +
                b'\n\nFolder snapshot\n')
-        commit = _git(work, 'hash-object', '-w', '-t', 'commit', '--stdin',
+        commit = _git(work, 'hash-object', '-t', 'commit', '--stdin',
                       data=raw, deadline=deadline).decode().strip()
     return commit, frozen
 
@@ -94,14 +98,10 @@ def _snapshot(plan, deadline=None):
     files = {}
     total = 0
     for path in plan['files']:
-        dest = repo/path
-        require(dest.resolve(strict=True) == dest)
-        info = dest.lstat()
-        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
-        body = core.bounded_read(dest, box061.MAX_BYTES - total)
-        _check_source(body)
+        body, mode, _ = policy.read_member(repo, path)
+        require(len(body) <= box061.MAX_BYTES - total)
+        _check_source(body, path)
         total += len(body)
-        mode = bool(info.st_mode & 0o111)
         oid = _patch._blob_id(body, len(commit))
         expected = (b'100755' if mode else b'100644') + b' blob ' + oid + b'\t' + path.encode() + b'\0'
         require(_git(repo, 'ls-tree', '-z', commit, '--', path, deadline=deadline) == expected)
@@ -136,6 +136,8 @@ def configure(raw, config_path, state_root, profile, mode):
         plan.setdefault(key, [])
     for key in ('files', 'editable', 'create'):
         a032._names(plan[key], scope=True)
+        for path in plan[key]:
+            policy.scan_file(path, b'')
     require(set(plan['editable']) <= set(plan['files']) and (plan['editable'] or plan['create']))
     require(not set(plan['files']).intersection(plan['create']))
     a032._check_tree(tuple(plan['files'] + plan['create']), ())
@@ -241,6 +243,8 @@ def _replay(plan, original, candidate, deadline=None):
 
 
 def _export(directory, tid, report, patch, log):
+    policy.patch_scan(patch)
+    policy.scan(log, path='tests.log')
     root = core.private(directory/'exports')
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         stage = Path(tmp)
@@ -263,9 +267,11 @@ def _validate(directory, tid, expected):
     def read(name):
         return core.bounded_read(root/name, policy.MAX_FILE, owner=os.getuid(), private_file=True)
     report = json.loads(read('result.json'))
+    patch, log = read('changes.patch'), read('tests.log')
+    policy.patch_scan(patch)
+    policy.scan(log, path='tests.log')
     require(report['task_id'] == tid and digest(report) == expected and
-            _sha(read('changes.patch')) == report['patch_sha256'] and
-            _sha(read('tests.log')) == report['log_sha256'])
+            _sha(patch) == report['patch_sha256'] and _sha(log) == report['log_sha256'])
 
 
 def verified(directory, tid, events):
@@ -356,6 +362,15 @@ def _run(db, directory, tid, share=False):
         goal = core.bounded_read(directory/'goals'/(tid+'.txt'), 16384, private_file=True).decode()
         require([e.payload['goal_digest'] for e in events if e.kind == 'LOCAL_GOAL_PINNED'] ==
                 [a021.parse_goal(goal).goal_digest])
+        policy.scan(goal.encode())
+        if share:
+            from security071 import review_blobs
+            require(sys.stdin.isatty() and sys.stdout.isatty())
+            print('Direct Dot task:', tid, 'goal:', json.dumps(goal), 'create:', json.dumps(plan['create']))
+            reviewed = review_blobs(plan['source'], original, required=plan['files'], profile='autopilot',
+                                    editable=plan['editable'], checks=[c['id'] for c in plan['checks']],
+                                    recipient='Dot-Direct:'+plan['display_hash'])
+            require(reviewed.files == original)
         while attempts < plan['attempts']:
             active()
             move(State.PREPARING, approval_required=False, retry_authorized=bool(attempts))
@@ -374,6 +389,8 @@ def _run(db, directory, tid, share=False):
             else:
                 files = box061.run(plan, original, deadline, request=request)
             candidate = _patch.freeze(files, box061.MAX_BYTES)
+            for name, body, _ in candidate:
+                policy.scan_file(name, body)
             phase = 'verification'
             frozen = dict(writers_stopped=True, frozen=True)
             move(State.VERIFYING, 'PROJECT_ACK', {'attempt_id': attempt_id,
@@ -389,7 +406,8 @@ def _run(db, directory, tid, share=False):
             report = dict(task_id=tid, attempt_id=attempt_id, attempts=attempts, changed=changed,
                           plan_digest=digest(plan), candidate_digest=_patch.fingerprint(candidate),
                           commit=plan['commit'], image=plan['image'], patch_sha256=_sha(patch),
-                          log_sha256=_sha(data), at_ms=release._clock(), version='0.7.0')
+                          log_sha256=_sha(data), at_ms=release._clock(),
+                          version=(Path(__file__).resolve().parents[1]/'VERSION').read_text().strip())
             phase = 'export'
             _export(directory, tid, report, patch, data)
             active()

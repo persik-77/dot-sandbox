@@ -51,7 +51,7 @@ def main(argv):
         sp.run([sys.executable,"-IB",str(projects.ROOT/"dot.py"),*cmd])
     while True:
         keys = sorted(path.stem for path in projects.profiles().glob("*.json") if not path.is_symlink())
-        print("╭─ DOT SANDBOX 0.7.0 ───────────────────╮")
+        print("╭─ DOT SANDBOX 0.7.1 ───────────────────╮")
         key = keys[index%len(keys)] if keys else None
         for k in keys:
             print("●" if k==key else "○",safe(k),safe(projects.profile(k)["profile"]))
