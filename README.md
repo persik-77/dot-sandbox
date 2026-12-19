@@ -2,7 +2,7 @@
 
 Use ChatGPT Dot from your coding agent, test a fix in an isolated copy of your project, or queue tasks with Autopilot. **You choose what to install and which changes to keep.**
 
-Independent project, not affiliated with OpenAI. [Latest release](https://github.com/persik-77/dot-sandbox/releases/latest) · [Requirements](#requirements) · [Troubleshooting](#troubleshooting)
+Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI. [Latest release](https://github.com/persik-77/dot-sandbox/releases/latest) · [Requirements](#requirements) · [Troubleshooting](#troubleshooting)
 
 ## Install with ChatGPT or Claude
 
