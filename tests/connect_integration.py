@@ -115,6 +115,18 @@ class ConnectTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix='dot-connect-test-')
         self.addCleanup(self.tmp.cleanup)
         path = Path(self.tmp.name)
+        # These tests exercise the Core ZIP connector, not the unprivileged
+        # full-source wizard. Use exactly the Core release selection.
+        package = runpy.run_path(str(ROOT / 'release_pack.py'))
+        core = path / 'core'
+        for name in sorted(package['FILES']):
+            target = core / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, target)
+            target.chmod(0o700 if name in ('dot', 'dot-sandbox', 'run.sh') else 0o600)
+        old = DOT[-2]
+        self.addCleanup(DOT.__setitem__, -2, old)
+        DOT[-2] = str(core / 'dot.py')
         fake = path / 'tunnel-client'
         fake.write_text(MOCK)
         fake.chmod(0o700)
