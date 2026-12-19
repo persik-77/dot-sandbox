@@ -16,6 +16,8 @@ class TestHermes(base.Local):
     self.assertIn('reasoning_effort='+level+'.',prompt)
     self.assertIn('opaque',prompt)
     self.assertNotIn('entire payload verbatim',prompt)
+    self.assertIn('relevant context',prompt)
+    self.assertNotIn('Omit only the outer JSON wrapper',prompt)
     self.assertEqual(json.loads(prompt.split('literal |. ',1)[1])['messages'][0]['content'],msg)
  async def test_bad_payload(self):
   self.driver.helper='ERROR';self.driver.answer='The enclosed JSON contains invalid escapes such as private. No helper was launched.'
