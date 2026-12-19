@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src wss://*.lhr.life wss://*.localhost.run wss://*.lhr.rocks; img-src blob:; base-uri 'none'; form-action 'none'">
+<title>Dot · Private sign-in</title>
+<style>
+body{margin:0;background:#111720;color:white;font:16px system-ui;text-align:center}
+p{margin:.5rem}button,input{font:inherit;border:0;border-radius:.5rem;background:#283546;color:white;padding:.65rem;margin:.2rem}
+#start{background:#166a56}canvas{width:100%;height:auto;touch-action:pinch-zoom;cursor:crosshair;outline:none}
+input{width:7em}#tools{position:sticky;bottom:0;background:#111720}
+</style></head>
+<body>
+<p id="status">Private VPS desktop · only open a link from your own setup terminal.</p>
+<button id="start" disabled>Open private Chrome</button>
+<canvas width="1600" height="1000" tabindex="0" hidden></canvas>
+<div id="tools" hidden>
+<input type="password" placeholder="Keyboard" aria-label="Virtual keyboard" autocomplete="off" autocapitalize="off" spellcheck="false">
+<button data-code="65288">⌫</button><button data-code="65289">Tab</button><button data-code="65293">Enter</button>
+<button data-code="65307">Esc</button><button id="exit">Close</button>
+<p>Tap a field, then Keyboard. Swipe to scroll. Pinch or rotate to zoom.</p>
+</div>
+<script>
+'use strict';
+(() => {
+  const secret = location.hash.slice(1);
+  history.replaceState(null, '', location.pathname);
+  const match = /^([a-z0-9][a-z0-9-]{0,62}\.(?:lhr\.life|app\.lhr\.life|localhost\.run|lhr\.rocks)):([A-Za-z0-9_-]{43})$/.exec(secret);
+  if (!match || top !== self || !isSecureContext || !crypto.subtle) return;
+  const el = q => document.querySelector(q);
+  const start = el('#start'), status = el('#status'), tools = el('#tools'), canvas = el('canvas');
+  const keys = el('input'), ctx = canvas.getContext('2d');
+  const iv = (direction,index) => {
+    const bytes = new DataView(new ArrayBuffer(12));
+    bytes.setUint32(0,direction); bytes.setUint32(8,index);
+    return {name:'AES-GCM',iv:bytes};
+  };
+  let socket, box, poll, watchdog, ended = false, rx = 0, tx = 1, queue = Promise.resolve();
+  function close() {
+    if (ended) return;
+    ended = true; clearTimeout(poll); clearTimeout(watchdog);
+    canvas.hidden = tools.hidden = start.hidden = true;
+    ctx.clearRect(0,0,1600,1000); keys.value = '';
+    status.textContent = 'Viewer closed. Check your setup terminal.';
+    socket?.close();
+  }
+  function send(type=0,x=0,y=0) {
+    if (ended || !box) return;
+    const bytes = new DataView(new ArrayBuffer(9));
+    bytes.setUint8(0,type); bytes.setUint32(1,x); bytes.setUint32(5,y);
+    queue = queue.then(async () => {
+      if (!ended) socket.send(await crypto.subtle.encrypt(iv(0,tx++),box,bytes));
+    }).catch(close);
+  }
+  async function receive(data) {
+    if (ended || !(data instanceof ArrayBuffer) || data.byteLength>3000000) throw Error();
+    clearTimeout(watchdog); watchdog = setTimeout(close,12000);
+    if (!box) {
+      if (data.byteLength !== 32) throw Error();
+      const raw = Uint8Array.from(atob(match[2].replace(/-/g,'+').replace(/_/g,'/')+'='),ch=>ch.charCodeAt(0));
+      const key = await crypto.subtle.importKey('raw',raw,'HKDF',false,['deriveKey']);
+      const salt = new Uint8Array(64); salt.set(new Uint8Array(data)); crypto.getRandomValues(salt.subarray(32));
+      box = await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:new TextEncoder().encode('dot-view-071')},
+        key,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+      const proof = new Uint8Array(48); proof.set(salt.subarray(32));
+      proof.set(new Uint8Array(await crypto.subtle.encrypt(iv(0,0),box,new Uint8Array())),32);
+      socket.send(proof); send(); return;
+    }
+    const frame = await crypto.subtle.decrypt(iv(1,rx++),box,data);
+    if (frame.byteLength) {
+      const image = await createImageBitmap(new Blob([frame],{type:'image/jpeg'}));
+      if (!ended) {
+        ctx.drawImage(image,0,0); canvas.hidden = tools.hidden = false;
+        status.textContent = 'Sign in and open your dedicated Dot. Detection is automatic.';
+      }
+      image.close();
+    }
+    poll = setTimeout(send,240);
+  }
+  start.disabled = false;
+  start.onclick = e => {
+    if (!e.isTrusted || socket) return;
+    start.hidden = true; status.textContent = 'Connecting…';
+    socket = new WebSocket('wss://'+match[1]+'/view'); socket.binaryType = 'arraybuffer';
+    socket.onclose = socket.onerror = close;
+    let input = Promise.resolve();
+    socket.onmessage = e => { input = input.then(()=>receive(e.data)).catch(close); };
+    watchdog = setTimeout(close,12000);
+  };
+  const position = e => {
+    const r = canvas.getBoundingClientRect();
+    return [Math.floor((e.clientX-r.left)*1600/r.width), Math.floor((e.clientY-r.top)*1000/r.height)];
+  };
+  let down;
+  canvas.onpointerdown = e => { down = e.isPrimary ? e.clientY : null; };
+  canvas.onpointercancel = () => { down = null; };
+  canvas.onpointerup = e => {
+    if (down == null) return;
+    const dy = down-e.clientY; down = null;
+    send(Math.abs(dy)<12 ? 2 : dy>0 ? 4 : 3,...position(e));
+  };
+  canvas.onwheel = e => { if (!e.ctrlKey) { e.preventDefault(); send(e.deltaY>0?4:3,...position(e)); } };
+  const special = {Enter:65293,Tab:65289,Backspace:65288,Escape:65307,ArrowLeft:65361,ArrowUp:65362,ArrowRight:65363,ArrowDown:65364,Delete:65535};
+  const text = s => { for(const ch of s){const v=ch.codePointAt(0); if(v>=32)send(1,v>255?0x1000000+v:v);} };
+  window.addEventListener('keydown',e=>{
+    if (!box || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (special[e.key]) { e.preventDefault(); send(1,special[e.key]); }
+    else if (e.target!==keys && [...e.key].length===1) { e.preventDefault(); text(e.key); }
+  });
+  keys.oninput = () => { text(keys.value); keys.value=''; };
+  keys.onbeforeinput = e => { if (e.inputType==='deleteContentBackward') {e.preventDefault();send(1,65288);} };
+  for(const button of document.querySelectorAll('[data-code]')) button.onclick=()=>send(1,+button.dataset.code);
+  el('#exit').onclick = close;
+  window.addEventListener('pagehide',close);
+})();
+</script></body></html>
