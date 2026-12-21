@@ -6,21 +6,23 @@ On any indeterminate result the caller must quarantine the draft, not retry it.
 """
 
 import asyncio
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, contextmanager
+from contextvars import ContextVar
 
 from vision070_https import VisionError
 
 TIMEOUT_MS = 15_000
 _EDITOR = 'textarea:visible,[contenteditable=true]:visible'
-_ROOT = 'form,[data-testid="composer"],[data-testid="composer-root"]'
+_ROOT = ('form,[data-testid="composer"],[data-testid="composer-root"],'
+         'div[data-composer-body],div[data-composer-footer-responsive][data-composer-rows]:not([data-composer-body] *)')
 _CARD = ('[data-testid="composer-attachment"],[data-testid="attachment"],'
-         '[data-testid="attachment-preview"],[data-testid="file-preview"],[data-attachment]')
+         '[data-testid="attachment-preview"],[data-testid="file-preview"],[data-attachment],[data-composer-attachments-row] > div')
 _BUTTON = ('button[type=button]:is([data-testid="attach-button"],'
            '[data-testid="composer-attach-button"],[aria-label="Attach files"],'
-           '[aria-label="Upload files"],[aria-label="\u041f\u0440\u0438\u043a\u0440\u0435\u043f\u0438\u0442\u044c \u0444\u0430\u0439\u043b\u044b"])')
+           '[aria-label="Add files and more"],[aria-label="Upload files"],[aria-label="Прикрепить файлы"])')
 
 # Read only the current composer, returning no draft text, DOM or conversation.
-_STATE = """({root, edit, url, scope, card, names, picker, control, types}) => {
+_STATE = """({root, edit, url, scope, card, names, picker, control, types, lease, nativePicker, proof}) => {
     function visible(el) {
         if (!el.getClientRects().length || el.offsetWidth < 1 || el.offsetHeight < 1) return false;
         for (let e = el; e; e = e.parentElement) {
@@ -34,12 +36,20 @@ _STATE = """({root, edit, url, scope, card, names, picker, control, types}) => {
     if (location.href !== url || !edit.isConnected || edit.closest(scope) !== root ||
         editors.length !== 1 || editors[0] !== edit || edit.matches(':disabled,[readonly]')) return 'wrong';
     const files = [...root.querySelectorAll('input[type=file]')];
+    if (nativePicker) {
+        const native = document.querySelectorAll('input[type=file]');
+        if (!lease || native.length !== 1 || native[0] !== picker || files.length ||
+            !picker.matches('input[data-role=file-input]') || picker.form ||
+            !edit.matches('[data-composer-markdown]') || !root.matches('[data-composer-body]')) return 'wrong';
+        files.push(picker);
+    }
     const cards = [...root.querySelectorAll(card)];
     const busy = '[aria-busy=true],[role=progressbar],progress,[data-state=uploading],[data-status=uploading]';
     const errors = '[role=alert],[data-state=error],[data-status=error],[data-status=failed],[aria-invalid=true]';
     if (root.matches(errors) || [...root.querySelectorAll(errors)].some(visible)) return 'error';
     if (root.matches(busy) || [...root.querySelectorAll(busy)].some(visible)) return 'waiting';
     if (!names) {
+        if (lease && !(lease.canAttach ? lease.canAttach(edit) : lease.owns?.(edit))) return 'wrong';
         if (cards.length || files.some(f => f.files.length)) return 'dirty';
         if (control && (!visible(control) || !root.contains(control) ||
             control.matches(':disabled,[aria-disabled=true]'))) return 'wrong';
@@ -48,7 +58,7 @@ _STATE = """({root, edit, url, scope, card, names, picker, control, types}) => {
         if (picker && picker.accept.trim()) {
             const accept = picker.accept.toLowerCase().split(',').map(s => s.trim());
             if (!types.every(([mime,ext]) => accept.some(a =>
-                ['*/*','image/*',mime,ext].includes(a) || (mime === 'image/jpeg' && a === '.jpeg'))))
+                ['*/*',mime.split('/')[0]+'/*',mime,ext].includes(a) || (mime === 'image/jpeg' && a === '.jpeg'))))
                 return 'wrong';
         }
         return 'clean';
@@ -61,15 +71,47 @@ _STATE = """({root, edit, url, scope, card, names, picker, control, types}) => {
     for (let i=0; i<cards.length; ++i) {
         const c = cards[i];
         if (!visible(c)) return 'waiting';
+        if (c.matches('[data-composer-attachments-row] > div')) {
+            // Native progress is aria-hidden. A loaded local preview alone
+            // is not proof: observe a complete progress cycle on this card.
+            if (!root.matches('[data-composer-body]') || c.querySelector(errors)) return 'wrong';
+            if (c.querySelector(busy+', [role=status]') || (proof && !proof.seen(c))) return 'waiting';
+            const img=c.querySelector('img'), buttons=c.querySelectorAll('button');
+            if (!img || !img.complete || !img.naturalWidth || !visible(img)) return 'waiting';
+            if (c.querySelectorAll('img').length!==1 || buttons.length!==2 ||
+                !buttons[0].contains(img) || img.alt!==names[i] || buttons[0].ariaLabel!==names[i] ||
+                buttons[1].ariaLabel!=='Remove '+names[i] || c.querySelector('button:disabled,[aria-disabled=true]')) return 'wrong';
+            continue;
+        }
         const states = [c.dataset.status, c.dataset.state].filter(Boolean);
         if (!states.length || !states.every(s => ['ready','complete','completed','uploaded','success'].includes(s)))
             return 'waiting';
         const labels = [c, ...c.querySelectorAll('img,[title],[aria-label]')].filter(visible)
             .flatMap(el => [el.title, el.alt, el.getAttribute('aria-label')]);
-        if (![...labels, ...c.innerText.split('\\n')].some(s => s && s.trim() === names[i])) return 'wrong';
+        const identities = new Set([...labels, ...c.innerText.split('\\n')]
+            .filter(Boolean).map(s => s.trim()).filter(s => names.includes(s)));
+        if (identities.size !== 1 || !identities.has(names[i])) return 'wrong';
     }
     return 'confirmed';
 }"""
+
+
+class PickerRefused(VisionError):
+    """The picker refused this batch before any file handoff."""
+
+
+_lease = ContextVar('composer_lease', default=None)
+
+
+@contextmanager
+def pinned(lease):
+    # Carry the private JSHandle through either Vision or Batch.attach without
+    # putting it in the uploaded payload. Recheck before selecting any files.
+    token = _lease.set(lease)
+    try:
+        yield
+    finally:
+        _lease.reset(token)
 
 
 def _require(condition):
@@ -77,7 +119,7 @@ def _require(condition):
         raise VisionError('image attachment unconfirmed; do not submit')
 
 
-async def _upload(page, payloads, check_access, stack):
+async def _upload(page, payloads, check_access, stack, handoff):
     def track(handle):
         stack.push_async_callback(handle.dispose)
         return handle
@@ -88,10 +130,11 @@ async def _upload(page, payloads, check_access, stack):
     edit = track(await edits.element_handle(timeout=TIMEOUT_MS))
     root = track(await edit.evaluate_handle('(edit, scope) => edit.closest(scope)', _ROOT)).as_element()
     _require(root is not None)
-    state: dict = dict(root=root, edit=edit, url=url, scope=_ROOT, card=_CARD)
+    state: dict = dict(root=root, edit=edit, url=url, scope=_ROOT, card=_CARD, lease=_lease.get())
     _require(await page.evaluate(_STATE, state) == 'clean')
     inputs = [track(el) for el in await root.query_selector_all('input[type=file]:visible')]
     chooser = None
+    native = False
     if inputs:
         _require(len(inputs) == 1)
         picker = inputs[0]
@@ -99,16 +142,41 @@ async def _upload(page, payloads, check_access, stack):
         buttons = [track(el) for el in await root.query_selector_all(_BUTTON + ':visible')]
         _require(len(buttons) == 1 and page.url == url)
         _require(await page.evaluate(_STATE, {**state, 'control': buttons[0]}) == 'clean')
+        native = await buttons[0].get_attribute('aria-label') == 'Add files and more'
+        action = buttons[0]
+        if native:
+            _require(state['lease'] is not None)
+            item = page.locator('button[data-list-navigation-item]').filter(
+                has=page.get_by_text('Add photos and files', exact=True))
+            _require(not await item.count())
+            await action.click(timeout=TIMEOUT_MS)
+            await item.wait_for(state='visible', timeout=2500)
+            _require(await item.count() == 1 and await item.inner_text() == 'Add photos and files')
+            _require(await item.evaluate("n=>!!n.querySelector('[data-menu-row-content]') && !n.closest('article,aside,nav,form,dialog')"))
+            _require(await page.evaluate(_STATE, state) == 'clean')
+            action = item
         async with page.expect_file_chooser(timeout=TIMEOUT_MS) as event:
-            await buttons[0].click(timeout=TIMEOUT_MS)
+            await action.click(timeout=TIMEOUT_MS)
         chooser = await event.value
         picker = track(chooser.element)
     _require(len(payloads) == 1 or await picker.evaluate('el => el.multiple'))
     types = [(p['mimeType'], '.' + p['name'].rsplit('.', 1)[1]) for p in payloads]
-    controls = dict(picker=picker, types=types, control=None if chooser else picker)
+    controls = dict(nativePicker=native, picker=picker, types=types, control=None if chooser else picker)
     _require(await page.evaluate(_STATE, {**state, **controls}) == 'clean')
     _require(page.url == url)
+    if native:
+        proof = track(await root.evaluate_handle("""r=>{
+            const seen=new WeakSet(), observer=new MutationObserver(()=>{
+                for(const c of r.querySelectorAll('[data-composer-attachments-row] > div'))
+                    if (c.querySelector('[role=status]') && c.querySelector('[role=progressbar]')) seen.add(c);
+            });
+            observer.observe(r,{childList:true,subtree:true});
+            return {seen:c=>seen.has(c), close:()=>observer.disconnect()};
+        }"""))
+        stack.push_async_callback(proof.evaluate, 'p=>p.close()')
+        state['proof'] = proof
     check_access()
+    handoff.set()
     if chooser is not None:
         await chooser.set_files(payloads, timeout=TIMEOUT_MS)
     else:
@@ -124,10 +192,13 @@ async def _upload(page, payloads, check_access, stack):
 
 
 async def upload(page, payloads, check_access):
+    handoff = asyncio.Event()
     try:
         async with AsyncExitStack() as stack:
-            await asyncio.wait_for(_upload(page, payloads, check_access, stack), timeout=TIMEOUT_MS / 1000)
-    except VisionError:
+            await asyncio.wait_for(_upload(page, payloads, check_access, stack, handoff), timeout=TIMEOUT_MS / 1000)
+    except VisionError as ex:
+        if not handoff.is_set():
+            raise PickerRefused(str(ex)) from None
         raise
     except Exception:
         # Playwright exceptions can include page text, URLs and upload details.

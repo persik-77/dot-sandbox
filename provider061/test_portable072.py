@@ -16,7 +16,7 @@ import clients071_profiles as profiles
 import test_wire071 as wire
 
 
-BASE = {'gpt-6.2-astra': ['high','xhigh','max','ultra'], 'gpt-6.2-sol': ['high','max','ultra']}
+BASE = {'gpt-6.2-astra': ['high','xhigh','max','ultra']}
 HERMES = '/hermes/v1/chat/completions'
 CHAT = '/v1/chat/completions'
 
@@ -92,7 +92,7 @@ class Client(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await auth(req,routes[path])).status,401)
             req.headers['Authorization'] = 'Bearer '+'f'*48
             r = await auth(req,routes[path])
-            self.assertEqual([x['id'] for x in r.data['data']],list(expected))
+            self.assertEqual([x['id'] for x in r.data['data']],[*expected,'dot-auto'])
         self.assertFalse(self.sent)
 
     async def send(self, body, path=HERMES, **headers):
@@ -109,9 +109,9 @@ class Client(unittest.IsolatedAsyncioTestCase):
         return await auth(request,self.routes[path])
 
     async def test_exact_matrix_no_inference_from_max(self):
-        self.answers = ['worker|ok']
         for model, levels in BASE.items():
             for level in levels:
+                self.answers = [model+'-'+level+'|ok']
                 body = dict(model=model,reasoning_effort=level,messages=[dict(role='user',content='q')])
                 r = await self.send(body)
                 self.assertEqual(r.data['dot']['requested_model'], model)
@@ -119,12 +119,13 @@ class Client(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(r.data['dot']['confirmed_effort'])
                 self.assertIn(f'model={model} reasoning_effort={level}.', self.sent[-1])
         for profile,(model,level) in api071.MODELS.items():
+            self.answers = [profile+'|ok']
             body = dict(model=profile,messages=[dict(role='user',content='q')])
             r = await self.send(body,CHAT)
             self.assertEqual(r.data['dot']['requested_effort'],level)
             if level=='ultra':
                 self.assertEqual((await self.send(dict(body,reasoning_effort='max'),CHAT)).status,400)
-        self.assertEqual(len(self.sent),14)
+        self.assertEqual(len(self.sent),2*sum(map(len,BASE.values())))
 
     async def test_bad_effort_auth_and_shared_limit(self):
         self.answers = ['worker|ok']
@@ -144,7 +145,7 @@ class Client(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.sent),1)
 
     async def test_dispatch_error_private_never_resent(self):
-        body = dict(model='gpt-6.2-sol',reasoning_effort='ultra',stream=True,messages=[dict(role='user',content='q')])
+        body = dict(model='gpt-6.2-astra',reasoning_effort='ultra',stream=True,messages=[dict(role='user',content='q')])
         for i,error in enumerate(['invalid escapes PRIVATE; no helper was launched','PRIVATE unavailable']):
             self.answers = ['ERROR|'+error]
             for status in (422,409):
@@ -159,7 +160,7 @@ class Client(unittest.IsolatedAsyncioTestCase):
         script = Path(__file__).resolve().parents[1]/'examples/clients071/check_stream.py'
         check = runpy.run_path(str(script))['verify']
         self.answers = ['worker|REA','worker|READY']
-        body = dict(model='gpt-6.2-sol',reasoning_effort='ultra',stream=True,
+        body = dict(model='gpt-6.2-astra',reasoning_effort='ultra',stream=True,
                     messages=[dict(role='user',content='Reply exactly READY')])
         await self.send(body)
         raw = b''.join(self.events)
@@ -193,18 +194,18 @@ class Client(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(conn.return_value.request.call_args.args[:2],('POST',CHAT))
             self.assertTrue(response.isclosed())
             owner.side_effect = ConnectionError
-            with self.assertRaises(ConnectionError):probe(['gpt-6.2-sol','ultra'])
+            with self.assertRaises(ConnectionError):probe(['gpt-6.2-astra','ultra'])
             key.assert_called_once()
             conn.return_value.request.assert_called_once()
 
     async def test_structured_across_clients_and_fragmented_sse(self):
         answer = 'READY 🌊\n"stop"'
-        self.answers = ['worker|'+answer]
         lit = r'\<row\> "C:\notes\x" \\ \u0020 https://test.com/a?b=c  ' + '\r\n\tΩ'
         messages = [dict(role='system',content='Use only rows below.'),dict(role='developer',content='Keep order.'),
                     dict(role='user',content=lit*180),dict(role='assistant',content='{"units":"kg"}'),
                     dict(role='user',content='No rounding. '+lit)]
         for name in ('hermes','opencode','openclaw','continue','cline'):
+            self.answers = [name+'|'+answer]
             body = dict(stream=True,model='astra-6.2-ultra',messages=messages)
             if name=='hermes':body.update(model='gpt-6.2-astra',reasoning_effort='ultra')
             await self.send(body,HERMES if name=='hermes' else CHAT,**{'X-Dot-Client':name+'-'+'e'*24})
@@ -234,7 +235,7 @@ class Client(unittest.IsolatedAsyncioTestCase):
         self.answers = ['worker|ok']
         for role,content in [('assistant',''.join(f'{i}: {i} kg\n' for i in range(6000))),
                              ('user','{"literal":"'+'a'*50000+'"}')]:
-            body = dict(model='sol-6.2-high',messages=[dict(role='user',content='retain rows'),
+            body = dict(model='astra-6.2-high',messages=[dict(role='user',content='retain rows'),
                         dict(role=role,content=content),dict(role='user',content='verify')])
             self.assertEqual(getattr(await self.send(body,CHAT),'status',200),413)
         self.assertFalse(self.sent)
@@ -242,7 +243,7 @@ class Client(unittest.IsolatedAsyncioTestCase):
     async def test_repeated_history_is_counted_not_excerpted(self):
         self.answers = ['worker|ok']
         rows = 'padding\n'*9000+'Budget ≤ 42\n'+ 'padding\n'*3000
-        body: dict = dict(model='sol-6.2-high',messages=[dict(role='user',content='x'*170000),
+        body: dict = dict(model='astra-6.2-high',messages=[dict(role='user',content='x'*170000),
                     dict(role='assistant',content=rows),dict(role='user',content='verify')])
         result = await self.send(body,CHAT)
         self.assertTrue(result.data['dot']['compressed'])

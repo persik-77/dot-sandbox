@@ -14,13 +14,13 @@ class OpenCode(unittest.TestCase):
         self.text: dict = dict(common,type='text',id='b',text='READY 🌊')
         self.stop = dict(common,type='step-finish',id='c',reason='stop')
         info = dict(id='msg_one',sessionID='ses_072',finish='stop',time={'completed':100},
-                    providerID='dot-local',modelID='sol-6.2-high',role='assistant')
+                    providerID='dot-local',modelID='astra-6.2-high',role='assistant')
         self.message: dict = dict(info=info,parts=[self.start,self.text,self.stop])
         self.doc = dict(info={'id':'ses_072'},messages=[self.message])
 
     def invoke(self,parts,*,recover=True,rc=0):
         lines = [dict(type=p['type'].replace('-','_'),sessionID='ses_072',part=p) for p in parts]
-        args = ['run','--format','json','-m','dot-local/sol-6.2-high','hello']
+        args = ['run','--format','json','-m','dot-local/astra-6.2-high','hello']
         with patch.object(oc_tail.subprocess,'Popen') as launch,patch.object(oc_tail.subprocess,'run') as export, \
              patch('sys.stdout',io.TextIOWrapper(io.BytesIO(),encoding='utf8')),patch('sys.stderr',io.StringIO()):
             proc = launch.return_value.__enter__.return_value

@@ -153,6 +153,8 @@ def confirm(record, key):
     if name == 'hermes':
         print('For Ultra, choose dot-local / astra-6.2-ultra without a separate reasoning_effort. '
               'The standard Hermes Thinking menu may replace Ultra with Max.')
+        print(f'Browser limit: {api071.BROWSER_LIMIT_UTF16} UTF-16 units including instructions and schemas. '
+              'Send images as image_url parts, not inline text.')
     if name in ('hermes', 'opencode', 'openclaw'):
         print(f'From the full distribution root: python3 -IB examples/clients071/with_key.py {name}')
     elif name == 'continue':
@@ -194,7 +196,7 @@ def cline_check(root, port, path, remove):
         require(set(previous)=={'client','port','model'} and not path.lstat().st_mode & 0o077
                 and api071.CLIENT.fullmatch(previous['client']) and previous['client'].startswith('cline-')
                 and type(previous['port']) is int and 1 <= previous['port'] <= 65535
-                and previous['model'] in MODELS)
+                and (previous['model'] in MODELS or previous['model'] in ('sol-6.2-high','sol-6.2-max','sol-6.2-ultra')))
     yes = ('\u0434\u0430','\u0434','y','yes')
     if remove:
         print('Restore the previous IDE profile. Remove only the separate Dot profile and its secret. '
@@ -210,7 +212,7 @@ def cline_check(root, port, path, remove):
     if previous and previous['port']!=port:
         print('Port changed. Check DOT_PORT or run disconnect --cline first.')
         return False
-    default = previous['model'] if previous else MODEL
+    default = previous['model'] if previous and previous['model'] in MODELS else MODEL
     print('Use only a separate IDE profile on the Dot host with OpenAI Compatible, custom headers and SecretStorage. '
           'Cancel if any requirement is missing. Make one IDE request; Dot saves only the ID, port and preset.')
     print('Model ID (effort already set):', ', '.join(MODELS))
@@ -266,14 +268,21 @@ class Profiles:
         if record:
             require(record['client'].startswith(name+'-'))
             new = edit(old, path, record, MODELS, remove=True)
-            if not remove:
+            if remove:
+                del records[str(path)]
+            elif record.get('catalog073') is True:
                 require(record['port']==self.port and confirm(record, key) and read(path)==old)
                 print(name, 'verified, already registered')
                 return
-            del records[str(path)]
+            else:
+                # edit(remove=True) above checked the exact managed profile.
+                require(record['port']==self.port and read(path)==old)
+                record = dict(record,include_auto=True,catalog073=True)
+                new = edit(new,path,record,MODELS)
+                records[str(path)] = record
         else:
             require(not remove)
-            record = {'client':name+'-'+secrets.token_hex(12), 'port':self.port}
+            record = {'client':name+'-'+secrets.token_hex(12), 'port':self.port, 'include_auto':True, 'catalog073':True}
             new = edit(old, path, record, MODELS)
             records[str(path)] = record
         data = encode(records)

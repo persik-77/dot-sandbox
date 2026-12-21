@@ -12,9 +12,10 @@ class Fake:
             async for v in self.handler(prompt,tag,cancel):yield v
             return
         self.sent.append(prompt)
-        yield '/root/test|hello'
+        if 'Launch exactly ONE fresh built-in helper' in prompt:self.helper='/root/test/'+tag
+        yield self.helper+'|hello'
         await asyncio.sleep(.01)
-        yield '/root/test|hello world'
+        yield self.helper+'|hello world'
 
 class Suite(AioHTTPTestCase):
     async def get_application(self):
@@ -38,18 +39,18 @@ class Suite(AioHTTPTestCase):
 
     async def test_auth(self):
         self.assertEqual((await self.client.get('/v1/models')).status,401)
-        self.assertEqual(len((await (await self.client.get('/v1/models',headers=self.h)).json())['data']),7)
+        self.assertEqual(len((await (await self.client.get('/v1/models',headers=self.h)).json())['data']),5)
     async def test_large(self):
         r=await self.send([dict(role='system',content='rules'),dict(role='user',content='x'*170000),dict(role='assistant',content='ok'),dict(role='user',content='now')]);self.assertEqual(r.status,200);self.assertIn('rules',self.fake.sent[0]);self.assertIn('now',self.fake.sent[0])
     async def test_replay(self):
         self.h['Idempotency-Key']='same';m=[dict(role='user',content='x')]
-        a=await (await self.send(m)).json();b=await (await self.send(m)).json();self.assertEqual(a,b);self.assertEqual(len(self.fake.sent),1);self.assertEqual((await self.send(m,'sol-6.2-max')).status,409)
+        a=await (await self.send(m)).json();b=await (await self.send(m)).json();self.assertEqual(a,b);self.assertEqual(len(self.fake.sent),1);self.assertEqual((await self.send(m,'astra-6.2-max')).status,409)
     async def test_stream(self):
         r=await self.send([dict(role='user',content='test')],stream=True);v=await r.text();self.assertIn('hello',v);self.assertIn(' world',v);self.assertIn('[DONE]',v)
     async def test_no_fallback(self):
         self.assertEqual((await self.send([dict(role='user',content='x')],'native')).status,400);self.assertFalse(self.fake.sent)
     async def test_binding(self):
-        self.h['X-Dot-Binding']='a';m=[dict(role='user',content='old-msg')];a=await (await self.send(m)).json();m+=[a['choices'][0]['message'],dict(role='user',content='next')];await self.send(m);self.assertNotIn('old-msg',self.fake.sent[-1]);await self.send(m,'sol-6.2-high');self.assertIn('old-msg',self.fake.sent[-1]);self.assertIn('gpt-6.2-sol',self.fake.sent[-1])
+        self.h['X-Dot-Binding']='a';m=[dict(role='user',content='old-msg')];a=await (await self.send(m)).json();m+=[a['choices'][0]['message'],dict(role='user',content='next')];await self.send(m);self.assertNotIn('old-msg',self.fake.sent[-1]);await self.send(m,'astra-6.2-high');self.assertIn('old-msg',self.fake.sent[-1]);self.assertIn('gpt-6.2-astra',self.fake.sent[-1])
     async def test_isolated_replay(self):
         self.h['Idempotency-Key']='same';m=[dict(role='user',content='x')]
         for binding in ['first','second']:

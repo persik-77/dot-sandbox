@@ -30,7 +30,7 @@ class Guide(TestCase):
             text = self.log.getvalue()
             code = api071.CHALLENGE.findall(text)[-1]
             client = next(api071.CLIENT.finditer(text))[0]
-            self.driver.answers = ['a|'+code]
+            self.driver.answers = [f'check{len(self.driver.sent)}|'+code]
             self.request(19901,self.key,'POST',api.URL,{'X-Dot-Client':client,'X-Dot-Binding':'dot-auto'},
                          dict(model=sent,messages=[api.user([dict(type='text',text='Reply exactly '+code)])]))
             return ''
@@ -40,7 +40,7 @@ class Guide(TestCase):
         return result
 
     def test_selected_model_repeat_failure_and_removal(self):
-        model = 'sol-6.2-max'
+        model = 'astra-6.2-max'
         self.assertEqual(self.connect(model,model),0)
         raw = self.note.read_bytes()
         record = json.loads(raw)
@@ -108,11 +108,11 @@ class Stream(IsolatedAsyncioTestCase):
     async def test_preset_receipt_not_interchangeable(self):
         self.h['X-Dot-Client'] = 'cline-'+'e'*24
         code = 'DOT071-'+'b'*24
-        self.driver.answers = ['a|'+code]
-        model = 'sol-6.2-high'
+        self.driver.answers = [f'check{len(self.driver.sent)}|'+code]
+        model = 'astra-6.2-high'
         response = await self.chat('Reply exactly '+code,stream=True,model=model)
         self.assertEqual(self.frames(response,'stop'),[{'content':code}])
-        for selected,expected in [(None,404),('sol-6.2-max',404),(model,204),(model,404)]:
+        for selected,expected in [(None,404),('astra-6.2-max',404),(model,204),(model,404)]:
             headers = {'X-Dot-Check':code}
             if selected:headers['X-Dot-Check-Model'] = selected
             self.assertEqual((await self.send('/v1/client-check','HEAD',headers)).status,expected)
@@ -125,7 +125,7 @@ class Stream(IsolatedAsyncioTestCase):
         for name in ('cline','opencode'):
             self.h['X-Dot-Client'] = name+'-'+'e'*24
             self.h['X-Dot-Conversation'] = 'one-task'
-            self.driver.answers = ['a|{"calls":[','a|{"calls":[{"name":"read_file","arguments":{"path":"demo.txt"}}]}']
+            self.driver.answers = [name+'|{"calls":[',name+'|{"calls":[{"name":"read_file","arguments":{"path":"demo.txt"}}]}']
             history = [api.user('read demo')]
             response = await self.chat(messages=history,**options)
             delta, = self.frames(response,'tool_calls')
@@ -138,7 +138,7 @@ class Stream(IsolatedAsyncioTestCase):
             del self.h['X-Dot-Conversation']
             self.assertEqual((await self.chat(messages=history,**options)).status,409)
             self.h['X-Dot-Conversation'] = 'one-task'
-            self.driver.answers = ['a|{"content":"DONE','a|{"content":"DONE 🌊"}']
+            self.driver.answers = [name+'|{"content":"DONE',name+'|{"content":"DONE 🌊"}']
             result = await self.chat(messages=history,**options)
             self.assertEqual(''.join(d['content'] for d in self.frames(result,'stop')),'DONE 🌊')
         self.assertEqual(len(self.driver.sent),4)

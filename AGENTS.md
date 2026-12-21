@@ -3,7 +3,7 @@
 Use this guide for installation requests. Read [README](README.md) first. If you have only a link and cannot inspect the source, ask for the relevant files. Without terminal access, give one step at a time and wait for confirmation.
 
 1. Ask which path the user wants: Provider, Sandbox + MCP, Autopilot or a combination. Identify the client host. Check `uname -m`, Python 3.11+ and Git for cloning. Run commands in a Linux terminal on that host. Do not require Docker or a tunnel for Provider.
-2. Look up [latest stable](https://github.com/persik-77/dot-sandbox/releases/latest). Match the tag to the instructions. For 0.7.2 use `git clone --branch v0.7.2 --depth 1 https://github.com/persik-77/dot-sandbox.git` in a fresh directory, `cd dot-sandbox`, then `./dot-sandbox --version`. Alternatively use the [verified full source](README.md#verify-the-source-archive). Never use a Core updater ZIP for Provider or Autopilot.
+2. Look up [latest stable](https://github.com/persik-77/dot-sandbox/releases/latest). Match the tag to the instructions. For 0.7.3 use `git clone --branch v0.7.3 --depth 1 https://github.com/persik-77/dot-sandbox.git` in a fresh directory, `cd dot-sandbox`, then `./dot-sandbox --version`. Alternatively use the [verified full source](README.md#verify-the-source-archive). Never use a Core updater ZIP for Provider or Autopilot.
 3. Get consent before installing packages, using sudo, changing permissions or profiles, replacing images, sending content, or enabling services. The owner signs in and enters keys locally. Never ask for secrets or remote viewer links. Preserve existing projects and profiles.
 
 ## Provider

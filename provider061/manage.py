@@ -5,7 +5,7 @@ LEGACY=('setup','pair','serve','hermes','opencode','autopilot','doctor','remove'
 if __name__=='__main__' and (not sys.argv[1:] or sys.argv[1] not in LEGACY):
     # New management commands must work before the transport is installed.
     os.execv(sys.executable,[sys.executable,'-IB',str(Path(__file__).with_name('setup071.py')),*sys.argv[1:]])
-from api071 import private_key,CHAT_PATHS
+from api071 import private_key,CHAT_PATHS,AUTO_MODEL,AUTO_LABEL
 from clients071_profiles import thinking
 from aiohttp import web
 from transport import Accessible,Browser,Desktop
@@ -27,6 +27,7 @@ def setup():
         with key.open('x') as f:f.write(secrets.token_hex(32))
     private_key(key)
     names={m:m.split('-')[0].title()+' 6.2 '+m.split('-')[-1].title().replace('Xhigh','XHigh') for m in MODELS}
+    names[AUTO_MODEL]=AUTO_LABEL
     config={'name':'Dot','base_url':url,'key_env':'DOT_LOCAL_API_KEY','extra_headers':{'X-Dot-Binding':'${DOT_CHAT_BINDING}'},'transport':'chat_completions','default_model':next(iter(names)),'models':{k:{'name':v,'supports_tools':True} for k,v in names.items()}}
     oc={'$schema':'https://opencode.ai/config.json','enabled_providers':['dot-local'],'provider':{'dot-local':{'npm':'@ai-sdk/openai-compatible','name':'Dot','options':{'headers':{'X-Dot-Binding':'{env:DOT_CHAT_BINDING}'},'baseURL':url,'apiKey':'{env:DOT_LOCAL_API_KEY}'},'models':{k:{'name':v} for k,v in names.items()}}},'model':'dot-local/'+next(iter(names))}
     home=ROOT/'hermes';home.mkdir(mode=0o700,exist_ok=True)
@@ -98,10 +99,10 @@ def doctor(key, *, verify_peer=False):
     finally:client.close()
     return result
 
-async def start(driver):
+async def start(driver, *, media_route=None):
     if isinstance(driver,Browser):await driver.start(ROOT)
     perf.bind_state(driver,ROOT)
-    api=app(ROOT,private_key(ROOT/'key'),driver)
+    api=app(ROOT,private_key(ROOT/'key'),driver,media_route=media_route)
     instrument(api,driver)
     if isinstance(driver,Accessible):
         await driver.warm()
@@ -164,6 +165,15 @@ def main(cmd,*args):
         driver=Accessible((ROOT/'display').read_text())
         driver.guard_fd=guard
     elif args==('--desktop',):driver=Desktop((ROOT/'display').read_text())
+    elif len(args)==3 and args[0]=='--attach-existing':
+        driver=Browser()
+        driver.attach_path=Path(args[1])
+        driver.existing_pin=args[2]
+        if not __import__('re').fullmatch('[a-f0-9]{64}',driver.existing_pin):
+            raise SystemExit('Expected explicit Dot URL digest')
+    elif len(args)==2 and args[0]=='--attach':
+        driver=Browser()
+        driver.attach_path=Path(args[1])
     elif not args:driver=Browser()
     else:raise SystemExit('unknown transport')
     web.run_app(start(driver),host='127.0.0.1',port=port,access_log=None)

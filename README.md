@@ -4,6 +4,15 @@ Use ChatGPT Dot from your coding agent, test a fix in an isolated copy of your p
 
 Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI. [Latest release](https://github.com/persik-77/dot-sandbox/releases/latest) · [Requirements](#requirements) · [Troubleshooting](#troubleshooting)
 
+## What's new in 0.7.3
+
+- **Keep Chrome open.** [Attach to a dedicated Dot chat](provider061/README.md#reuse-an-existing-dot-conversation-linux) on Linux without restarting Chrome or signing in again.
+- **Choose Auto or Astra.** Auto answers greetings and selected short numeric questions directly. Explicit Astra requests stay on the helper route.
+- **Continue a conversation.** Ask about a previous image without uploading it again when the conversation and helper still match.
+- **Check uncertain sends.** If the connection drops, inspect the original turn before retrying. The Provider blocks automatic replay of ambiguous sends.
+
+[Models and live timings](#provider-models) · [Release notes](RELEASE-0.7.3.md)
+
 ## Install with ChatGPT or Claude
 
 Paste this into ChatGPT, Claude, Hermes or Codex. A chat without terminal access can guide you, but cannot install anything on your machine.
@@ -24,15 +33,15 @@ and tell me what worked and what still needs my input.
 
 ## Quick install
 
-**Linux terminal, as your regular user.** Run this in a fresh directory, not in ChatGPT. On a VPS, use SSH. This downloads the complete 0.7.2 source; it does not install dependencies or start services.
+**Linux terminal, as your regular user.** Run this in a fresh directory, not in ChatGPT. On a VPS, use SSH. This downloads the complete 0.7.3 source; it does not install dependencies or start services.
 
 ```sh
-git clone --branch v0.7.2 --depth 1 https://github.com/persik-77/dot-sandbox.git
+git clone --branch v0.7.3 --depth 1 https://github.com/persik-77/dot-sandbox.git
 cd dot-sandbox
 ./dot-sandbox --version
 ```
 
-Expect `Dot Sandbox 0.7.2`. Stay in this directory. Prefer a signed download? Use the [source archive instructions](#verify-the-source-archive) instead. Core updater ZIPs **do not contain Provider or Autopilot**.
+Expect `Dot Sandbox 0.7.3`. Stay in this directory. Prefer a signed download? Use the [source archive instructions](#verify-the-source-archive) instead. Core updater ZIPs **do not contain Provider or Autopilot**.
 
 ## Choose your setup
 
@@ -87,14 +96,31 @@ Run `./dot-sandbox provider doctor` to check the local server. **A model list is
 
 [Hermes](#connect-hermes-and-send-a-first-request) · [OpenCode](#connect-opencode) · [Cline](#connect-cline-ide) · [OpenClaw and Continue](docs/clients071.md)
 
-**Default: Astra 6.2 Ultra** (`astra-6.2-ultra`). The [0.7.2 guide](provider061/README.md) covers seven presets and two Hermes Thinking models. These are instructions to Dot, not independent proof of the underlying model or billing. See [release notes](RELEASE-0.7.2.md).
+### Provider models
 
-| Family | Available profile IDs |
-| --- | --- |
-| Astra | `astra-6.2-ultra`, `astra-6.2-max`, `astra-6.2-xhigh`, `astra-6.2-high` |
-| Sol | `sol-6.2-ultra`, `sol-6.2-max`, `sol-6.2-high` |
+**Default: Astra 6.2 Ultra.** [Dot Provider](provider061/README.md) is experimental. Select a preset or send a base model and effort separately.
 
-For separate `model` and `reasoning_effort` fields, see the [request example and limits](provider061/README.md#contract-and-limits). The experimental browser transport accepts multiple PNG, JPEG or WebP images. PDF, Office, tables, code and text are extracted locally; a scan also needs OCR and a confirmed image upload. **Desktop and accessibility are text-only.** Live Vision, tool continuation, latency and incremental output on this build still need validation. This is not a full OpenAI API implementation.
+| Selection | Thinking | API model ID |
+| --- | --- | --- |
+| Auto (6.2 Sol) | Automatic | `dot-auto` |
+| Astra 6.2 | Low, Medium, High, XHigh, Max, Ultra | `gpt-6.2-astra` with `reasoning_effort` on `/v1` |
+| Astra 6.2 presets | Fixed by ID | `astra-6.2-high`, `astra-6.2-xhigh`, `astra-6.2-max`, `astra-6.2-ultra` |
+
+**Auto (6.2 Sol)** is the label for automatic routing, not a guarantee of which model runs in the parent chat. Other requests can go to an Astra helper. Separate Sol presets have been removed. Reconnect managed profiles and update saved model IDs. For images, select Astra: the standard Auto route rejects images without verified helper delivery (HTTP 422).
+
+### Live response times
+
+| One live request per row | Time to first text |
+| --- | ---: |
+| Auto · arithmetic | 4.72 s |
+| Auto · unit conversion | 4.08 s |
+| Astra Ultra · 40-item text sequence | 16.83 s |
+| Astra Ultra · read a code from an image | 18.77 s |
+| Astra Ultra · read a second code without re-uploading | 15.24 s |
+
+These are individual Linux tests, not averages or speed guarantees. The parent Dot described the image to the helper. Hermes returned the expected text. Each tested reply arrived as one content event. SSE forwards real updates when available; it does not split a finished answer to simulate streaming.
+
+For separate `model` and `reasoning_effort` fields, see the [request example and limits](provider061/README.md#contract-and-limits). The experimental browser transport accepts multiple PNG, JPEG or WebP images. PDF, Office, tables, code and text are extracted locally; a scan also needs OCR and a confirmed image upload. **Desktop and accessibility are text-only.** This is not a full OpenAI API implementation.
 
 ### VPS login from a PC or phone
 
@@ -102,7 +128,7 @@ Run `./dot-sandbox provider up` over SSH. Use the private Chrome viewer to sign 
 
 ### Connect Hermes and send a first request
 
-For adjustable effort select **Dot Thinking** (`custom:dot-thinking`, `/hermes/v1`) and a base model. For Ultra use **Dot** (`custom:dot-local`) and `astra-6.2-ultra` or `sol-6.2-ultra` without a separate effort. The stock custom OpenAI selector can turn Ultra into Max before sending. See [compatibility and owner checks](docs/provider072.md) before upgrading an existing profile.
+For adjustable effort select **Dot Thinking** (`custom:dot-thinking`, `/hermes/v1`) and a base model. For Ultra use **Dot** (`custom:dot-local`) and `astra-6.2-ultra` without a separate effort. The stock custom OpenAI selector can turn Ultra into Max before sending. See [compatibility and owner checks](docs/provider072.md) before upgrading an existing profile.
 
 ```sh
 ./dot-sandbox provider hermes chat -m astra-6.2-ultra
@@ -112,10 +138,12 @@ Ask for a short reply, then ask a follow-up in the same conversation. This start
 
 ### Connect OpenCode
 
+**Known issue:** OpenCode 1.15.12 timed out waiting for output even after Provider completed the request. Check the original chat before retrying.
+
 In a disposable project, use the absolute path to the launcher in your extracted copy:
 
 ```sh
-/path/to/dot-sandbox-v0.7.2/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
+/path/to/dot-sandbox-v0.7.3/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
 ```
 
 If the JSON client produces no stdout for 300 seconds, the launcher stops it and exits 124. On Linux with `/usr/bin/setpriv`, the client also stops if the wrapper dies. This does not cancel a request already submitted to Dot. Check the original session before taking further action.
@@ -212,7 +240,7 @@ Use [the runnable offline example](docs/autopilot/project061.md) to queue a Git 
 
 ### Experimental single-file repair
 
-Version 0.7.2 includes a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
+Version 0.7.3 includes a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
 
 ### Try a local task
 
@@ -269,23 +297,23 @@ Already built it? `sh ./dot-sandbox setup --check` checks the existing installat
 
 ## Security and updates
 
-Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.2) for independent verification. Review [which files to share](docs/security071.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
+Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.3) for independent verification. Review [which files to share](docs/security071.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
 
 ### Verify the source archive
 
-In a new directory, place `dot-sandbox-v0.7.2-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
+In a new directory, place `dot-sandbox-v0.7.3-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
 
 ```sh
 set -eu
 openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
 grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.7\.2-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
-test ! -e dot-sandbox-v0.7.2 && test ! -L dot-sandbox-v0.7.2 || exit 1
-tar -xzf dot-sandbox-v0.7.2-source.tar.gz
-cd dot-sandbox-v0.7.2
+test ! -e dot-sandbox-v0.7.3 && test ! -L dot-sandbox-v0.7.3 || exit 1
+tar -xzf dot-sandbox-v0.7.3-source.tar.gz
+cd dot-sandbox-v0.7.3
 sh ./dot-sandbox --version
 ```
 
-Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.7.2`. Keep this terminal in the `dot-sandbox-v0.7.2` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
+Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.7.3`. Keep this terminal in the `dot-sandbox-v0.7.3` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
 
 ## Advanced features
 

@@ -43,6 +43,8 @@ class Driver:
 
     async def turn(self, prompt, tag, cancel, *, images=None):
         self.sent.append((prompt, images))
+        if len(self.sent)>1 and self.helper!='ERROR' and 'Launch exactly ONE fresh built-in helper' in prompt:
+            self.helper = 'h'+str(len(self.sent))
         yield self.helper+'|'+self.answer
 
 
@@ -221,7 +223,7 @@ class Recovery(Local):
         await self.restart()
         h = {'X-Dot-Resume':first['id']}
         for extra in ({'headers':{**h, 'X-Dot-Binding':'other'}}, {'headers':h, 'user':'other'},
-                      {'headers':h,'model':'sol-6.2-high'}):
+                      {'headers':h,'model':'astra-6.2-max'}):
             self.assertEqual((await self.post('new', **extra)).status, 409)
         obj = await self.ok('new', headers=h)
         self.assertTrue(obj['dot']['resumed'])

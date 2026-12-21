@@ -1,15 +1,23 @@
 """One exclusive, already signed-in Dot desktop per worker. No private API."""
 import asyncio, time, hashlib, subprocess, re, secrets, json
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from functools import wraps
 from time import sleep
 from typing import Any
 if __package__:
-    from . import performance070 as perf, binding071 as binding
+    from . import performance070 as perf, binding071 as binding, perf073
 else:
-    import performance070 as perf, binding071 as binding
+    import performance070 as perf, binding071 as binding, perf073
 
 class TransportError(Exception): pass
+
+class DraftRefusal(TransportError):
+    """Positive, non-retryable refusal, before file handoff and send fence."""
+    def __init__(self, *, rolled_back=False):
+        self.rolled_back=rolled_back
+        super().__init__('provider draft withdrawn' if rolled_back else 'draft present')
+
+class UploadUnconfirmed(TransportError): pass
 
 def require(ok, reason):
     if not ok: raise TransportError(reason)
@@ -45,14 +53,24 @@ def exclusive(source):
                 async for value in stream:
                     require(not cancel.is_set(),'cancelled locally')
                     require(value.startswith(previous),'source changed during delivery')
+                    observed=self.observed_at or time.monotonic()
+                    if timing.values['first_frame'] is None:timing.values['first_frame']=perf.ms(timing.start,observed)
+                    if self.terminal:timing.values['terminal']=perf.ms(timing.start,observed)
                     if value==previous:continue
                     previous=value
-                    timing.observe(value,self.observed_at or time.monotonic(),self.terminal)
+                    timing.observe(value,observed,self.terminal)
                     yield value
             require(self.terminal and previous and not cancel.is_set(),'unconfirmed delivery')
             ok=True;error=None
         except (GeneratorExit,asyncio.CancelledError):
             cancel.set();raise
+        except DraftRefusal as ex:
+            state.ready=False
+            error='upload_failed' if ex.rolled_back else 'draft'
+            raise
+        except UploadUnconfirmed:
+            state.ready=False;error='upload_failed'
+            raise
         except TransportError:
             raise
         except Exception as exc:
@@ -106,10 +124,10 @@ class Desktop:
         self.put(secrets.token_hex(16))
         self.guard();self.x('key','ctrl+l')
         try:
-            for delay in (.06,.20,.40,.65):
+            for delay in (.02,.20,.40,.69):
                 sleep(delay);self.guard();self.x('key','ctrl+c')
-                for _ in range(5):
-                    sleep(.025);url=self.get()
+                for probe in (.01,.02,.025,.03,.04):
+                    sleep(probe);url=self.get()
                     if url.startswith('https://chatgpt.com/dots/'):
                         return hashlib.sha256(url.encode()).hexdigest()
             raise TransportError('not Dot')
@@ -138,8 +156,14 @@ class Desktop:
             require(self.get()==chunk.strip(),'clipboard conflict');self.guard();self.x('key','ctrl+v')
             # X11 alone has no DOM acknowledgement, unlike Browser and Accessible.
             if start+2500<len(prompt):sleep(2.2)
-        sleep(.45)
-        require(self.owns(self.selected(),prompt),'draft mismatch; inspect before retry')
+        # A verified complete paste can proceed immediately. Never repaste
+        # or submit a partial draft; slower owners still get the old budget.
+        for delay in (.08,.15,.22):
+            sleep(delay)
+            copied=self.selected()
+            if self.owns(copied,prompt):break
+            require(prompt.startswith(copied),'draft mismatch; inspect before retry')
+        else:raise TransportError('draft mismatch; inspect before retry')
         require(self.locate()==self.url_hash,'wrong Dot tab before submit')
         self.click_area(0);self.guard()
         require(self.owns(self.selected(),prompt),'draft changed')
@@ -177,7 +201,7 @@ class Desktop:
             text,self.terminal=frame(await self._run(self.read),tag)
             if text is not None:yield text
             if self.terminal:return
-            await asyncio.sleep(.05 if text else .15)
+            await asyncio.sleep(.025 if text else .075)
         raise TransportError('reply timeout; verify Dot before resuming')
 
 
@@ -186,7 +210,6 @@ class Browser:
     supports_images=True
     edit_selector='[contenteditable=true]:visible,textarea:visible'
     send_selector='button[data-testid=send-button]:visible,button[aria-label="Send prompt"]:visible,button[aria-label="Send"]:visible'
-    value='e => e.value ?? e.innerText'
     # Check before scrolling/arming delivery, then again in the click task.
     # A unique Send, even a direct sibling, does not identify a composer.
     owns_send='''(edit,button,scope)=>{
@@ -214,11 +237,29 @@ class Browser:
     bound_page=None
     binding_root=None
     fresh=False
+    _reader: Any=None
+
+    existing_pin: Any=None
+    boundary: Any=None
+    attach_path: Any=None
+    lease: Any=None
+    recovery: Any=None
+    peer: Any=None
+    closing=False
 
     async def start(self,state):
         from playwright.async_api import async_playwright
         self.driver=await async_playwright().start()
         try:
+            if self.attach_path is not None:
+                if __package__:
+                    from . import attach073
+                else:
+                    import attach073
+                self.lease=attach073.Lease(self.attach_path)
+                self._external=(attach073,state)
+                await attach073.connect(self,state,binding)
+                return
             self.context=await self.driver.chromium.launch_persistent_context(str(state/'browser'),headless=False,
                 channel='chrome',args=['--disable-background-networking','--disable-background-timer-throttling',
                                        '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'])
@@ -229,8 +270,15 @@ class Browser:
 
     async def close(self):
         try:
-            if hasattr(self,'context'):await self.context.close()
-        finally:await self.driver.stop()
+            self.closing=True
+            if self.recovery is not None:
+                self.recovery.cancel()
+                await asyncio.gather(self.recovery,return_exceptions=True)
+            if self.attach_path is None and hasattr(self,'context'):await self.context.close()
+        finally:
+            try:await self.driver.stop()
+            finally:
+                if self.lease is not None:self.lease.close()
 
     def available(self):
         state=perf.stats(self)
@@ -243,8 +291,19 @@ class Browser:
             if self.binding_root and binding.saved(self.binding_root)[0]!=self.url:return False
         return True
 
+    def lost_peer(self,peer):
+        if self.closing or self.peer is not peer:return
+        state=perf.stats(self)
+        state.browser=state.ready=False;state.error='browser_offline'
+        if self.recovery is None or self.recovery.done():
+            module,root=self._external
+            self.recovery=asyncio.create_task(module.recover(self,root,binding,perf))
+
     async def probe(self):
         page=self.page;state=perf.stats(self)
+        if self.peer is not None and not self.peer.is_connected():
+            state.browser=state.ready=False;state.error='browser_offline'
+            return
         state.browser=not page.is_closed()
         state.authorized=perf.UNKNOWN;state.ready=False
         if not state.browser:
@@ -255,13 +314,21 @@ class Browser:
         if not self.matches() or not await page.evaluate('a=>('+binding.CHECK+')(...a)',[self.url,self.bound_page is not None]):
             state.error='binding_or_focus';return
         edit=page.locator(self.edit_selector)
-        if await edit.count()!=1 or not await edit.is_editable():return
+        if await edit.count()!=1:return
         if self.fresh and await page.evaluate(binding.HAS_HISTORY,binding.HISTORY):state.error='binding_or_focus';return
-        if not await edit.evaluate(binding.EMPTY) or await self.has_attachments():state.error='draft';return
-        if await page.locator('[data-testid=stop-button]:visible').count():return
+        # Discovery repeats this read-only probe until the binding is stable.
+        # Batch independent renderer reads, not the submit/ownership checks.
+        editable,empty,dirty,stopped,profile=await asyncio.gather(
+            edit.is_editable(),edit.evaluate(binding.EMPTY),self.has_attachments(),
+            page.locator('[data-testid=stop-button]:visible').count(),
+            page.locator(':is('+binding.PROFILE+'):visible').count())
+        if not editable or stopped or not self.matches():return
+        if self.existing_pin and self.boundary is not None and not state.busy:
+            if not await self.boundary.evaluate('x=>x.base()'):
+                state.error='binding_or_focus';return
+        if not empty or dirty:state.error='draft';return
         state.ready=True;state.warm=True
-        if await page.locator(':is('+binding.PROFILE+'):visible').count():
-            state.authorized=True
+        if profile:state.authorized=True
         if state.error in ('browser_offline','binding_or_focus','draft','login_required'):state.error=None
 
     async def guard(self):
@@ -276,37 +343,42 @@ class Browser:
             Array.from(document.querySelectorAll('input[type=file]')).some(e=>e.files.length) ||
             Array.from(document.querySelectorAll('[data-testid=remove-file],[data-testid=remove-attachment],button[aria-label="Remove file"],button[aria-label="Remove attachment"]')).some(e=>e.getClientRects().length)''',[_ROOT,_CARD])
 
+    async def _open_reader(self,tag,recover=False,prompt=None):
+        require(not (recover and self.existing_pin),'verify delivery')
+        timing=perf.stats(self).active
+        if timing and recover:timing.dom.clear()  # new arm time cannot describe the original click
+        self._reader=await self.page.evaluate_handle(perf073.READER,
+            ['B'+tag+'|','|E'+tag,self.url,self.bound_page is not None,recover,bool(timing and timing.benchmark),self.boundary,prompt if self.boundary else None])
+
+    async def _close_reader(self):
+        reader,self._reader=self._reader,None
+        if reader is not None:
+            # Navigation may already have destroyed this execution context.
+            with suppress(Exception):await asyncio.wait_for(reader.evaluate('r=>r.close()'),1)
+            with suppress(Exception):await asyncio.wait_for(reader.dispose(),1)
+
     async def wait_change(self,tag,previous,remaining):
-        # Only the rendered response article containing this turn's nonce.
-        # Do not let a footer, a user echo or an unrelated live region leak in.
-        return await self.page.evaluate('''([mark,last,url,ms,bound]) => new Promise(resolve => {
-            let timer;
-            const finish = value => { observer.disconnect(); clearTimeout(timer); resolve(value); };
-            const read = () => {
-                if(!('''+binding.CHECK+''')(url,bound,true)) return finish(null);
-                const articles=document.querySelectorAll('article,[role=article],[data-message-author-role=assistant]');
-                let result;
-                for (let i=articles.length-1;i>=0;i--) {
-                    const node=articles[i];
-                    if (!node.isConnected || !node.getClientRects().length ||
-                        node.closest('[data-message-author-role=user]') ||
-                        node.querySelector('[data-message-author-role],article,[role=article],textarea,[contenteditable=true]')) continue;
-                    if (!node.textContent.includes(mark)) continue;
-                    const rendered=node.innerText, offset=rendered.indexOf(mark);
-                    if (offset<0) continue;
-                    if (result!==undefined || rendered.indexOf(mark,offset+1)!==-1) return finish(null);
-                    result=rendered.slice(offset);
-                }
-                if(result!==undefined && result!==last) finish(result);
-            };
-            const observer=new MutationObserver(read);
-            observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden','class','style']});
-            timer=setTimeout(()=>finish(false),ms);read();
-        })''',['B'+tag+'|',previous,self.url,int(min(remaining,1)*1000),self.bound_page is not None])
+        if self._reader is None:await self._open_reader(tag,True)
+        result=await self._reader.evaluate('(r,a)=>r.next(a)',[previous,int(min(remaining,1)*1000)])
+        if result is None and self.existing_pin and self.boundary is not None:
+            # Fixed numeric guard only. No user text, IDs, URL or JS exceptions.
+            with suppress(Exception):
+                code=await self.boundary.evaluate('x=>x.error()')
+                if type(code) is int and 0<=code<=13:
+                    __import__('logging').warning('Existing Dot reader stopped (guard %d)',code)
+        timing=perf.stats(self).active
+        if timing and timing.benchmark and isinstance(result,dict):
+            timing.dom={k:v for k,v in result['ms'].items() if k in ('dom_first','dom_last','dom_terminal','dom_hold')
+                        and type(v) in (float,int) and 0<=v<10**9}
+            return result['value']
+        return result
 
     async def _submit(self,prompt,images,cancel,tag):
+        timing=perf.stats(self).active
+        start=time.monotonic()
         from vision070_ui import _ROOT, _CARD, _STATE
         page=self.page
+        require(not self.existing_pin or (self.boundary is not None and perf.stats(self).marker is not None),'unbound history')
         edit=page.locator(self.edit_selector)
         # A transient context loss is retryable only before touching the composer.
         composer=None
@@ -316,76 +388,101 @@ class Browser:
                 count,dirty,stale=await asyncio.gather(edit.count(),self.has_attachments(),
                     page.evaluate('mark=>document.body.textContent.includes(mark)','B'+tag+'|'))
                 require(count==1,'ambiguous composer')
-                require(not dirty,'attachment already present')
                 require(not stale,'stale frame')
+                if dirty:raise DraftRefusal()
                 composer=await edit.element_handle(timeout=1500)
-                require(await composer.evaluate(binding.EMPTY),'draft present')
+                if not await composer.evaluate(binding.EMPTY):raise DraftRefusal()
                 require(not self.fresh or not await page.evaluate(binding.HAS_HISTORY,binding.HISTORY),'not a fresh Dot')
                 break
             except TransportError:raise
             except Exception:
                 if attempt or page.is_closed() or page.url!=self.url:raise
                 await page.wait_for_load_state('domcontentloaded',timeout=2000)
-        require(not cancel.is_set(),'cancelled before fill')
         assert composer is not None
         await self.guard()
         require(not cancel.is_set(),'cancelled before fill')
+        if timing:timing.values['preflight']=perf.ms(start,time.monotonic())
+        start=time.monotonic()
         # Locator.fill can retarget another chat while waiting for actionability.
         # Pin the DOM node and check it in the same JS task as the mutation.
-        filled=await page.evaluate('''([edit,prompt,url,bound,scope,card,remove,mark,history])=>{
+        lease=await composer.evaluate_handle(binding.DRAFT) if images else None
+        try:
+            require(not cancel.is_set(),'cancelled before fill')
+            filled=await page.evaluate('''([edit,prompt,url,bound,scope,card,remove,mark,history,lease,boundary])=>{
+            const root=edit.closest(scope);
             const safe=()=>{
                 const editors=[...document.querySelectorAll('textarea,[contenteditable=true]')].filter(e=>e.getClientRects().length);
-                return ('''+binding.CHECK+''')(url,bound) && editors.length===1 && editors[0]===edit &&
-                    !edit.matches(':disabled,[readonly],[aria-disabled=true]') && ('''+binding.EMPTY+''')(edit) &&
+                return (!boundary || boundary.base()) && ('''+binding.CHECK+''')(url,bound) && editors.length===1 && editors[0]===edit &&
+                    edit.isConnected && edit.closest(scope)===root && !edit.matches(':disabled,[readonly],[aria-disabled=true]') &&
                     !(history && ('''+binding.HAS_HISTORY+''')(history)) &&
                     !(edit.closest(scope)??document).querySelector(card) && !document.body.textContent.includes(mark) &&
                     ![...document.querySelectorAll(remove)].some(e=>e.getClientRects().length) &&
                     ![...document.querySelectorAll('input[type=file]')].some(e=>e.files.length);
             };
-            if(!safe()) return false;
+            const empty=()=>('''+binding.EMPTY+''')(edit);
+            if(!safe() || (lease && !root))return false;
+            if(!empty())return 'refused';
             if(edit instanceof HTMLTextAreaElement){
                 Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(edit,prompt);
                 edit.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:prompt}));
             }else{
                 edit.focus({preventScroll:true});
                 if(!safe() || document.activeElement!==edit || !edit.isContentEditable)return false;
+                if(!empty())return 'refused';
                 const range=document.createRange(); range.selectNodeContents(edit);
                 const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
                 document.execCommand('insertText',false,prompt);
             }
+            if(!edit.isConnected || (edit.value ?? edit.innerText)!==prompt)return false;
+            if(lease && root && safe())lease.arm(prompt,
+                ()=>safe() && !root.querySelector('[aria-busy=true],progress,[role=progressbar]'),empty);
             return true;
-        }''',[composer,prompt,self.url,self.bound_page is not None,_ROOT,_CARD,binding.REMOVE,'B'+tag+'|',binding.HISTORY if self.fresh else None])
-        require(filled and await composer.evaluate(self.value)==prompt,'draft mismatch')
-        if images:
-            await self.guard();require(not cancel.is_set(),'cancelled before upload')
-            try:
-                from vision070 import attach
-                start=time.monotonic()
-                await asyncio.wait_for(attach(page,images),30)
-                timing=perf.stats(self).active
-                assert timing is not None
-                timing.values['upload']=perf.ms(start,time.monotonic())
-            except Exception:raise TransportError('image attachment failed') from None
-        await self.guard()
+        }''',[composer,prompt,self.url,self.bound_page is not None,_ROOT,_CARD,binding.REMOVE,'B'+tag+'|',binding.HISTORY if self.fresh else None,lease,self.boundary])
+            if timing:timing.values['fill']=perf.ms(start,time.monotonic())
+            if filled=='refused':raise DraftRefusal()
+            require(filled is True,'draft mismatch')
+            if images:
+                from vision070_ui import PickerRefused, pinned
+                await self.guard();require(not cancel.is_set(),'cancelled before upload')
+                try:
+                    from vision070 import attach
+                    with perf.stage('upload',self), pinned(lease):
+                        await asyncio.wait_for(attach(page,images),30)
+                except PickerRefused:
+                    # A lost acknowledgement, changed draft, file handoff or
+                    # send fence is never permission to clean up or retry.
+                    await self.guard()
+                    if (lease is not None and not cancel.is_set() and not perf.stats(self).pending and self.page is page and
+                            await lease.evaluate('l=>l.withdraw?.()') is True):
+                        raise DraftRefusal(rolled_back=True) from None
+                    raise UploadUnconfirmed('image attachment failed') from None
+                except Exception:raise UploadUnconfirmed('image attachment failed') from None
+        finally:
+            if lease is not None:
+                with suppress(Exception):await lease.evaluate('l=>l.close?.()')
+                with suppress(Exception):await lease.dispose()
+        start=time.monotonic()
         submit=page.locator(self.send_selector)
-        editors,buttons=await asyncio.gather(edit.count(),submit.count())
+        # Independent read-only checks share one wait. Pin/scroll only after
+        # all pass; revalidate the same nodes atomically at the click below.
+        _,editors,buttons=await asyncio.gather(self.guard(),edit.count(),submit.count())
         require(editors==buttons==1,'ambiguous composer or send button')
-        value,enabled=await asyncio.gather(edit.evaluate(self.value),submit.is_enabled())
-        require(value.strip()==prompt,'draft mismatch')
-        require(enabled,'send unavailable')
-        await self.guard();require(not cancel.is_set(),'cancelled before submit')
+        require(not cancel.is_set(),'cancelled before submit')
         # Pin the elements: never let an auto-wait retarget a replacement button.
         button=await submit.element_handle(timeout=1500)
         # Long drafts can push the send button below the visible viewport.
         # Scroll the pinned node; the final hit-test still rejects overlays.
-        owned=await button.evaluate('''(node,[edit,scope])=>{
-            if(!('''+self.owns_send+''')(edit,node,scope))return false;
+        owned=await button.evaluate('''(node,[edit,scope,prompt,url,bound])=>{
+            if(!('''+binding.CHECK+''')(url,bound) || !edit.isConnected || !node.isConnected ||
+               node.disabled || node.matches(':disabled') || node.closest('[aria-disabled=true]') ||
+               (edit.value ?? edit.innerText)!==prompt || !('''+self.owns_send+''')(edit,node,scope))return false;
             const r=node.getBoundingClientRect();
             if(r.top<0 || r.bottom>innerHeight || r.left<0 || r.right>innerWidth)
                 node.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
             return true;
-        }''',[composer,_ROOT])
+        }''',[composer,_ROOT,prompt,self.url,self.bound_page is not None])
         require(owned,'submit guard failed')
+        if timing or self.existing_pin:await self._open_reader(tag,prompt=prompt)
         await self.guard()
         require(not cancel.is_set(),'cancelled before submit')
         names=None
@@ -395,10 +492,12 @@ class Browser:
             if validate:
                 validate(images)
                 names=[p['name'] for p in images]
+        if timing:timing.values['send_guard']=perf.ms(start,time.monotonic())
         perf.sending(self)
+        start=time.monotonic()
         # Re-read the exact cards and editor atomically with the click. A
         # chooser may clear FileList; confirmed cards must still be present.
-        sent=await page.evaluate('''([button,edit,prompt,url,scope,card,names,bound,remove,mark,history]) => {
+        sent=await page.evaluate('''([button,edit,prompt,url,scope,card,names,bound,remove,mark,history,reader,boundary]) => {
             const only=(q,node)=>{
                 const matches=[...document.querySelectorAll(q)].filter(e=>e.getClientRects().length);
                 if(matches.length!==1 || matches[0]!==node || node.hasAttribute('form') ||
@@ -423,14 +522,24 @@ class Browser:
                (''' + _STATE + ''')({root,edit,url,scope,card,names})!=='confirmed')) return false;
             if(!names && ((root??document).querySelector(card) || [...document.querySelectorAll(remove)].some(e=>e.getClientRects().length) ||
                [...document.querySelectorAll('input[type=file]')].some(e=>e.files.length))) return false;
+            if(boundary && !boundary.base())return false;
+            if(reader)reader.arm();
             button.click();return true;
-        }''',[button,composer,prompt,self.url,_ROOT,_CARD,names,self.bound_page is not None,binding.REMOVE,'B'+tag+'|',binding.HISTORY if self.fresh else None])
+        }''',[button,composer,prompt,self.url,_ROOT,_CARD,names,self.bound_page is not None,binding.REMOVE,'B'+tag+'|',binding.HISTORY if self.fresh else None,self._reader,self.boundary])
         require(sent,'submit guard failed')
         self.fresh=False
         self.submitted_at=time.monotonic()
+        if timing:timing.values['click_ack']=perf.ms(start,self.submitted_at)
 
     @exclusive
     async def turn(self,prompt,tag,cancel,images=None):
+        try:
+            async with aclosing(self._respond(prompt,tag,cancel,images)) as source:
+                async for value in source:yield value
+        finally:
+            await self._close_reader()
+
+    async def _respond(self,prompt,tag,cancel,images):
         try:
             await asyncio.wait_for(self._submit(prompt,images,cancel,tag),45)
         except TransportError:
@@ -448,6 +557,7 @@ class Browser:
             except Exception:
                 if recoveries or self.page.is_closed() or self.page.url!=self.url:raise
                 recoveries+=1
+                await self._close_reader()
                 await self.page.wait_for_load_state('domcontentloaded',timeout=2000)
                 continue  # reattach only the reader to the same tagged response
             self.observed_at=time.monotonic()
@@ -455,6 +565,20 @@ class Browser:
             if changed is False:continue
             last=changed
             text,self.terminal=frame(last,tag)
+            if self.terminal and self.existing_pin:
+                if __package__:
+                    from . import existing073
+                else:
+                    import existing073
+                before=self.boundary
+                try:
+                    after,stamp=await existing073.advance(self.page,before,prompt,last)
+                except ValueError:
+                    raise TransportError('unconfirmed reply') from None
+                require(self.matches(),'unconfirmed reply')
+                existing073.persist(self.binding_root,stamp)
+                self.boundary=after
+                await before.dispose()
             if self.terminal:self.fresh=False
             if text is not None:yield text
             if self.terminal:return
@@ -532,6 +656,7 @@ class Accessible:
             timing.values['worker_start']=perf.ms(start,time.monotonic())
             require(not cancel.is_set(),'cancelled before worker')
             if not persistent:perf.sending(self)
+            start=time.monotonic()
             proc.stdin.write((json.dumps(dict(hash=self.url_hash,tag=tag,prompt=prompt))+'\n').encode())
             await asyncio.wait_for(proc.stdin.drain(),5)
             if not persistent:proc.stdin.close()
@@ -549,6 +674,7 @@ class Accessible:
                 require(not persistent or data.get('tag')==tag,'worker turn mismatch')
                 if kind=='prepared':
                     require(persistent and not prepared and not cancel.is_set(),'invalid prepare')
+                    timing.values['worker_prepare']=perf.ms(start,time.monotonic())
                     perf.sending(self);prepared=True
                     proc.stdin.write((json.dumps({'submit':tag})+'\n').encode())
                     await asyncio.wait_for(proc.stdin.drain(),2)
@@ -564,6 +690,8 @@ class Accessible:
                 elif kind=='done':
                     require(persistent and self.terminal,'missing terminal frame')
                     complete=True;return
-                else:require(kind=='echo','worker failure')
+                elif kind=='echo':
+                    if timing.values['echo'] is None:timing.values['echo']=perf.ms(timing.start,time.monotonic())
+                else:raise TransportError('worker failure')
         finally:
             if not complete:await self.close()

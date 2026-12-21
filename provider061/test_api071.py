@@ -29,7 +29,7 @@ def user(text):
 class Driver:
     def __init__(self):
         self.sent = []
-        self.answers = ['a|hello']
+        self.answers: list | None = None
         self.entered = asyncio.Event()
         self.wait = asyncio.Event()
         self.wait.set()
@@ -38,7 +38,7 @@ class Driver:
         self.sent.append(prompt)
         self.entered.set()
         await self.wait.wait()
-        for item in self.answers:
+        for item in self.answers if self.answers is not None else [tag+'|hello']:
             if isinstance(item, Exception):
                 raise item
             yield item

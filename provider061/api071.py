@@ -11,13 +11,19 @@ import time
 
 # Shared lightweight registry: CLI discovery must not import a browser or aiohttp.
 MODELS = {f'{name}-6.2-{level}': (f'gpt-6.2-{name}', level)
-          for name, levels in [('astra', 'ultra max xhigh high'), ('sol', 'ultra max high')]
+          for name, levels in [('astra', 'ultra max xhigh high')]
           for level in levels.split()}
-EFFORTS = {'gpt-6.2-astra': ('low', 'medium', 'high', 'xhigh', 'max', 'ultra'),
-           'gpt-6.2-sol': ('high', 'max', 'ultra')}
+EFFORTS = {'gpt-6.2-astra': ('low', 'medium', 'high', 'xhigh', 'max', 'ultra')}
 HERMES_EFFORTS = {model: tuple(level for level in levels if (model, level) in MODELS.values())
                   for model, levels in EFFORTS.items()}
 CHAT_PATHS = ('/v1/chat/completions', '/hermes/v1/chat/completions')
+# Capacity of the serialized composer string, not a model token window.
+BROWSER_LIMIT_UTF16 = 45000
+TITLE_TASK = 'title_generation'
+# Separate from AUTO (the legacy binding sentinel). Only a model selection
+# opts into routing. Never add a pseudo-effort to the manual profile matrix.
+AUTO_MODEL = 'dot-auto'
+AUTO_LABEL = 'Auto (6.2 Sol)'
 
 
 LIMIT = 30

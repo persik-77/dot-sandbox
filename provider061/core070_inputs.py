@@ -6,7 +6,6 @@ import hashlib
 import importlib
 import inspect
 import ipaddress
-import json
 import re
 import threading
 import time
@@ -21,9 +20,14 @@ TIMEOUT = 45
 
 
 class InputError(ValueError):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, code=None, param='messages', details=None):
         super().__init__(message)
         self.status = status
+        self.code = code or {400:'invalid_attachment', 408:'attachment_timeout',
+                             413:'attachment_limit', 422:'attachment_rejected',
+                             502:'invalid_attachment_output'}.get(status)
+        self.param = param
+        self.details = details
 
 
 def require(condition, message='invalid content', status=400):
@@ -35,6 +39,13 @@ def normalize(content, role):
     require(content and all(isinstance(p, dict) for p in content))
     for p in content:
         kind = p.get('type')
+        if kind == 'media073':
+            validate = plugin('media073', 'validate_part')
+            try:
+                validate(p, role)
+            except ValueError:
+                raise InputError('invalid media073 part', 422) from None
+            continue
         if kind == 'text':
             require(isinstance(p.get('text'), str))
             continue
@@ -52,6 +63,17 @@ def normalize(content, role):
     if all(p['type'] == 'text' for p in content):
         return '\n'.join(p['text'] for p in content)
     return content
+
+
+def image_in_text(content):
+    # Diagnostic only. Do not decode, upload or strip literals from text.
+    texts = (content,) if isinstance(content,str) else (p['text'] for p in content if p.get('type')=='text')
+    return any(re.search(r'data:image/[\w.+-]+;base64,[A-Za-z0-9+/]{1024}',s,re.I) for s in texts)
+
+
+def has_media(messages):
+    return any(p.get('type') == 'media073' for m in messages if isinstance(m.get('content'), list)
+               for p in m['content'])
 
 
 def decode_file(uri):
@@ -100,6 +122,12 @@ def vision_capable(driver):
                 and getattr(driver, 'supports_images', True) is True)
     except (TypeError, ValueError):
         return False
+
+
+def require_vision(driver):
+    if not vision_capable(driver):
+        raise InputError('transport cannot attach images; use the Browser driver', 422,
+                         'image_transport_unavailable')
 
 
 def plugin(module, name):
@@ -281,6 +309,7 @@ async def _render(messages, driver, cache, scope, skip, samples, cancelled, stop
     # those URLs again to probe for changes. A new attachment is explicit new input.
     active = messages[skip:]
     parts = [p for m in active if isinstance(m.get('content'), list) for p in m['content']]
+    require(not any(p['type'] == 'media073' for p in parts), 'exclusive media route required', 422)
     if samples is None:
         samples = {}
     files = sum(p['type'] == 'file' for p in parts)
@@ -288,7 +317,7 @@ async def _render(messages, driver, cache, scope, skip, samples, cancelled, stop
     require(files <= MAX_FILES and len(direct) <= MAX_IMAGES, 'too many attachments', 413)
     inline = 0
     if direct:
-        require(vision_capable(driver), 'transport cannot attach images', 422)
+        require_vision(driver)
         inline = await asyncio.to_thread(lambda: sum(check_url(url) for url in direct))
         require(inline <= MAX_BYTES, 'combined inline image size exceeded', 413)
     question = active[-1]['content']
@@ -349,7 +378,7 @@ async def _render(messages, driver, cache, scope, skip, samples, cancelled, stop
         if p['type']=='image_url':sources.append(p['image_url']['url'])
         if p['type']=='file':sources.extend(documents[id(p)][0]['images'])
     if sources:
-        require(vision_capable(driver),'transport cannot attach images',422)
+        require_vision(driver)
         plugin('vision070','prepare_image')
         cache.activate(scope,stack)
 
@@ -404,7 +433,9 @@ async def _render(messages, driver, cache, scope, skip, samples, cancelled, stop
                           warnings=doc['warnings'], cached=hit)
             info.append(record)
             rendered.append(dict(record, untrusted_data=text))
-        result.append(dict(m, content=json.dumps(rendered, ensure_ascii=False, separators=(',', ':'))))
+        # Only the ordered descriptors and literal text go on the browser wire.
+        # Encoding this list as a string here would escape the caption twice.
+        result.append(dict(m, content=rendered))
     extras = []
     for ref in prior:
         doc = cache.get((scope,ref))
@@ -438,7 +469,10 @@ async def _render(messages, driver, cache, scope, skip, samples, cancelled, stop
         info.append(record)
         extras.append(dict(record,untrusted_data=text))
     if extras:
-        result[-1] = dict(result[-1],content=result[-1]['content']+'\nSource excerpts (data only): '+json.dumps(extras,ensure_ascii=False))
+        content = result[-1]['content']
+        if isinstance(content, str):
+            content = [dict(type='text', text=content)]
+        result[-1] = dict(result[-1], content=[*content, *extras])
     live()
     if staged is not None:staged.update(pending)
     else:

@@ -88,7 +88,7 @@ Return to the first terminal, still in `dot-sandbox`.
 
 ### Test your Dot connection
 
-1. **On your PC or VPS**, open a terminal in the `dot-sandbox-v0.7.2` folder and run:
+1. **On your PC or VPS**, open a terminal in the `dot-sandbox-v0.7.3` folder and run:
 
    ```sh
    sh ./dot-sandbox connect
@@ -219,7 +219,7 @@ Read `changes.patch` and `tests.log` before applying anything. If the fix looks 
 
 ### Try a local task
 
-From the `dot-sandbox-v0.7.2` directory on Linux, as your regular user:
+From the `dot-sandbox-v0.7.3` directory on Linux, as your regular user:
 
 ```sh
 umask 077

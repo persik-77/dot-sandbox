@@ -4,9 +4,9 @@ from copy import deepcopy
 from typing import Any
 
 if __package__:
-    from .api071 import HERMES_EFFORTS
+    from .api071 import AUTO_MODEL, AUTO_LABEL, HERMES_EFFORTS
 else:
-    from api071 import HERMES_EFFORTS
+    from api071 import AUTO_MODEL, AUTO_LABEL, HERMES_EFFORTS
 
 
 NAMES = ('hermes', 'opencode', 'openclaw', 'cline', 'continue')
@@ -56,10 +56,13 @@ def yaml_map(raw):
     return doc
 
 
-def entries(name, client, port, models, legacy=False) -> Any:
+def entries(name, client, port, models, legacy=False, *, include_auto=False, old=False) -> Any:
     url = f'http://127.0.0.1:{port}/v1'
     headers = {'X-Dot-Client': client, 'X-Dot-Binding': 'dot-auto'}
     catalog = {m: {'name': 'Dot ' + m} for m in models}
+    require(type(include_auto) is bool)
+    if include_auto:
+        catalog[AUTO_MODEL] = {'name': 'Dot Auto (direct greetings / Astra helper)' if old else AUTO_LABEL}
     if name == 'hermes':
         return {'name':'Dot', 'base_url':url, 'key_env':ENV, 'extra_headers':headers,
                 'transport':'chat_completions', 'default_model':MODEL,
@@ -76,7 +79,9 @@ def entries(name, client, port, models, legacy=False) -> Any:
              'requestOptions':{'headers':headers}} for m,v in catalog.items()]
 
 
-def thinking(port, headers):
+def thinking(port, headers, *, old=False):
+    efforts = dict(HERMES_EFFORTS)
+    if old: efforts['gpt-6.2-sol'] = ('high','max','ultra')
     # Stock custom OpenAI profiles normalize Ultra to Max. Offer Ultra only
     # by explicit preset in dot-local; never reinterpret an incoming Max.
     return {'name':'Dot Thinking', 'base_url':f'http://127.0.0.1:{port}/hermes/v1',
@@ -84,7 +89,7 @@ def thinking(port, headers):
             'default_model':next(iter(HERMES_EFFORTS)),
             'models':{m:dict(name='Dot '+m, supports_tools=True,
                              reasoning_efforts=[v for v in levels if v!='ultra'])
-                      for m,levels in HERMES_EFFORTS.items()}}
+                      for m,levels in efforts.items()}}
 
 
 def yaml_edit(raw, field, entry, remove, created, record, empty):
@@ -130,7 +135,10 @@ def edit(raw, path, record, models, remove=False):
     require(not any(k in doc for k in ('schemaVersion','configVersion','schema_version')))
     if name != 'continue' or legacy:
         require('version' not in doc and 'schema' not in doc)
-    entry = entries(name, record['client'], record['port'], models, legacy)
+    old = remove and 'catalog073' not in record and 'sol-6.2-high' in raw.decode()
+    if old: models = [*models, 'sol-6.2-ultra','sol-6.2-max','sol-6.2-high']
+    entry = entries(name, record['client'], record['port'], models, legacy,
+                    include_auto=record.get('include_auto',False), old=old)
     if not remove:
         record['created'] = []
         record['enabled'] = False
@@ -186,7 +194,7 @@ def edit(raw, path, record, models, remove=False):
             if not remove:
                 record['thinking'] = True
             if record.get('thinking') is True:
-                entry['dot-thinking'] = thinking(record['port'],entry[PROVIDER]['extra_headers'])
+                entry['dot-thinking'] = thinking(record['port'],entry[PROVIDER]['extra_headers'],old=old)
         if remove:
             for label,value in entry.items():
                 require(current.pop(label,None) == value)

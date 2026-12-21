@@ -16,6 +16,10 @@ class Element {
     hasAttribute(key) { return key in this.attrs; }
     matches(selectors) {
         return selectors.split(',').some(q => {
+            if(q.endsWith(':not([data-composer-body] *)')) {
+                if(this.parentElement?.closest('[data-composer-body]')) return false;
+                q=q.slice(0,q.indexOf(':not('));
+            }
             const tag = q.match(/^\w+/)?.[0];
             if (tag && this.tagName !== tag.toUpperCase() || q.startsWith(':')) return false;
             const attrs = [...q.matchAll(/\[([\w-]+)(?:="?([^"\]]+)"?)?\]/g)];
@@ -62,7 +66,10 @@ function run(kind, expected) {
     if (marked && kind!=='noAction') button.attrs['data-composer-primary-action']='';
     if (kind==='composer') root.attrs['data-testid']='composer';
     button.form = button.closest('form');
-    let sent = 0; button.click = () => ++sent;
+    let sent = 0, armed = 0;
+    assert.equal(args.at(-1),null); // optional attach-existing boundary follows reader
+    args[args.length-2] = {arm() { assert.equal(sent,0); ++armed; }};
+    button.click = () => { assert.equal(armed,1); ++sent; };
     if (kind==='wrongType') button.attrs.type='submit';
     if (kind==='transparent') root.opacity='0';
     if (kind==='inert') edit.attrs.inert='';
@@ -76,7 +83,7 @@ function run(kind, expected) {
     if (kind==='disabled') button.disabled=true;
     global.document = {body, hasFocus:()=>kind!=='blurred', querySelectorAll:q=>body.querySelectorAll(q),
         querySelector:q=>body.querySelector(q), elementFromPoint:()=>kind==='overlay'?host:button};
-    const owned = scroll(button,[edit,args[2]]);
+    const owned = scroll(button,[edit,args[2],args[0],args[1],args[5]]);
     if (expected || kind==='lateMove') assert.equal(owned,true,kind);
     if (['moved','direct','otherFooter','noAction','nested'].includes(kind)) assert.equal(owned,false,kind);
     assert.equal(sent,0,kind);
@@ -88,6 +95,7 @@ function run(kind, expected) {
     }
     assert.equal(click([button,edit,...args]),expected,kind);
     assert.equal(sent,Number(expected),kind);
+    assert.equal(armed,Number(expected),kind);
 }
 for (const kind of ['form','composer','marked']) run(kind,true);
 for (const kind of ['direct','separate','foreign','page','wrongRole','wrongType','otherForm','history','duplicate','secondEdit','draft','disabled','overlay','blurred','transparent','inert','otherOwner','outside',

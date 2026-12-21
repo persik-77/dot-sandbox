@@ -17,8 +17,11 @@ from typing import Optional
 
 
 UNKNOWN = 'not_checked'
-STAGES = ('history', 'attachments', 'queue', 'before_driver', 'worker_start',
-          'upload', 'transfer', 'helper_seen', 'first_text', 'full', 'tool')
+STAGES = ('history', 'attachments', 'queue', 'before_driver', 'worker_start', 'worker_prepare',
+          'preflight', 'fill', 'upload', 'send_guard', 'send_fence', 'click_ack',
+          'transfer', 'echo', 'first_frame', 'helper_seen', 'first_text',
+          'submit_to_helper', 'submit_to_text', 'terminal', 'full', 'tool',
+          'first_visible', 'first_write', 'ledger_complete', 'request_end')
 ERRORS = ('browser_offline', 'login_required', 'binding_or_focus', 'draft',
           'upload_failed', 'cancelled_locally', 'verify_delivery', 'timeout',
           'invalid_response', 'transport_failure', 'server_offline', 'unauthorized',
@@ -54,6 +57,10 @@ def stats(driver):
     return driver._performance070
 
 
+def direct_frame(name):
+    return name.partition(':')[0].casefold() == 'direct'
+
+
 class Timing:
     def __init__(self, state):
         self.state = state
@@ -62,12 +69,15 @@ class Timing:
         self.values: dict = dict.fromkeys(STAGES)
         self.fragments = 0
         self.incremental = False
+        self.benchmark = False
+        self.dom = {}
 
     def observe(self, value, at, final):
         name, bar, text = value.partition('|')
-        if not (bar and name.strip() and name.strip() != 'ERROR'):
+        if not bar or name.strip() == 'ERROR' or not re.fullmatch(r'[A-Za-z0-9_./:-]{1,120}', name.strip()):
             return
-        if self.values['helper_seen'] is None:
+        # Direct frames are parent output, not evidence of a child launch.
+        if self.values['helper_seen'] is None and not direct_frame(name.strip()):
             self.values['helper_seen'] = ms(self.start, at)
         if text.strip():
             if self.values['first_text'] is None:
@@ -85,10 +95,21 @@ def request_scope(driver):
     try:
         yield t
     finally:
+        # A replay or a rejected HTTP request is not a new driver sample.
+        if t.values['before_driver'] is not None:
+            t.values['request_end'] = ms(t.start, time.monotonic())
         if t.entered is not None:
             state.waiting -= 1
         state.requests -= 1
         _current.reset(token)
+
+
+def benchmark(driver):
+    """Opt into renderer timing on this instrumented request only."""
+    t = _current.get()
+    if t and t.state is stats(driver):
+        t.benchmark = True
+        return t
 
 
 def queued():
@@ -106,15 +127,24 @@ def acquired():
         t.entered = None
 
 
+def mark(name):
+    """HTTP owner: call at first validated visible content / successful write."""
+    if name not in ('first_visible', 'first_write'):
+        raise ValueError('unknown milestone')
+    t = _current.get()
+    if t and t.values[name] is None:
+        t.values[name] = ms(t.start, time.monotonic())
+
+
 @contextmanager
-def stage(name):
+def stage(name, driver=None):
     if name not in STAGES:
         raise ValueError('unknown measurement')
+    t = stats(driver).active if driver is not None else _current.get()
     start = time.monotonic()
     try:
         yield
     finally:
-        t = _current.get()
         if t:
             t.values[name] = (t.values[name] or 0) + ms(start, time.monotonic())
 
@@ -166,6 +196,11 @@ def sync_parent(path):
 
 
 def sending(driver):
+    with stage('send_fence', driver):
+        _sending(driver)
+
+
+def _sending(driver):
     state = stats(driver)
     if state.pending:
         raise RuntimeError('verify delivery')
@@ -199,6 +234,7 @@ def finish(driver, ok, error=None):
                 state.marker.unlink()
                 sync_parent(state.marker)
             state.pending = False
+        state.streaming = UNKNOWN
         if ok and t.fragments:
             t.values['full'] = ms(t.start, time.monotonic())
             state.samples += 1
@@ -206,7 +242,12 @@ def finish(driver, ok, error=None):
             state.streaming = ('incremental' if t.incremental and t.fragments > 1
                                else 'final_only' if not t.incremental else 'single_prefix')
         if driver.submitted_at is not None:
-            t.values['transfer'] = round(ms(t.start, driver.submitted_at) - t.values['before_driver'], 3)
+            submitted = ms(t.start, driver.submitted_at)
+            t.values['transfer'] = round(submitted - t.values['before_driver'], 3)
+            for source, delta in [('helper_seen', 'submit_to_helper'), ('first_text', 'submit_to_text')]:
+                observed = t.values[source]
+                if observed is not None and observed >= submitted:
+                    t.values[delta] = round(observed - submitted, 3)
         state.last = t.values
         state.error = error if error in ERRORS else None
     finally:

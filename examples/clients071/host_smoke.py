@@ -47,7 +47,7 @@ def main(args):
             expected = original
             prompt = 'Use the read tool exactly once on marker.txt. No other actions. Reply exactly with its one line.'
             print(run+'DOT_OPENCODE_DIAGNOSTICS=1 DOT_OPENCODE_RECOVER= '+dot+
-                  'opencode run --format json -m dot-local/sol-6.2-high '+shlex.quote(prompt)+')')
+                  'opencode run --format json -m dot-local/astra-6.2-high '+shlex.quote(prompt)+')')
             print('Require exit 0, one completed read, one native final text and step_finish stop, no recovery.')
         else:
             expected = 'EDIT072-'+nonce

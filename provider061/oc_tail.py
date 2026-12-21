@@ -43,6 +43,35 @@ def missing(doc, step, emitted):
     return events
 
 
+def _lines(proc, timeout):
+    # poll() can wake on a single byte. A subsequent buffered readline(),
+    # partial JSON record or closed stdout with a live process must not hang.
+    if timeout is None:
+        yield from proc.stdout
+        return
+    import select
+    poll=select.poll()
+    poll.register(proc.stdout,select.POLLIN)
+    pending=bytearray()
+    deadline=time.monotonic()+timeout
+    while True:
+        left=deadline-time.monotonic()
+        if left<=0 or not poll.poll(max(1,int(left*1000))):
+            raise subprocess.TimeoutExpired('opencode',timeout)
+        chunk=os.read(proc.stdout.fileno(),65536)
+        if not chunk:
+            if pending:yield bytes(pending)
+            if proc.poll() is None:proc.wait(timeout=max(0,deadline-time.monotonic()))
+            return
+        pieces=chunk.split(b'\n')
+        for piece in pieces[:-1]:
+            pending.extend(piece)
+            yield bytes(pending)+b'\n'
+            pending.clear()
+            deadline=time.monotonic()+timeout
+        pending.extend(pieces[-1])
+
+
 def run(args, *, recover=False, first_timeout=None):
     # Emit each fixed milestone once, even across many tool steps. An outer
     # timeout can kill the wrapper before wait() returns a child exit code.
@@ -59,7 +88,6 @@ def run(args, *, recover=False, first_timeout=None):
     mark('launch')
     command=['opencode',*args]
     if first_timeout is not None:
-        import select
         # Keep argv and pipes intact. A killed wrapper must not leave the Linux
         # client running with the provider credential in its environment.
         if sys.platform.startswith('linux') and os.access('/usr/bin/setpriv',os.X_OK):
@@ -67,16 +95,16 @@ def run(args, *, recover=False, first_timeout=None):
     with subprocess.Popen(command,stdout=subprocess.PIPE) as proc:
         mark('spawned')
         assert proc.stdout is not None
-        if first_timeout is not None:
-            poll=select.poll()
-            poll.register(proc.stdout,select.POLLIN)
-            if not poll.poll(first_timeout*1000):
+        lines=_lines(proc,first_timeout)
+        while True:
+            try:line=next(lines)
+            except StopIteration:break
+            except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
-                mark('first_output_timeout no_export no_replay')
-                print('OpenCode produced no output before the deadline. Check the original session; do not resend.',file=sys.stderr)
+                mark(('output_timeout' if line else 'first_output_timeout')+' no_export no_replay')
+                print('Incomplete OpenCode output before deadline. Check the original session; do not resend.',file=sys.stderr)
                 return 124
-        for line in proc.stdout:
             mark('stdout_line')
             sys.stdout.buffer.write(line);sys.stdout.buffer.flush()
             try:event=json.loads(line)

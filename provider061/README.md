@@ -1,8 +1,22 @@
-# Dot Provider 0.7.2 — Dot Sandbox preview
+# Dot Provider 0.7.3 — experimental
 
-This is not a published release or a replacement for the existing Sandbox runtime. The isolated launcher does not register with your normal Hermes profile; managed connection requires consent. Use one private, disposable Dot chat per trust boundary. Prompts, selected context and tool results are sent to that chat. A second binding separates local records but is NOT a security boundary inside the same parent chat.
+**Experimental.** The Linux existing-chat test verified Hermes text and a synthetic image follow-up using manual Astra. Auto (6.2 Sol) is a routing label, not a verified parent model. Auto rejects images without a trusted child receipt (HTTP 422 in the stock launcher); use manual Astra for the parent-description path. OpenCode 1.15.12 did not emit its first output even after the Provider completed the request. Inspect before retrying. Do not rely on incremental output. Investigating a direct stream from Dot is deferred to 0.7.4.
 
-See [0.7.2 client compatibility and live acceptance](../docs/provider072.md). Dot Thinking uses `/hermes/v1` on the configured port. Stock Hermes: use the per-model Ultra presets on `/v1`, not Ultra in the custom OpenAI effort menu.
+### Reuse an existing Dot conversation (Linux)
+
+Use the source distribution, not the Core updater ZIP. Start with a dedicated signed-in Chrome under the same OS user, a private Provider state directory, and a single selected Dot chat. Stop other writers first. Previous messages remain part of that conversation. Do not mix unrelated projects or users in one chat.
+
+1. In Chrome, enable temporary local debugging for this session only. Use the private Chrome user-data directory containing `DevToolsActivePort`, not an HTTP endpoint. Do not expose or forward the port.
+2. Pin the exact chat locally using `binding071.digest` from `provider061`. Keep the URL out of logs. With the verified absolute directory and digest in `PROFILE` and `PIN`, use `sh ./dot-sandbox provider serve --attach-existing "$PROFILE" "$PIN"`. Only approve Chrome’s prompt for this local process.
+3. Check `/health` before sending. Wait for a complete answer. A pending verification or ambiguous upload requires manual inspection of the original conversation; do not retry automatically or clear the delivery marker.
+4. Stop the Provider and disable debugging. The browser does not need to restart.
+
+CSV uses local extraction. For images the parent Dot describes the visible content to the helper. This is not native video or audio support. SSE forwards observed prefixes only: a final-only upstream answer produces one content event. No latency target is claimed.
+
+
+The isolated launcher does not register with your normal Hermes profile; managed connection requires consent. Use one private, disposable Dot chat per trust boundary. Prompts, selected context and tool results are sent to that chat. A second binding separates local records but is NOT a security boundary inside the same parent chat.
+
+See [current client setup](../README.md#set-up-dot-provider). Dot Thinking uses `/hermes/v1` on the configured port. Stock Hermes: use the per-model Ultra presets on `/v1`, not Ultra in the custom OpenAI effort menu.
 
 ## Linux quick start
 
@@ -11,7 +25,7 @@ Requires uv, Google Chrome, a graphical session, an account with Dot access, and
     ./dot-sandbox provider setup
     ./dot-sandbox provider serve
 
-Sign in yourself and open one fresh, dedicated Dot in the new browser window. The default DOM driver detects it automatically, requires a visible account control and one empty editable composer, and rechecks the exact parent and send control. It fails closed on unknown layouts. This driver was tested on local synthetic Chrome pages, not an authenticated Dot session. The driver does not extract cookies, call private ChatGPT APIs or read MCP return files.
+Sign in yourself and open one fresh, dedicated Dot in the new browser window. The default DOM driver detects it automatically, requires a visible account control and one empty editable composer, and rechecks the exact parent and send control. It fails closed on unknown layouts. The existing-chat path was also checked in an authenticated Dot session; this does not verify every login flow. The driver does not extract cookies, call private ChatGPT APIs or read MCP return files.
 
 ### Managed sign-in and recovery
 
@@ -31,7 +45,7 @@ In another terminal from this source directory:
 
     ./dot-sandbox provider doctor
     ./dot-sandbox provider hermes chat -m astra-6.2-ultra
-    ./dot-sandbox provider opencode run -m dot-local/sol-6.2-high 'Reply only READY'
+    ./dot-sandbox provider opencode run -m dot-local/astra-6.2-high 'Reply only READY'
 
 Use a disposable project and check client permissions before allowing tools. The client executes approved tools, not this server. OpenCode reads the generated provider config alongside its own settings. The launcher checks Linux MemAvailable before OpenCode (1536 MiB minimum); with a user systemd manager it uses MemoryHigh=840M, MemoryMax=960M and MemorySwapMax=64M. This is a local launch guard, not a system-wide limit.
 
@@ -45,7 +59,7 @@ For an 1100x850 Chrome window, first verify two points in an empty, dedicated Do
 
 Use the full source distribution. Core updater ZIPs include neither Provider nor Autopilot. The launcher uses uv with Python 3.11 and [direct dependencies](requirements.txt); wheels are not bundled. For scans the **host** also needs Tesseract, its English and/or Russian data and a font for test scans. On Debian/Ubuntu the packages are `tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core`. Check `tesseract --list-langs`. An operator can set `DOT_OCR_DATA` to an absolute, trusted tessdata directory for the isolated document worker. Restart after changing dependencies or language packs. No LibreOffice or remote OCR service is used.
 
-Authenticate every route with `Authorization: Bearer <value from DOT_HOME/key>` on loopback. `GET /health` (outside `/v1`) and `provider doctor` check the local transport without a model request. `ready`, `authorized`, `browser`, `pending_verification`, `queue_length`, `last_ms` and `last_error` describe local observations; `not_checked` is not a pass. `image_transport` means a delivery path exists, not that a model saw the image. `GET /v1/models` lists seven legacy profiles. Alternatively use `gpt-6.2-astra` with `low`, `medium`, `high`, `xhigh`, `max` or `ultra`, or `gpt-6.2-sol` with `high`, `max` or `ultra`. Auto must resolve on the client. A conflict or missing base-model effort returns 400. Requested settings are not proof of execution.
+Authenticate every route with `Authorization: Bearer <value from DOT_HOME/key>` on loopback. `GET /health` (outside `/v1`) and `provider doctor` check the local transport without a model request. `ready`, `authorized`, `browser`, `pending_verification`, `queue_length`, `last_ms` and `last_error` describe local observations; `not_checked` is not a pass. `image_transport` means a delivery path exists, not that a model saw the image. `GET /v1/models` lists four Astra presets and `dot-auto` (Auto (6.2 Sol)). Alternatively use `gpt-6.2-astra` with `low`, `medium`, `high`, `xhigh`, `max` or `ultra`. The Auto label is not a model attestation. Only isolated greetings and bounded arithmetic or unit questions use the parent directly; other Auto requests select an Astra helper. Explicit Astra never uses the direct route. Reconnect managed profiles to replace retired Sol presets. Old manual Sol requests fail rather than changing model. A conflict or missing base-model effort returns 400. Requested settings are not proof of execution.
 
 Example body for `POST /v1/chat/completions` (illustrative, not a model transcript):
 

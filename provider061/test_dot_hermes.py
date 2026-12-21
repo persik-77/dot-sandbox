@@ -4,10 +4,10 @@ class TestHermes(base.Local):
  async def test_list(self):
   path='/hermes/v1/models'
   self.assertEqual((await self.client.get(path)).status,401)
-  self.assertEqual([x['id'] for x in (await (await self.client.get(path,headers=self.h)).json())['data']],['gpt-6.2-astra','gpt-6.2-sol'])
+  self.assertEqual([x['id'] for x in (await (await self.client.get(path,headers=self.h)).json())['data']],['gpt-6.2-astra','dot-auto'])
  async def test_body(self):
   msg='\\<tag\\>  \nhttps://example.com'
-  for name,levels in [('astra','high xhigh max ultra'),('sol','high max ultra')]:
+  for name,levels in [('astra','high xhigh max ultra')]:
    for level in levels.split():
     body=dict(model='gpt-6.2-'+name,reasoning_effort=level,messages=[base.user(msg)])
     r=await self.client.post('/hermes/v1/chat/completions',json=body,headers=self.h)

@@ -251,7 +251,12 @@ def _count(images):
 
 
 def validate_images(images):
-    """Accept only the objects returned by prepare_image, never paths or arbitrary dicts."""
+    """Accept only prepared images or a live, approved media073 transport batch."""
+    if not isinstance(images, (list, tuple)):
+        from media073 import Batch
+        if type(images) is Batch:
+            images._check()
+            return
     _count(images)
     scope = _active.get()
     if scope is not None:
@@ -288,6 +293,9 @@ async def attach(page, images) -> None:
     """Attach to one dedicated Browser composer, raising on any uncertainty."""
     from vision070_ui import upload
     validate_images(images)
+    if not isinstance(images, (list, tuple)):
+        await images._attach(page)
+        return
     batch = tuple(images)
     await upload(page, [dict(p) for p in batch], lambda: validate_images(batch))
     validate_images(batch)

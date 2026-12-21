@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 from pathlib import Path
+import re
 import sqlite3
 import time
 
@@ -30,12 +31,17 @@ class Ledger:
             CREATE TABLE IF NOT EXISTS context070(
                 scope TEXT PRIMARY KEY, n INTEGER, history TEXT, config TEXT, helper TEXT,
                 last TEXT, remote TEXT, tools INTEGER, samples TEXT, ts REAL);
+            CREATE INDEX IF NOT EXISTS context_helper073 ON context070(remote,helper);
+            CREATE TABLE IF NOT EXISTS helper073(
+                ident TEXT PRIMARY KEY, owner TEXT, ts REAL NOT NULL);
+            CREATE INDEX IF NOT EXISTS helper_expiry073 ON helper073(ts);
             UPDATE dispatch070 SET stage='unknown' WHERE stage IN ('sending','submitted');
             DELETE FROM context070 WHERE scope IN (SELECT scope FROM dispatch070 WHERE stage='unknown');
         ''')
         with self.db:
             self.db.execute("UPDATE jobs SET result='' WHERE result IS NOT NULL AND result<>'' AND ts<?", (time.time()-86400,))
             self.db.execute('DELETE FROM context070 WHERE ts<?', (time.time()-86400,))
+            self.db.execute('DELETE FROM helper073 WHERE ts<?', (time.time()-86400,))
 
     def one(self, sql, *args):
         return self.db.execute(sql, args).fetchone()
@@ -82,21 +88,76 @@ class Ledger:
             if value in ('unknown','failed'):
                 self.db.execute('DELETE FROM context070 WHERE scope=(SELECT scope FROM dispatch070 WHERE k=?)', (k,))
 
+    def helper_allowed(self, scope, remote, helper):
+        """Check before exposing text. A new ID is not proof of a launch.
+
+        An opaque owner is api071.owner (key, client, user AND binding).
+        A NULL owner is a tombstone, never a shared stateless session.
+        """
+        if not remote or not isinstance(helper, str) or helper == 'ERROR' or not re.fullmatch(r'[A-Za-z0-9_./:-]{1,120}', helper):
+            return False
+        row = self.one('SELECT owner FROM helper073 WHERE ident=? AND ts>=?',
+                       scoped(remote, helper), time.time()-86400)
+        if row and (not scope or row[0] != scope):
+            return False
+        # Also protect still-live context from before the 073 upgrade.
+        return not self.one('SELECT 1 FROM context070 WHERE remote=? AND helper=? AND scope IS NOT ? AND ts>=?',
+                            remote, helper, scope, time.time()-86400)
+
     def previous(self, scope, remote):
-        return self.one('SELECT n,history,config,helper,last,tools,samples,ts FROM context070 WHERE scope=? AND remote=? AND ts>=?',
-                        scope,remote,time.time()-86400)
+        if not scope or not remote:
+            return None
+        now = time.time()
+        row = self.one('''SELECT n,history,config,helper,last,tools,samples,ts FROM context070 c
+                          JOIN dispatch070 d ON d.k=substr(c.last,10) AND d.scope=c.scope
+                          WHERE c.scope=? AND remote=? AND ts BETWEEN ? AND ?
+                          AND c.last='chatcmpl-'||d.k AND d.stage='complete' ''', scope,remote,now-86400,now)
+        if row and self.helper_allowed(scope, remote, row[3]):
+            return row
+        return None
+
+    def accept_helper(self, scope, remote, helper, expected):
+        """Server hook: once per response, before the first payload leaves.
+
+        A fresh dispatch must not report even a formerly owned helper. A
+        continuation needs the currently resumable ID, not just a known ID.
+        """
+        if expected is None:
+            if self.helper_allowed(None, remote, helper):
+                return True
+        elif scope and helper == expected:
+            prev = self.previous(scope, remote)
+            if prev and prev[3] == helper:
+                return True
+        if remote and isinstance(helper, str):
+            with self.db:
+                self.db.execute('DELETE FROM context070 WHERE remote=? AND helper=?', (remote,helper))
+                self.db.execute('INSERT OR REPLACE INTO helper073 VALUES(?,NULL,?)',
+                                (scoped(remote, helper), time.time()))
+        return False
 
     def complete(self, k, result, context, helper, remote):
         with self.db:
-            self.db.execute('UPDATE jobs SET result=?,ts=? WHERE k=?', (result,time.time(),k))
+            scope = context[0] if context else None
+            if context and (not scope or context[4:7] != (helper,'chatcmpl-'+k,remote) or
+                            not self.one('SELECT 1 FROM dispatch070 WHERE k=? AND scope=?', k, scope)):
+                raise InputError('context does not match dispatch', 409)
+            allowed = self.helper_allowed(scope, remote, helper)
+            self.db.execute('UPDATE jobs SET result=?,ts=? WHERE k=?', (result if allowed else None,time.time(),k))
             self.db.execute("UPDATE dispatch070 SET stage='complete' WHERE k=?", (k,))
-            # A helper recycled by the upstream must not remain resumable elsewhere.
+            # Do not transfer a recycled helper to its latest reporter. Keep
+            # just a parent-scoped digest and a non-resumable tombstone.
+            self.db.execute('INSERT OR REPLACE INTO helper073 VALUES(?,?,?)',
+                            (scoped(remote, helper), scope if allowed else None, time.time()))
             self.db.execute('DELETE FROM context070 WHERE helper=? AND remote=?', (helper,remote))
-            if context:
+            if context and allowed:
                 self.db.execute('INSERT OR REPLACE INTO context070 VALUES(?,?,?,?,?,?,?,?,?,?)', (*context,time.time()))
+            elif scope:
+                self.db.execute('DELETE FROM context070 WHERE scope=?', (scope,))
 
     def forget(self, scope):
         with self.db:
+            self.db.execute('UPDATE helper073 SET owner=NULL WHERE owner=?', (scope,))
             self.db.execute('DELETE FROM context070 WHERE scope=?', (scope,))
             self.db.execute("UPDATE jobs SET result='' WHERE k IN (SELECT k FROM dispatch070 WHERE scope=?) AND result IS NOT NULL", (scope,))
             self.db.execute("UPDATE dispatch070 SET stage='revoked' WHERE scope=? AND stage IN ('queued','cancelled')", (scope,))

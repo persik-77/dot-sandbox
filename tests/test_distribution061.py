@@ -26,14 +26,14 @@ class Distribution(unittest.TestCase):
         version = (ROOT/'VERSION').read_text().strip()
         workflow = (ROOT/'.github/workflows/release-restore.yml').read_text().replace('$VERSION', version)
         (prefix, archive), = re.findall(r'archive --prefix="([^"]+)/" .*? > "bundle/([^"]+)"', workflow)
-        for doc in ('README.md','RELEASE-0.7.2.md'):
+        for doc in ('README.md',f'RELEASE-{version}.md'):
             text = (ROOT/doc).read_text()
             self.assertIn(f'tar -xzf {archive}\ncd {prefix}\n', text)
             self.assertNotRegex(text, r'[\u0400-\u04ff]')
             self.assertIn('Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.', text)
 
     def test_local_links(self):
-        for doc in ('README.md','RELEASE-0.7.1.md','RELEASE-0.7.2.md','docs/autopilot/project061.md','provider061/README.md'):
+        for doc in ('README.md','RELEASE-0.7.1.md','RELEASE-0.7.2.md','RELEASE-0.7.3.md','docs/autopilot/project061.md','provider061/README.md'):
             source = ROOT/doc
             for ref in re.findall(r'\]\(([^)]+)\)', source.read_text()):
                 if ref.startswith('https://'):

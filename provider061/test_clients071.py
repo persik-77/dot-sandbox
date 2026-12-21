@@ -83,7 +83,7 @@ class Profiles(unittest.TestCase):
                 if match and match[0] not in self.sent:
                     self.sent.add(match[0])
                     if name not in self.offline:
-                        self.driver.answers = ['a|'+code]
+                        self.driver.answers = [f'check{len(self.driver.sent)}|'+code]
                         result = self.request(19901,api071.private_key(self.root/'key'),'POST','/v1/chat/completions',
                             {'X-Dot-Client':match[0],'X-Dot-Binding':'dot-auto'},
                             dict(model=cli.MODEL,messages=[user('Reply exactly '+code)]))
@@ -108,6 +108,21 @@ class Profiles(unittest.TestCase):
             self.file('.vscode-server/extensions/continue.continue-1.0/package.json',b'{}')
         return self.file(path,json.dumps(doc).encode())
 
+    def test_legacy_reconnect_replaces_only_managed_catalog(self):
+        path=self.profile('opencode')
+        original=path.read_bytes()
+        record=dict(client='opencode-'+'a'*24,port=19901)
+        models=[*server.MODELS,'sol-6.2-high','sol-6.2-max','sol-6.2-ultra']
+        cli.replace(path,original,cli.edit(original,path,record,models))
+        self.state.mkdir(mode=0o700,exist_ok=True)
+        cli.replace(self.state/'profiles.json',None,cli.encode({str(path):record}))
+        self.assertIn('sol-6.2-high',path.read_text())
+        self.assertEqual(self.launch('connect','--opencode'),0)
+        self.assertIn('Auto (6.2 Sol)',path.read_text())
+        self.assertNotIn('sol-6.2-',path.read_text())
+        self.assertEqual(self.launch('disconnect','--opencode'),0)
+        self.assertEqual(json.loads(path.read_bytes()),json.loads(original))
+
     def test_roundtrip_multi_reconnect_preserves_later_edits(self):
         paths = {n:self.profile(n) for n in SAMPLES}
         self.assertEqual(self.launch('connect'),0)
@@ -121,6 +136,9 @@ class Profiles(unittest.TestCase):
             self.assertIn('DOT_LOCAL_API_KEY',raw)
             self.assertIn('127.0.0.1:19901/v1',raw)
             self.assertIn('dot-auto',raw)
+            self.assertIn('Auto (6.2 Sol)',raw)
+            self.assertNotIn('sol-6.2-',raw)
+            self.assertNotIn('gpt-6.2-sol',raw)
             self.assertTrue(all(m in raw for m in server.MODELS))
             doc = json.loads(raw)
             if n=='continue':
@@ -211,7 +229,7 @@ class Profiles(unittest.TestCase):
             code = api071.CHALLENGE.findall(self.log.getvalue())[-1]
             name = api071.CLIENT.search(self.log.getvalue())
             assert name is not None
-            self.driver.answers = ['a|'+code]
+            self.driver.answers = [f'check{len(self.driver.sent)}|'+code]
             self.request(19901,self.key,'POST','/v1/chat/completions',
                 {'X-Dot-Client':name[0],'X-Dot-Binding':'dot-auto'},
                 dict(model=cli.MODEL,messages=[user(code)]))

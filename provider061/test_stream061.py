@@ -102,7 +102,7 @@ class Delivery(AioHTTPTestCase):
             self.driver.step.put_nowait(None)
             self.assertIn('[DONE]', await first.text())
             await waiter
-        self.driver.step.put_nowait('one|after')
+        self.driver.step.put_nowait('fresh|after')
         self.driver.step.put_nowait(None)
         self.assertEqual((await self.call(False)).status, 200)
         self.assertEqual(self.driver.submissions, 2)
@@ -160,7 +160,7 @@ class Delivery(AioHTTPTestCase):
         self.driver.step.put_nowait(None)
         self.assertEqual((await response.text()).count('[DONE]'), 1)
         self.headers['Idempotency-Key'] = 'plain'
-        self.driver.step.put_nowait('one|'+text)
+        self.driver.step.put_nowait('fresh|'+text)
         self.driver.step.put_nowait(None)
         self.assertEqual((await (await self.call(False)).json())['choices'][0]['message']['content'], text)
 
@@ -217,7 +217,7 @@ for part in ['start', 'Δ'*4096, ' end', '|E'+tag]:
         self.assertEqual(call['function']['name'], 'read')
         self.assertIn('[DONE]', await response.text())
         self.headers['Idempotency-Key'] = 'followup'
-        self.driver.step.put_nowait('one|{"content":"ok"}')
+        self.driver.step.put_nowait('fresh|{"content":"ok"}')
         self.driver.step.put_nowait(None)
         response = await self.call(False, tools=tools, messages=[dict(role='assistant',tool_calls=[call]),
                                    dict(role='tool',tool_call_id=call['id'],content='result')])

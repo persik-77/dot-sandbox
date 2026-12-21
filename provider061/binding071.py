@@ -41,6 +41,60 @@ EMPTY = '''e=>{
 REMOVE = ('[data-testid=remove-file],[data-testid=remove-attachment],'
           'button[aria-label="Remove file"],button[aria-label="Remove attachment"]')
 
+# Private per-fill JSHandle. Only armed by a successful insertion into an
+# empty pinned editor. No marker in the DOM, window or persistent storage.
+DRAFT = '''edit=>({arm(prompt,safe,empty){
+    let changed=false, lost=false;
+    const invalidate=()=>{lost=changed=true;};
+    // Native editor restyles and rewraps the inserted text. A visual
+    // remount may allow attaching, never automatic deletion of a draft.
+    const native=edit.matches('[data-composer-body] [data-composer-markdown][contenteditable=true]');
+    const exact=()=>edit.isConnected && edit.isContentEditable && edit.innerText===prompt &&
+        edit.textContent===prompt && !edit.querySelector(':not(p,span,div),[contenteditable],[hidden],[aria-hidden=true]');
+    const observe=records=>{
+        if(!records.length)return;
+        changed=true;
+        if(!native || !exact() || records.some(m=>m.type==='characterData' ||
+            (m.type==='attributes' && !['class','data-placeholder','data-empty-paragraph'].includes(m.attributeName)) ||
+            (m.type==='childList' && [...m.addedNodes,...m.removedNodes].some(n=>
+                !['#text','SPAN','P','DIV'].includes(n.nodeName) || n.textContent!==prompt))))lost=true;
+    };
+    const observer=new MutationObserver(observe);
+    observer.observe(edit,{attributes:true,childList:true,subtree:true,characterData:true});
+    edit.addEventListener('beforeinput',invalidate,true);
+    edit.addEventListener('input',invalidate,true);
+    this.canAttach=node=>{
+        observe(observer.takeRecords());
+        if(!native)return this.owns(node);
+        if(node!==edit || !exact() || !safe())lost=true;
+        return !lost;
+    };
+    this.close=()=>{
+        invalidate();
+        observer.disconnect();
+        edit.removeEventListener('beforeinput',invalidate,true);
+        edit.removeEventListener('input',invalidate,true);
+    };
+    this.owns=node=>{
+        observe(observer.takeRecords());
+        if(node!==edit || changed ||
+           !safe() || (edit.value ?? edit.innerText)!==prompt)changed=true;
+        return !changed;
+    };
+    this.withdraw=()=>{
+        if(!this.owns(edit))return false;
+        const area=edit instanceof HTMLTextAreaElement;
+        // Never discard widgets, hidden data, formatting or edited content.
+        if(!area && (!edit.isContentEditable || edit.textContent!==prompt ||
+           [...edit.querySelectorAll('*')].some(n=>!n.matches('p,div') || n.attributes.length)))return false;
+        this.close();
+        if(area)Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(edit,'');
+        else edit.replaceChildren();
+        edit.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward'}));
+        return safe() && empty();
+    };
+}})'''
+
 # Also used inside the synchronous fill/click and response observer. A background
 # tab must have positive auth evidence; foreground alone never grants a binding.
 CHECK = '''(url, bound, reading=false) => {
@@ -103,6 +157,17 @@ async def discover(driver, root, *, timeout=300, notify=None):
     from playwright.async_api import Error
     url, pin = saved(root)
     since = start = time.monotonic()
+    expected=getattr(driver,'existing_pin',None)
+    checkpoint=private(root/'existing-boundary')
+    if checkpoint is not None and not expected:
+        raise ValueError('This state requires explicit existing-chat mode')
+    if expected:
+        if (not getattr(driver,'attach_path',None) or not re.fullmatch('[a-f0-9]{64}',expected)
+                or os.path.lexists(root/'verify-delivery') or (pin and pin!=expected)
+                or (not checkpoint and (url or pin))):
+            raise ValueError('Existing conversation needs a clean state or matching checkpoint')
+        driver.boundary=None
+        pin=expected
     driver.fresh = not pin
     candidate = None
     while time.monotonic() - start < timeout:
@@ -123,6 +188,19 @@ async def discover(driver, root, *, timeout=300, notify=None):
         if current != candidate:
             candidate, since = current, now
         elif current and now - since >= 1:
+            if expected:
+                if page is None or page is not current[0]:raise ValueError('Lost Dot tab')
+                if __package__:
+                    from . import existing073
+                else:
+                    import existing073
+                boundary,stamp=await existing073.capture(page)
+                await asyncio.sleep(.35)
+                if ((checkpoint is not None and checkpoint!=stamp) or unique(driver.context) is not page
+                        or page.url!=current[1] or not await boundary.evaluate('x=>x.base()')):
+                    raise ValueError('History drift; inspect thread before pairing')
+                if checkpoint is None:existing073.persist(root,stamp)
+                driver.boundary=boundary
             remember(root, current[1])
             driver.binding_root = root
             return
