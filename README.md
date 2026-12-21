@@ -85,17 +85,6 @@ Prefer a menu? [Open the setup guide](docs/start.md#linux-menu).
 
 [Download main](https://github.com/persik-77/dot-sandbox/archive/refs/heads/main.zip), unzip it and open `examples/ai-playground/practice/index.html` in your browser. The demo is a local simulation: no build, API key or Dot connection required. It isn't in the v0.7.4 archive.
 
-### Six illustrated walkthroughs
-
-| Video (MP4) | What to look for |
-| --- | --- |
-| [Quick install · 25s](docs/media/quick-install.mp4) | Check the Linux setup, then spot why one running task shows up as two. |
-| [Connect ChatGPT Dot · 45s](docs/media/connect-dot.mp4) | Connect a prepared copy through a tunnel and ask Dot to fix the chat's memory. |
-| [Autopilot · 35s](docs/media/autopilot-queue.mp4) | Queue three requests, start the runner and review the patch before applying it. |
-| [Six parallel agents · 40s](docs/media/six-agents.mp4) | Split a review across six helpers and compare their findings against the code. |
-| [Use your own project · 25s](docs/media/own-project.mp4) | Select two local files and review a memory fix without changing the original. |
-| [Vision and documents · 30s](docs/media/vision-csv.mp4) | Match a screenshot to CSV rows and find the request counted twice. |
-
 ## Install with ChatGPT or Claude
 
 **Not sure what to install?** Describe what you want to do. Paste this into ChatGPT, Claude, Hermes or another assistant. Without terminal access it can guide you, not install software on your behalf.
@@ -250,6 +239,10 @@ In a reviewed **full checkout** use `./dot-sandbox --version` and `./dot-sandbox
 </details>
 
 ## Quick install
+
+![Check the Linux setup, then spot why one running task shows up as two.](docs/media/quick-install.gif)
+
+*Check the Linux setup, then spot why one running task shows up as two.* [Animated walkthrough · 25s · 1080p MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/quick-install.mp4)
 
 **Linux terminal, as your regular user.** Run this in a fresh directory, not in ChatGPT. On a VPS, use SSH. This downloads the complete 0.7.4 source; it does not install dependencies or start services.
 
@@ -438,6 +431,10 @@ For a managed instance run `./dot-sandbox provider stop`; for a foreground serve
 
 ## Vision and documents
 
+![Match a screenshot to CSV rows and find the request counted twice.](docs/media/vision-csv.gif)
+
+*Match a screenshot to CSV rows and find the request counted twice.* [Animated walkthrough · 30s · 1080p MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/vision-csv.mp4)
+
 **Use the supported browser transport for attachments.** Desktop and accessibility transports are text-only.
 
 | Send | Try asking |
@@ -450,6 +447,10 @@ For a managed instance run `./dot-sandbox provider stop`; for a foreground serve
 Text extraction runs locally. Extracted content can still be sent to Dot. Scanned pages require OCR and confirmed image upload. [Attachment limits](provider061/README.md#contract-and-limits)
 
 ## Use your own project
+
+![Select two local files and review a memory fix without changing the original.](docs/media/own-project.gif)
+
+*Select two local files and review a memory fix without changing the original.* [Animated walkthrough · 25s · 1080p MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/own-project.mp4)
 
 **Start with a folder. No GitHub upload required.** Select the files you want to share. For a first run, choose Review.
 
@@ -522,6 +523,10 @@ Ask Dot to read `TASK.md`, reproduce the bug, fix only the selected source and r
 
 ## Connect ChatGPT Dot
 
+![Connect a prepared copy through a tunnel and ask Dot to fix the chat's memory.](docs/media/connect-dot.gif)
+
+*Connect a prepared copy through a tunnel and ask Dot to fix the chat's memory.* [Animated walkthrough · 45s · 1080p MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/connect-dot.mp4)
+
 This step is for Sandbox tools, not for the standalone Provider. The tunnel lets ChatGPT reach the sandbox tools without you opening a public port. MCP is the protocol ChatGPT uses to call those tools. **Keep the terminal and ChatGPT open side by side.**
 
 ### Prepare the OpenAI tunnel
@@ -555,6 +560,10 @@ Open [ChatGPT Plugins](https://chatgpt.com/plugins), choose **Add → Add custom
 
 ## Autopilot
 
+![Queue three requests, start the runner and review the patch before applying it.](docs/media/autopilot-queue.gif)
+
+*Queue three requests, start the runner and review the patch before applying it.* [Animated walkthrough · 35s · 1080p MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/autopilot-queue.mp4)
+
 **Saving tasks and checking the local queue make no model calls.** If you send a task to Dot, normal account limits can apply.
 
 **Dot Provider carries a conversation. Autopilot manages a queue.** You can try the queue without setting up the provider.
@@ -580,6 +589,10 @@ Version 0.7.4 includes a separate [Docker repair command](provider061/README.md#
 [Save a task and check its status](docs/walkthroughs072.md#try-a-local-task). `CREATED` means saved locally, not dispatched. [Install or remove the launcher](docs/autopilot/install.md).
 
 ## Run six subagents in parallel
+
+![Split a review across six helpers and compare their findings against the code.](docs/media/six-agents.gif)
+
+*Split a review across six helpers and compare their findings against the code.* [Animated walkthrough · 40s · 1080p MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/six-agents.mp4)
 
 **Try it on one bug first.** Each subagent looks at the same code from a different angle. You get six reports instead of six competing edits. This is a manual ChatGPT Dot workflow, not a feature that the local Autopilot queue starts for you.
 
