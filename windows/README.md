@@ -1,12 +1,10 @@
-# Dot Sandbox Windows 0.7.4 OS port
+# Windows Preview — Dot Sandbox 0.7.4
 
-This directory is an independent Windows port candidate against public Dot Sandbox 0.7.2 (`35d12ae7c9fd73e52ba75023ccdc9527623e1da2`). It does not change the Linux version string or signing pins.
-
-Windows Server 2022 can exercise the port. It is not proof of Windows 11 Home/Pro support.
+Use the Windows Provider preview from the [full 0.7.4 source](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.4), not the Linux Core updater ZIP. The preview covers Provider setup and profile handling. Windows Server 2022 testing does not certify Windows 11 Home or Pro. Native MCP workers and MP4 decoding require Linux.
 
 ## Install
 
-This Windows directory is a candidate staging tree. It is not a published release.
+Extract the full source into a private folder you own. Replace `<source>` below with its path. If access checks fail, use a fresh private folder rather than changing permissions on an existing profile.
 
 From a folder outside the extracted source, in PowerShell 5.1 or 7:
 
@@ -31,7 +29,7 @@ A first reply needs your own signed-in Dot at `https://chatgpt.com/dots/...`. Lo
 ## What runs natively
 
 - Preflight, setup, doctor, repeat setup
-- Native Provider on `127.0.0.1` with real browser transport and the seven 0.7.2 presets
+- Native Provider on `127.0.0.1` with real browser transport and the Windows port’s model presets
 - Production origin remains `https://chatgpt.com/dots/`; only the separate test runner uses a local page.
 - Disposable Hermes, OpenCode, OpenClaw, Continue and Cline configs
 - Autostart XML generation and undo; registration stays opt-in and is not performed by setup

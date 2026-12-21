@@ -1,27 +1,89 @@
 # Dot Sandbox
 
-Use ChatGPT Dot from your coding agent, test a fix in an isolated copy of your project, or queue tasks with Autopilot. **You choose what to install and which changes to keep.**
+[🐧 Install on Linux](#quick-install) · [🪟 Windows Preview](windows/README.md) · [🍎 macOS Preview](docs/darwin074.md) · [Requirements](#requirements)
 
-Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI. [Latest release](https://github.com/persik-77/dot-sandbox/releases/latest) · [Requirements](#requirements) · [Troubleshooting](#troubleshooting)
+**Use ChatGPT Dot from your favorite coding agent. No Codex login or separate model API key required for Provider.**
 
-## 0.7.4 platform support
+Connect Hermes, OpenCode or Cline to Dot. Or give Dot a copy of selected files, run your tests and decide which changes to keep.
 
-In a reviewed **full checkout** use `./dot-sandbox --version` and `./dot-sandbox autopilot --help`. The signed Core updater ZIP does **not** install Provider or Native MCP. Keep your previous checkout and configuration until the new one has passed your own checks.
+[Get started](docs/start.md) · [Install with AI](#install-with-chatgpt-or-claude) · [Usage limits](#does-it-consume-usage-limits) · [Download 0.7.4](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.4)
 
-- Linux: the [private Native MCP relay](docs/private-relay.md) is a one-task local transport, not a remote endpoint or an automatic replacement for your existing plugin. Do not retry an uncertain delivery. Reconcile the claim and result first.
-- macOS arm64: see [Darwin installation](docs/darwin074.md). If the address-space limit is unavailable, the document worker accepts only CSV, TSV, TXT and Markdown up to 64 KiB. MP4 is unavailable.
-- Windows: Provider support is experimental. Use a private, local, user-owned directory. A refused ACL check is not permission to change an existing profile. Native MCP workers require Linux isolation. MP4 decoding is Linux-only.
+> **No visible Codex/Work usage in our Dot subagent workflows.** [What we observed](#does-it-consume-usage-limits)
 
-## What's new in 0.7.4
+Independent project. Not affiliated with or endorsed by OpenAI.
 
-- **Keep Chrome open.** [Attach to a dedicated Dot chat](provider061/README.md#reuse-an-existing-dot-conversation-linux) on Linux without restarting Chrome or signing in again.
-- **Choose Auto or Astra.** Auto answers greetings and selected short numeric questions directly. Explicit Astra requests stay on the helper route.
-- **Continue a conversation.** Ask about a previous image without uploading it again when the conversation and helper still match.
-- **Check uncertain sends.** If the connection drops, inspect the original turn before retrying. The Provider blocks automatic replay of ambiguous sends.
+## See a real fix
 
-[Models and live timings](#provider-models) · [Release notes](RELEASE-0.7.4.md)
+A list contained both `Alice` and `ALICE`. The function needed to remove duplicates but keep the first spelling and the original order.
+
+```text
+Before     2 of 4 tests passed
+Change     Dot edited names.py to compare names with str.casefold()
+After      4 of 4 tests passed on an independent rerun
+```
+
+[Read the test notes](docs/dot-mcp-usage.md) · [Try a different bug locally without ChatGPT](#try-a-local-demo)
+
+## Why Dot Sandbox?
+
+| What you want | What to use | What you can skip |
+| --- | --- | --- |
+| Use Dot in your coding agent | [Provider](#set-up-dot-provider) | Codex login, separate model API key, Docker and MCP tunnel |
+| Review code without editing it | [Sandbox Review](#use-your-own-project) | Write access to the original project |
+| Fix a bug and see what changed | [Sandbox Fix](#use-your-own-project) | Uploading a repository to GitHub |
+| Queue work and check results later | [Autopilot](#autopilot) | Model calls for local queue management |
+
+Install only the part you need. Provider connects a client to Dot; it does not sandbox that client's own tools.
+
+## Does it consume usage limits?
+
+**Our experience with Dot subagents**
+
+Throughout our use of ChatGPT Dot outside Codex and Work, we never saw the displayed 5-hour or weekly Codex/Work balances decrease from running Dot subagents. We used Astra 6.2 and, before December 17, 2026, Astra 6.3.
+
+**Documented example: a direct MCP bug fix**
+
+This separate run used Dot directly, without starting Codex or a subagent. Here is what the usage page showed:
+
+| Displayed balance | Before | After |
+| --- | ---: | ---: |
+| 5-hour | 100% | 100% |
+| Weekly | 73% | 73% |
+
+[What we measured](docs/dot-mcp-usage.md) · The percentages were unchanged on two refreshes. They are not token counts or a billing guarantee for Provider, Autopilot or subagents.
+
+- **No model calls:** saving tasks, viewing the local queue and running the offline demo after setup.
+- **No separate model API key:** Provider uses a signed-in Dot session. ChatGPT usage limits can still apply.
+- **A different kind of key:** connecting ChatGPT to Sandbox tools requires a restricted tunnel key. Never paste it into a chat.
+
+## Choose your setup
+
+**New here?** Pick one row, [check your platform](#requirements) and [download the source](#quick-install) before running its command.
+
+| I want to… | First command | What happens next |
+| --- | --- | --- |
+| [Use Dot from an agent](#set-up-dot-provider) | `./dot-sandbox provider up` | Sign in and select a client. No Docker or tunnel. |
+| [Work on my own code](#use-your-own-project) | `./dot-sandbox setup --check` | Check Docker, prepare selected files, then use `connect --task`. |
+| [Connect Sandbox tools to ChatGPT](#connect-chatgpt-dot) | `./dot-sandbox connect` | After tunnel setup, connect the built-in task. |
+| [Queue tasks locally](#autopilot) | `./dot-sandbox autopilot setup` | Configure a project. A queued task has not run yet. |
+
+Prefer a menu? [Open the setup guide](docs/start.md#linux-menu).
 
 ## Install with ChatGPT or Claude
+
+Copy this prompt into your chat. A chat without terminal access can guide you, but cannot install anything on your machine.
+
+```text
+Help me install https://github.com/persik-77/dot-sandbox
+Read README.md and AGENTS.md. Ask what I want to do and which OS I use.
+Use the latest stable full source. Give me one step at a time.
+Ask before installing packages, using sudo or changing files.
+Let me sign in myself. Never ask me to paste secrets into chat.
+Verify the feature I chose with a real example.
+```
+
+<details>
+<summary>Full prompt for an agent with terminal access</summary>
 
 Paste this into ChatGPT, Claude, Hermes or Codex. A chat without terminal access can guide you, but cannot install anything on your machine.
 
@@ -39,6 +101,44 @@ and tell me what worked and what still needs my input.
 
 [Instructions for coding agents](AGENTS.md) · [Claude Code](CLAUDE.md)
 
+</details>
+
+## Requirements
+
+| Platform | What works in 0.7.4 | Where to start |
+| --- | --- | --- |
+| **Linux** | Main platform. Managed Provider on amd64; Docker Sandbox on amd64 and arm64. Linux isolation is required for Native MCP workers and MP4 decoding. | [Linux setup](#quick-install) |
+| **Windows** | Experimental Provider setup and profile checks. Full Windows 11 support is not certified. | [Windows port notes](windows/README.md) or use a Linux VPS |
+| **macOS** | Apple Silicon preview. No MP4. Without a worker memory limit, document processing is restricted to CSV, TSV, TXT and Markdown up to 64 KiB. | [Mac setup](docs/darwin074.md) |
+
+**Using a phone?** You can sign in to a supported VPS setup from a browser. The server runs the software, not the phone.
+
+**ChatGPT:** Check that your account actually has Dot. For Sandbox tools, check Tunnels access too. The offline demo needs neither.
+
+### Linux requirements by feature
+
+| Requirement | Provider (managed) | Sandbox + MCP | Autopilot |
+| --- | --- | --- | --- |
+| Linux | amd64 | amd64 or arm64 | Linux for launcher |
+| Python | 3.11+ | 3.11+ | 3.11+ |
+| Git | For cloning | For snapshots | For Git projects |
+| Chrome Stable | Yes | Not required on server | Only for browser-based routes |
+| Docker Engine | No | Yes | For container jobs, not local queue |
+| ChatGPT Dot | Yes | For live use only | Only for Dot jobs |
+| MCP tunnel | No | Yes for ChatGPT tools | Only for workflows using MCP |
+| OpenAI key | No separate model API key | Restricted tunnel key, not an admin key | None for local queue |
+
+<details>
+<summary>Platform safety and upgrade details</summary>
+
+In a reviewed **full checkout** use `./dot-sandbox --version` and `./dot-sandbox autopilot --help`. The signed Core updater ZIP does **not** install Provider or Native MCP. Keep your previous checkout and configuration until the new one has passed your own checks.
+
+- Linux: the [private Native MCP relay](docs/private-relay.md) is a one-task local transport, not a remote endpoint or an automatic replacement for your existing plugin. Do not retry an uncertain delivery. Reconcile the claim and result first.
+- macOS arm64: see [Darwin installation](docs/darwin074.md). If the address-space limit is unavailable, the document worker accepts only CSV, TSV, TXT and Markdown up to 64 KiB. MP4 is unavailable.
+- Windows: Provider support is experimental. Use a private, local, user-owned directory. A refused ACL check is not permission to change an existing profile. Native MCP workers require Linux isolation. MP4 decoding is Linux-only.
+
+</details>
+
 ## Quick install
 
 **Linux terminal, as your regular user.** Run this in a fresh directory, not in ChatGPT. On a VPS, use SSH. This downloads the complete 0.7.4 source; it does not install dependencies or start services.
@@ -51,16 +151,46 @@ cd dot-sandbox
 
 Expect `Dot Sandbox 0.7.4`. Stay in this directory. Prefer a signed download? Use the [source archive instructions](#verify-the-source-archive) instead. Core updater ZIPs **do not contain Provider or Autopilot**.
 
-## Choose your setup
+**Next:** [Connect a coding agent](#set-up-dot-provider) · [Try the offline demo](#try-a-local-demo) · [Set up a queue](#set-up-autopilot)
 
-| I want to… | First command | What happens next |
-| --- | --- | --- |
-| [Use Dot from an agent](#set-up-dot-provider) | `./dot-sandbox provider up` | Sign in and select a client. No Docker or tunnel. |
-| [Work on my own code](#use-your-own-project) | `./dot-sandbox setup --check` | Check Docker, prepare selected files, then use `connect --task`. |
-| [Connect Sandbox tools to ChatGPT](#connect-chatgpt-dot) | `./dot-sandbox connect` | After tunnel setup, connect the built-in task. |
-| [Queue tasks locally](#autopilot) | `./dot-sandbox autopilot setup` | Configure a project. A queued task has not run yet. |
+<a name="quick-start--v040"></a>
+<a name="local-setup"></a>
+<a name="check-out-the-source-and-build-the-matching-image"></a>
 
-Prefer a menu? `sh ./bootstrap071.sh` checks requirements (option 5) or installs signed release files (1–4). Verify the publisher fingerprint independently. Do not pipe downloaded scripts into a root shell.
+### Try a local demo
+
+<details>
+<summary>Try a bug fix without a ChatGPT account or your own code</summary>
+
+After [downloading the source](#quick-install) and [checking Docker](docs/walkthroughs072.md#1-check-your-linux-machine), run `./dot-sandbox setup --build --smoke`. The first build needs internet and can replace the local Docker image. The test runs offline. Review any sudo prompt.
+
+The demo changes `return a - b` to `return a + b` and reruns the same test. [See the diff](docs/walkthroughs072.md#how-it-works).
+
+**Expected output**
+
+```text
+read -> failing test -> patch -> passing test -> Git diff
+Docker and native image: ready
+```
+
+**The first failure is intentional.** The demo starts with broken code and fixes it. If you see that change, your local sandbox works. No message has been sent to ChatGPT yet.
+
+Already built it? `sh ./dot-sandbox setup --check` checks the existing installation. [Wrong folder or no output?](docs/troubleshooting.md#check-your-folder)
+
+</details>
+
+## What's new in 0.7.4
+
+- **Keep Chrome open.** [Attach to a dedicated Dot chat](provider061/README.md#reuse-an-existing-dot-conversation-linux) on Linux without restarting Chrome or signing in again.
+- **Choose Auto or Astra.** Auto answers greetings and selected short numeric questions directly. Explicit Astra requests stay on the helper route.
+- **Continue a conversation.** Ask about a previous image without uploading it again when the conversation and helper still match.
+- **Check uncertain sends.** If the connection drops, inspect the original turn before retrying. The Provider blocks automatic replay of ambiguous sends.
+
+- **Keep a local queue across restarts.** The optional [Native MCP tools](docs/native-mcp074.md) support a persistent queue. They do not automatically migrate existing plugins.
+- **Let a failing test guide the next fix.** [Experimental Python repair](#experimental-single-file-repair) can ask for up to two corrections.
+- **Try Windows or Apple Silicon.** [Compare preview features with Linux](#requirements).
+
+[Models and live timings](#provider-models) · [Release notes](RELEASE-0.7.4.md)
 
 ## Supported AI agents
 
@@ -74,21 +204,6 @@ Prefer a menu? `sh ./bootstrap071.sh` checks requirements (option 5) or installs
 | Other clients | Manual Chat Completions configuration | [API subset and limits](provider061/README.md#contract-and-limits) |
 
 These are integration paths, not a guarantee that every client version supports every feature.
-
-## Requirements
-
-| Requirement | Provider (managed) | Sandbox + MCP | Autopilot |
-| --- | --- | --- | --- |
-| Linux | amd64 | amd64 or arm64 | Linux for launcher |
-| Python | 3.11+ | 3.11+ | 3.11+ |
-| Git | For cloning | For snapshots | For Git projects |
-| Chrome Stable | Yes | Not required on server | Only for browser-based routes |
-| Docker Engine | No | Yes | For container jobs, not local queue |
-| ChatGPT Dot | Yes | For live use only | Only for Dot jobs |
-| MCP tunnel | No | Yes for ChatGPT tools | Only for workflows using MCP |
-| OpenAI key | No separate model API key | Restricted tunnel key, not an admin key | None for local queue |
-
-On Darwin arm64, follow the [Darwin install guide](docs/darwin074.md) in this checkout. Windows or a phone can still use a compatible Linux VPS and a browser for sign-in. Check workspace access before setup. A subscription alone does not guarantee Dot or Tunnels. [Usage limits](#does-it-consume-usage-limits)
 
 ## Set up Dot Provider
 
@@ -104,9 +219,12 @@ Run `./dot-sandbox provider doctor` to check the local server. **A model list is
 
 [Hermes](#connect-hermes-and-send-a-first-request) · [OpenCode](#connect-opencode) · [Cline](#connect-cline-ide) · [OpenClaw and Continue](docs/clients071.md)
 
+<details>
+<summary>Models, measured response times and limits</summary>
+
 ### Provider models
 
-**Default: Astra 6.2 Ultra.** [Dot Provider](provider061/README.md) is experimental. Select a preset or send a base model and effort separately.
+**Default: Astra 6.2 Ultra.** [Dot Provider](docs/provider.md) is experimental. Select a preset or send a base model and effort separately.
 
 | Selection | Thinking | API model ID |
 | --- | --- | --- |
@@ -130,11 +248,21 @@ These are individual Linux tests, not averages or speed guarantees. The parent D
 
 For separate `model` and `reasoning_effort` fields, see the [request example and limits](provider061/README.md#contract-and-limits). The experimental browser transport accepts multiple PNG, JPEG or WebP images. PDF, Office, tables, code and text are extracted locally; a scan also needs OCR and a confirmed image upload. **Desktop and accessibility are text-only.** This is not a full OpenAI API implementation.
 
+</details>
+
 ### VPS login from a PC or phone
+
+<details>
+<summary>Show instructions</summary>
 
 Run `./dot-sandbox provider up` over SSH. Use the private Chrome viewer to sign in, not a chat or the terminal. The API stays on VPS loopback. [Viewer requirements and SSH fallback](docs/walkthroughs072.md#vps-login-from-a-pc-or-phone).
 
+</details>
+
 ### Connect Hermes and send a first request
+
+<details>
+<summary>Show instructions</summary>
 
 For adjustable effort select **Dot Thinking** (`custom:dot-thinking`, `/hermes/v1`) and a base model. For Ultra use **Dot** (`custom:dot-local`) and `astra-6.2-ultra` without a separate effort. The stock custom OpenAI selector can turn Ultra into Max before sending. See [compatibility and owner checks](docs/provider072.md) before upgrading an existing profile.
 
@@ -144,7 +272,12 @@ For adjustable effort select **Dot Thinking** (`custom:dot-thinking`, `/hermes/v
 
 Ask for a short reply, then ask a follow-up in the same conversation. This starts Hermes with a separate generated configuration, not your normal profile. For an unchanged model, tool schema, binding and matching history, the adapter asks Dot to continue the previously reported helper. This is not a guarantee of persistence.
 
+</details>
+
 ### Connect OpenCode
+
+<details>
+<summary>Show instructions</summary>
 
 **Known issue:** OpenCode 1.15.12 timed out waiting for output even after Provider completed the request. Check the original chat before retrying.
 
@@ -158,29 +291,78 @@ If the JSON client produces no stdout for 300 seconds, the launcher stops it and
 
 The wrapper returns nonzero on incomplete JSON output. To allow one public session export for an incomplete final step, set `DOT_OPENCODE_RECOVER=export` **before** starting a new run. Only exit 0 with a known unfinished step qualifies. Recovered events have `recovered: true`. Empty stdout or exit 124 gives no recovery. For a fresh run, `DOT_OPENCODE_DIAGNOSTICS=1` adds bounded `dot-oc` milestones to stderr. Native logs and JSON remain private. An isolated `400` indicator is not an HTTP status. Never repeat an uncertain prompt. [Limits and acceptance](docs/provider072.md). OpenCode may also load your existing settings.
 
+</details>
+
 ### Connect Cline IDE
+
+<details>
+<summary>Show instructions</summary>
 
 With a ready local provider run `./dot-sandbox provider connect --cline` from the full source. This guides a detected IDE extension, **not Cline CLI**. Require a separate empty IDE profile on the provider host, private key storage, OpenAI Compatible Chat Completions and custom headers. If these cannot be isolated, stop. Enter a listed preset ID to consent (or `yes` for the displayed default). In that profile only, use the displayed `/v1` base URL, model and headers, no separate effort override, and enter the key only in the protected UI. Send the one-time challenge from a new chat. Confirm only the exact reply.
 
 Reconnecting reuses the namespace and checks a fresh receipt. `./dot-sandbox provider disconnect --cline` guides restoration and forgets the local note with consent. It cannot change IDE settings or revoke the shared key. For native tools, an independent task ID is mandatory from the first request. [Profile and tool limits](docs/clients071.md).
 
+</details>
+
 ### Short owner smoke
+
+<details>
+<summary>Show instructions</summary>
 
 [Check a disposable task for each client](docs/walkthroughs072.md#short-owner-smoke). For a [manual X11 setup](docs/walkthroughs072.md#manual-foreground-transport), use a separate display. [Test coverage and limitations](docs/provider072.md).
 
+</details>
+
 ### Stop or remove
+
+<details>
+<summary>Show instructions</summary>
 
 For a managed instance run `./dot-sandbox provider stop`; for a foreground server use Ctrl+C. `./dot-sandbox provider remove` moves the private state directory aside for recovery. It does not erase stored history. Keep that directory private. See [Provider details](provider061/README.md) for storage, limits and transport options. The [older workspace adapter](experimental/workspace/README.md) is separate; its ports, keys and snapshots are not interchangeable with this provider.
 
+</details>
+
+## Vision and documents
+
+**Use the supported browser transport for attachments.** Desktop and accessibility transports are text-only.
+
+| Send | Try asking |
+| --- | --- |
+| A screenshot | “Which button overlaps the title?” |
+| Two images | “What changed between these screens?” |
+| A CSV file | “What value is in row 12, column B?” |
+| A text-based PDF or Office document | “List the deadlines mentioned in this document.” |
+
+Text extraction runs locally. Extracted content can still be sent to Dot. Scanned pages require OCR and confirmed image upload. [Attachment limits](provider061/README.md#contract-and-limits)
+
 ## Use your own project
+
+**Start with a folder. No GitHub upload required.** Select the files you want to share. For a first run, choose Review.
+
+| Mode | What Dot can do in the sandbox |
+| --- | --- |
+| Review | Read selected files without editing them |
+| Fix | Change a disposable copy and propose a patch |
+| Build | Add or edit files within the approved scope |
+| Optimize | Compare performance and check correctness |
+
+[Mode details](docs/advanced.md) · [Use a plain folder](docs/walkthroughs072.md#use-a-plain-folder-without-github-or-a-source-repository)
 
 You can skip the demo. Check the [Linux prerequisites](docs/walkthroughs072.md#1-check-your-linux-machine) and run `./dot-sandbox setup --check`. If only the image is missing, `./dot-sandbox setup --build` downloads dependencies and builds it. This may replace `dot-sandbox:local`; set `DOT_SANDBOX_IMAGE` to a new name first if needed.
 
 ### Use a plain folder without GitHub or a source repository
 
+<details>
+<summary>Show instructions</summary>
+
 [Run a folder task](docs/walkthroughs072.md#use-a-plain-folder-without-github-or-a-source-repository) without initializing Git in the original folder. For a committed Git project, follow the steps below.
 
+</details>
+
 ### Prepare a task from your own repo
+
+<details>
+<summary>Show instructions</summary>
 
 This example assumes your project contains `sums.py` and `test_sums.py`. Replace `/path/to/source` with the full path to your Git project. Change the filenames, task and test command to match it. Use a new task folder each time.
 
@@ -197,7 +379,12 @@ sudo sh ./dot-sandbox prepare /path/to/source ./my-task \
 
 The group in `--operator-gid` must be trusted. Omit the flag if you will only access the task as root.
 
+</details>
+
 ### Connect Dot and run the task
+
+<details>
+<summary>Show instructions</summary>
 
 1. Set up the [MCP tunnel](#connect-chatgpt-dot) once. Run as your regular Docker user:
 
@@ -208,9 +395,16 @@ The group in `--operator-gid` must be trusted. Omit the flag if you will only ac
    Pass the prepared directory, not the original repository. Wait for `Tunnel ready and OpenAI polling succeeded` and keep the terminal open.
 2. Select your plugin with `@` in Dot. Confirm the [test read](#test-your-dot-connection), then choose a prompt below.
 
+</details>
+
 ### Check what changed
 
+<details>
+<summary>Show instructions</summary>
+
 Ask Dot to read `TASK.md`, reproduce the bug, fix only the selected source and run the unchanged tests. Stop the tunnel with Ctrl+C and stop all writers before running `sudo sh ./dot-sandbox export ./my-task`. Review `changes.patch`, `tests.log` and `result.json` before applying anything. [Prompts and export](docs/walkthroughs072.md#prompts-to-copy).
+
+</details>
 
 ## Connect ChatGPT Dot
 
@@ -218,29 +412,46 @@ This step is for Sandbox tools, not for the standalone Provider. The tunnel lets
 
 ### Prepare the OpenAI tunnel
 
+<details>
+<summary>Show instructions</summary>
+
 In your browser, open [Tunnels](https://platform.openai.com/settings/organization/tunnels) for your workspace. Select or create a tunnel. Use a restricted runtime key with Tunnels Read + Use. Never paste it into chat.
+
+</details>
 
 ### Install OpenAI’s tunnel client
 
+<details>
+<summary>Show instructions</summary>
+
 [Download and verify the full Linux client](docs/walkthroughs072.md#install-openais-tunnel-client). Return to the source directory. Use `./dot-sandbox connect --task ./my-task` for your project or `./dot-sandbox connect` for the built-in task. Enter the ID and key only at the terminal prompt.
 
+</details>
+
 ### Test your Dot connection
+
+<details>
+<summary>Show instructions</summary>
 
 Open [ChatGPT Plugins](https://chatgpt.com/plugins), choose **Add → Add custom MCP server → Tunnel**, then select your tunnel. In Dot, type `@`, choose the plugin and ask it to read the random file path printed in the terminal. Look for `Confirmed MCP read through the tunnel`. [Connection walkthrough](docs/walkthroughs072.md#test-your-dot-connection).
 
 <a name="autopilot-offline-candidate"></a>
 
+</details>
+
 ## Autopilot
+
+**Saving tasks and checking the local queue make no model calls.** If you send a task to Dot, normal account limits can apply.
 
 **Dot Provider carries a conversation. Autopilot manages a queue.** You can try the queue without setting up the provider.
 
-For code changes, [configure a project](docs/autopilot/project061.md) with an image, exact source paths, an executor and required checks. Run offline jobs in order, or explicitly share one task with a paired Dot. Review the patch and the independent replay before applying anything. No automatic merge or deployment.
+For code changes, [configure a project](docs/start.md#queue-a-project) with an image, exact source paths, an executor and required checks. Run offline jobs in order, or explicitly share one task with a paired Dot. Review the patch and the independent replay before applying anything. No automatic merge or deployment.
 
 ### Autopilot v2 — experimental
 
 On a separately configured host, the example can assign text tasks to available Dot sessions, look up a confirmed result after interruption and request up to two corrections for a wrong answer when you supplied an exact reference. It does not automatically judge arbitrary code changes, merge patches or deploy your app. [See the source and offline tests](experimental/workspace/README.md).
 
-## Set up Autopilot
+### Set up Autopilot
 
 ### Configured projects
 
@@ -260,54 +471,27 @@ Version 0.7.4 includes a separate [Docker repair command](provider061/README.md#
 
 [Copy the six-agent prompt and verify the reports](docs/walkthroughs072.md#run-six-subagents-in-parallel).
 
-## Does it consume usage limits?
+In a separate experiment, four Dot sessions produced 24 start files. That confirms starts, not simultaneous execution, completion or zero usage.
 
-**What we tested.** In one [bug-fix run](docs/dot-mcp-usage.md), Dot used the sandbox without launching Codex. The displayed five-hour and weekly balances stayed at 100% and 73%. In a separate experiment, four Dot sessions produced 24 start files. These observations don't prove unlimited use or simultaneous execution. A route name does not verify the model or billing.
+## Real-world examples
 
-<a name="quick-start--v040"></a>
-<a name="local-setup"></a>
-<a name="check-out-the-source-and-build-the-matching-image"></a>
-
-## Quick start
-
-<details>
-<summary>Try a bug fix without a ChatGPT account or your own code</summary>
-
-After [downloading the source](#quick-install) and [checking Docker](docs/walkthroughs072.md#1-check-your-linux-machine), run `./dot-sandbox setup --build --smoke`. The first build needs internet and can replace the local Docker image. The test runs offline. Review any sudo prompt.
-
-The demo changes `return a - b` to `return a + b` and reruns the same test. [See the diff](docs/walkthroughs072.md#how-it-works).
-
-**Expected output**
-
-```text
-read -> failing test -> patch -> passing test -> Git diff
-Docker and native image: ready
-```
-
-**The first failure is intentional.** The demo starts with broken code and fixes it. If you see that change, your local sandbox works. No message has been sent to ChatGPT yet.
-
-Already built it? `sh ./dot-sandbox setup --check` checks the existing installation. [Wrong folder or no output?](docs/troubleshooting.md#check-your-folder)
-
-</details>
-
-## Troubleshooting
-
-- **Command not found:** [check the source directory and interpreter](docs/troubleshooting.md#check-your-folder).
-- **No Dot tab:** sign in to the dedicated browser. Keep one empty Dot chat open.
-- **No tunnel option:** [check workspace permissions](docs/troubleshooting.md#tunnels-access-required). Provider alone does not need it.
-- **OpenCode stopped without text:** check the original chat before doing anything else. [Output and recovery rules](#connect-opencode).
-
-## FAQ
-
-**Do I need Codex or a paid model API key?** Not for the local demo. The ChatGPT tunnel needs a restricted key. The standalone Provider uses your signed-in Dot session.
-
-**Will it edit my original files?** Sandbox uses a copy. Your own coding agent may still have separate permissions. [More questions](docs/walkthroughs072.md#faq).
+| Goal | What to check |
+| --- | --- |
+| [Fix a real bug](docs/dot-mcp-usage.md) | Compare the original and final test results |
+| [Test your coding client](docs/walkthroughs072.md#short-owner-smoke) | Verify a unique reply in the client and the Dot chat |
+| [Queue an offline regression](docs/autopilot/project061.md) | Inspect the exported patch and test evidence |
+| [Reuse an existing Linux chat](provider061/README.md#reuse-an-existing-dot-conversation-linux) | Confirm the intended chat before sending anything |
 
 ## Security and updates
+
+**What can Dot see?** With Provider, client instructions, history and tool output can reach Dot. With Sandbox, review the selected files before sharing. Leave out credentials, private data and unrelated code. Check the patch and test logs before applying changes.
 
 Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.4) for independent verification. Review [which files to share](docs/security071.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
 
 ### Verify the source archive
+
+<details>
+<summary>Show instructions</summary>
 
 In a new directory, place `dot-sandbox-v0.7.4-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
 
@@ -323,6 +507,27 @@ sh ./dot-sandbox --version
 
 Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.7.4`. Keep this terminal in the `dot-sandbox-v0.7.4` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
 
+</details>
+
+## FAQ
+
+**Do I need all three components?** No. Start with Provider to use Dot in an editor. Start with Sandbox to test code in a copy.
+
+**Did Dot subagents use your Codex/Work limits?** We saw no decrease in the displayed balances when using Dot outside Codex and Work. This is our experience, not a guarantee of unlimited access. [See the details](#does-it-consume-usage-limits).
+
+**Does Autopilot deploy my code?** No. Saving a task is not sending it, and passing tests is not deployment.
+
+**Do I need Codex or a paid model API key?** Not for the local demo. The ChatGPT tunnel needs a restricted key. The standalone Provider uses your signed-in Dot session.
+
+**Will it edit my original files?** Sandbox uses a copy. Your own coding agent may still have separate permissions. [More questions](docs/walkthroughs072.md#faq).
+
+## Troubleshooting
+
+- **Command not found:** [check the source directory and interpreter](docs/troubleshooting.md#check-your-folder).
+- **No Dot tab:** sign in to the dedicated browser. Keep one empty Dot chat open.
+- **No tunnel option:** [check workspace permissions](docs/troubleshooting.md#tunnels-access-required). Provider alone does not need it.
+- **OpenCode stopped without text:** check the original chat before doing anything else. [Output and recovery rules](#connect-opencode).
+
 ## Advanced features
 
 - [Advanced guide](docs/advanced.md): separate tests, save progress, recover a session and build offline environments.
@@ -331,6 +536,8 @@ Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.7.4`. Keep this termin
 
 [Example projects](docs/walkthroughs072.md#example-projects) · [Client details](provider061/README.md)
 
+## Roadmap and contributing
+
 [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
-[![smoke](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml)
+[Build status](https://github.com/persik-77/dot-sandbox/actions/workflows/ci.yml)

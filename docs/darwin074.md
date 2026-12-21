@@ -1,6 +1,6 @@
-# Darwin install guide
+# macOS Preview — Dot Sandbox 0.7.4
 
-This checkout is a Darwin arm64 candidate on top of public Dot Sandbox 0.7.2. It does not change the release version.
+For Apple Silicon Macs, use the [full 0.7.4 source](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.4). This preview does not support MP4 decoding. If a hard memory limit is unavailable, the document worker accepts CSV, TSV, TXT and Markdown up to 64 KiB. Use Linux for isolated Native MCP workers.
 
 ## Clean setup
 
@@ -29,7 +29,9 @@ export DOT_PORT=18861
 
 Chrome uses the login Keychain. macOS may ask you to create or unlock it in the graphical session. Cancellation stops launch. Provider never stores its password. Do not sign in to a test profile.
 
-MP4 requires Homebrew ffmpeg and ffprobe. The Darwin worker uses unlinked temporary files and /dev/fd, not Linux memfd. This macOS rejects a 512 MiB address-space limit, and no other hard memory ceiling of at least 512 MiB was enforceable here. Decoding stays refused and reports that the Darwin 512 MiB memory ceiling is unavailable. CPU, file-size, protocol and codec limits are unchanged. `provider stop` ends only the foreground serve that holds this home's record lock, after the process identity matches. It does not select Chrome by name.
+Installing FFmpeg alone does not enable MP4 in this preview. The worker refuses decoding without an enforceable memory ceiling.
+
+`provider stop` ends only the foreground serve that holds this home's record lock, after the process identity matches. It does not select Chrome by name.
 
 ## Autostart
 
