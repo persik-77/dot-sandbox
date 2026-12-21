@@ -69,8 +69,18 @@ class Mp4(unittest.TestCase):
                 mp4.prepare(raw, sound)
 
     def test_portrait_frame_orientation_and_sampling(self):
-        rotated = mp4._run(clip(False, rate=8), 'ffmpeg', ['-c', 'copy', '-metadata:s:v:0',
-                           'rotate=90', '-f', 'mp4', '-y', '/proc/self/fd/1'], mp4.MAX_BYTES)
+        # FFmpeg 8 ignores the legacy rotate tag. Set the version-0 track
+        # display matrix directly on this synthetic, single-track fixture.
+        import struct
+        raw = bytearray(clip(False, rate=8))
+        self.assertEqual(raw.count(b'tkhd'), 1)
+        track = raw.index(b'tkhd')
+        self.assertEqual(raw[track+4], 0)
+        matrix = struct.Struct('>9i')
+        self.assertEqual(matrix.unpack_from(raw, track+44), (65536,0,0,0,65536,0,0,0,1<<30))
+        matrix.pack_into(raw, track+44, 0,-65536,0,65536,0,0,0,0,1<<30)
+        rotated = bytes(raw)
+        self.assertEqual(mp4._probe(rotated, False)[:2], (48,64))
         frames, times = mp4.prepare(rotated, False, extract=True)
         self.assertEqual(len(frames), 6)
         self.assertEqual(times, (0, 125, 250, 500, 625, 875))
