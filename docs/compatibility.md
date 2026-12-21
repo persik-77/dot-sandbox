@@ -1,5 +1,17 @@
 # Compatibility
 
+For the current release, see [platform requirements](../README.md#requirements) and the [installation guide](agent-install.md). The Core updater does not install Provider, Native MCP or Autopilot.
+
+| Host | Provider | Native MCP worker | MP4 decoding |
+| --- | --- | --- | --- |
+| Linux | Managed | Yes | Yes |
+| Windows | Preview | No | No |
+| macOS | Preview | No | No |
+
+## Historical Core workflow (v0.4.0)
+
+The following environment and archive notes describe the older Core workflow, not current Provider support.
+
 |Environment|Status|
 |---|---|
 |Linux amd64, arm64|The v0.4.0 workflow targets all 13 images on native runners. Check the run for your exact revision; a workflow definition is not a test result.|

@@ -1,0 +1,17 @@
+# Dot Sandbox
+
+> Provider connects coding clients to Dot. Sandbox isolates selected files. Autopilot queues tasks. Choose by goal and host. Never request secrets in chat.
+
+## Installation
+
+- [Overview](https://github.com/persik-77/dot-sandbox/blob/main/README.md)
+- [Agent instructions](https://github.com/persik-77/dot-sandbox/blob/main/AGENTS.md)
+- [Claude Code](https://github.com/persik-77/dot-sandbox/blob/main/CLAUDE.md)
+- [Decision tree](https://github.com/persik-77/dot-sandbox/blob/main/docs/agent-install.md)
+- [Windows preview](https://github.com/persik-77/dot-sandbox/blob/main/windows/README.md)
+- [Apple Silicon preview](https://github.com/persik-77/dot-sandbox/blob/main/docs/darwin074.md)
+- [Provider](https://github.com/persik-77/dot-sandbox/blob/main/docs/provider.md)
+- [Autopilot](https://github.com/persik-77/dot-sandbox/blob/main/docs/autopilot/project061.md)
+- [Troubleshooting](https://github.com/persik-77/dot-sandbox/blob/main/docs/troubleshooting.md)
+- [Platform matrix](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/platforms.json)
+- [Latest stable release](https://github.com/persik-77/dot-sandbox/releases/latest)

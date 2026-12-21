@@ -16,10 +16,11 @@ powershell -NoProfile -File <source>\windows\Install-DotSandbox.ps1
 The installer asks for consent, a client or Skip, and Chrome for Testing when Google Chrome is absent. It creates a private virtual environment under the state folder and writes `<state>\dot-sandbox.cmd`. Default state is `%LOCALAPPDATA%\DotSandbox`. Override with `DOT_WIN_ROOT`.
 
 ```powershell
-& "$env:DOT_WIN_ROOT\dot-sandbox.cmd" --version
-& "$env:DOT_WIN_ROOT\dot-sandbox.cmd" doctor
-& "$env:DOT_WIN_ROOT\dot-sandbox.cmd" provider status
-& "$env:DOT_WIN_ROOT\dot-sandbox.cmd" provider stop
+$state = if ($env:DOT_WIN_ROOT) { $env:DOT_WIN_ROOT } else { Join-Path $env:LOCALAPPDATA 'DotSandbox' }
+& "$state\dot-sandbox.cmd" --version
+& "$state\dot-sandbox.cmd" doctor
+& "$state\dot-sandbox.cmd" provider status
+& "$state\dot-sandbox.cmd" provider stop
 ```
 
 `-Yes` records local consent and uses the default client choice Skip. The installer does not enable WSL, reboot, register a scheduled task, or complete a ChatGPT login. If the dedicated browser is not signed in, setup stops and reports that sign-in was not completed.

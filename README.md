@@ -71,35 +71,118 @@ Prefer a menu? [Open the setup guide](docs/start.md#linux-menu).
 
 ## Install with ChatGPT or Claude
 
-Copy this prompt into your chat. A chat without terminal access can guide you, but cannot install anything on your machine.
+**Not sure what to install?** Describe what you want to do. Paste this into ChatGPT, Claude, Hermes or another assistant. Without terminal access it can guide you, not install software on your behalf.
 
 ```text
-Help me install https://github.com/persik-77/dot-sandbox
-Read README.md and AGENTS.md. Ask what I want to do and which OS I use.
-Use the latest stable full source. Give me one step at a time.
-Ask before installing packages, using sudo or changing files.
-Let me sign in myself. Never ask me to paste secrets into chat.
-Verify the feature I chose with a real example.
+Help me set up https://github.com/persik-77/dot-sandbox
+Read README.md and AGENTS.md first. I'm a beginner.
+Ask what I want to achieve. Recommend only what I need.
+Check the target OS, architecture, existing tools and installation.
+Use the latest stable full source, not a Core updater ZIP.
+If you have terminal access, perform setup. Otherwise guide me
+one step at a time. Preserve my files and profiles. Ask before
+privileged changes, installs, service changes or sending content.
+Let me sign in locally. Never ask for secrets in chat.
+Verify the selected feature with a real example. Show me how to
+use it, stop it and undo changes. Tell me what remains unverified.
 ```
+
+[Agent instructions](AGENTS.md) · [Claude Code](CLAUDE.md) · [Setup decision tree](docs/agent-install.md) · [Platform matrix](docs/platforms.json)
+
+### Pick a specific goal
 
 <details>
-<summary>Full prompt for an agent with terminal access</summary>
-
-Paste this into ChatGPT, Claude, Hermes or Codex. A chat without terminal access can guide you, but cannot install anything on your machine.
+<summary>Use Dot in my coding agent</summary>
 
 ```text
-Help me install https://github.com/persik-77/dot-sandbox
-Read the current README and AGENTS.md. If you cannot open them, ask me for the files.
-Ask which path I want: Dot Provider, Sandbox + MCP, Autopilot, or all three.
-Check my OS and only the requirements for that path. Use the latest stable full
-source, not the Core updater ZIP. Skip optional demos unless I ask.
-If you have terminal access, perform setup. Otherwise give me one step at a time.
-Ask before sudo, installing packages, replacing files or images, or connecting services.
-Let me sign in myself. Never ask for secrets in chat. Verify each selected feature
-and tell me what worked and what still needs my input.
+https://github.com/persik-77/dot-sandbox
+Read README.md and AGENTS.md. Check my target OS and existing setup.
+Connect Dot Provider to my preferred coding client. Detect Hermes,
+OpenCode, Cline IDE, OpenClaw or Continue where installed. Preserve
+my profile, explain Auto vs Astra, and verify a unique reply. Do not
+install Docker or a tunnel for Provider alone.
+Ask before making changes or sending data. Keep secrets local.
+Without terminal access, guide me one step at a time.
 ```
 
-[Instructions for coding agents](AGENTS.md) · [Claude Code](CLAUDE.md)
+</details>
+
+<details>
+<summary>Work on my own project</summary>
+
+```text
+https://github.com/persik-77/dot-sandbox
+Read README.md and AGENTS.md. Check my target OS and existing setup.
+Prepare a disposable Sandbox copy from selected files. My folder may
+not use GitHub. Show what will be shared, exclude secrets, and help
+me verify a small task. Show the patch and test results without
+changing the original.
+Ask before making changes or sending data. Keep secrets local.
+Without terminal access, guide me one step at a time.
+```
+
+</details>
+
+<details>
+<summary>Automate tasks with Autopilot</summary>
+
+```text
+https://github.com/persik-77/dot-sandbox
+Read README.md and AGENTS.md. Check my target OS and existing setup.
+Set up Autopilot with a project, executor, queue and checks. Explain
+local work vs sending a task to Dot. Verify a real completed task
+and its output, not just queue creation. Do not enable deployment.
+Ask before making changes or sending data. Keep secrets local.
+Without terminal access, guide me one step at a time.
+```
+
+</details>
+
+<details>
+<summary>Set up a VPS</summary>
+
+```text
+https://github.com/persik-77/dot-sandbox
+Read README.md and AGENTS.md. Check my target OS and existing setup.
+Check my VPS architecture, resources, installed services and port
+conflicts. Recommend compatible components. Help me sign in
+privately from my phone or PC without exposing public ports. Verify
+each selected feature.
+Ask before making changes or sending data. Keep secrets local.
+Without terminal access, guide me one step at a time.
+```
+
+</details>
+
+<details>
+<summary>Update an existing installation</summary>
+
+```text
+https://github.com/persik-77/dot-sandbox
+Read README.md and AGENTS.md. Check my target OS and existing setup.
+Compare my installed version with the latest stable release. Back up
+my configuration privately and keep the old checkout for rollback.
+Use the full source for Provider or Autopilot. Verify before
+switching and show how to roll back.
+Ask before making changes or sending data. Keep secrets local.
+Without terminal access, guide me one step at a time.
+```
+
+</details>
+
+<details>
+<summary>Fix a setup problem</summary>
+
+```text
+https://github.com/persik-77/dot-sandbox
+Read README.md and AGENTS.md. Check my target OS and existing setup.
+Find the first failing component. Check versions, dependencies and
+relevant redacted diagnostics. Use the troubleshooting guide. Do not
+reinstall by default or resend an uncertain request. Fix only the
+cause and verify the result.
+Ask before making changes or sending data. Keep secrets local.
+Without terminal access, guide me one step at a time.
+```
 
 </details>
 
@@ -108,7 +191,7 @@ and tell me what worked and what still needs my input.
 | Platform | What works in 0.7.4 | Where to start |
 | --- | --- | --- |
 | **Linux** | Main platform. Managed Provider on amd64; Docker Sandbox on amd64 and arm64. Linux isolation is required for Native MCP workers and MP4 decoding. | [Linux setup](#quick-install) |
-| **Windows** | Experimental Provider setup and profile checks. Full Windows 11 support is not certified. | [Windows port notes](windows/README.md) or use a Linux VPS |
+| **Windows** | Provider preview: setup and profile checks. Full Windows 11 support is not certified. | [Windows port notes](windows/README.md) or use a Linux VPS |
 | **macOS** | Apple Silicon preview. No MP4. Without a worker memory limit, document processing is restricted to CSV, TSV, TXT and Markdown up to 64 KiB. | [Mac setup](docs/darwin074.md) |
 
 **Using a phone?** You can sign in to a supported VPS setup from a browser. The server runs the software, not the phone.

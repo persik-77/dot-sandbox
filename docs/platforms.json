@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "platforms": {
+    "linux": {
+      "guide": "docs/agent-install.md#linux",
+      "provider": "managed",
+      "provider_arch": [
+        "amd64"
+      ],
+      "sandbox_arch": [
+        "amd64",
+        "arm64"
+      ],
+      "native_worker": true,
+      "mp4": true
+    },
+    "windows": {
+      "guide": "windows/README.md",
+      "provider": "preview",
+      "native_worker": false,
+      "mp4": false
+    },
+    "macos": {
+      "guide": "docs/darwin074.md",
+      "provider": "preview",
+      "provider_arch": [
+        "arm64"
+      ],
+      "native_worker": false,
+      "mp4": false,
+      "document_fallback_kib": 64
+    }
+  },
+  "provider_requires": {
+    "codex_login": false,
+    "docker": false,
+    "mcp_tunnel": false,
+    "dot_access": true
+  },
+  "local_queue_requires_model": false
+}
