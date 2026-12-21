@@ -8,7 +8,7 @@ The default is `"source_kind": "git"`. For a normal folder without `.git`, set `
 
 ## Run the offline example
 
-From the top of the extracted archive, after building the base image as described in the [quick start](../../README.md#quick-start), use a fresh directory. This example creates its own tiny repository. The command executor below is a deterministic edit, not an AI model.
+From the top of the extracted archive, after building the base image as described in the [quick install](../../README.md#quick-install), use a fresh directory. This example creates its own tiny repository. The command executor below is a deterministic edit, not an AI model.
 
 ```sh
 set -eu

@@ -10,7 +10,7 @@ Connect Hermes, OpenCode or Cline to Dot. Or give Dot a copy of selected files, 
 
 > **No visible Codex/Work usage in our Dot subagent workflows.** [What we observed](#does-it-consume-usage-limits)
 
-Independent project. Not affiliated with or endorsed by OpenAI.
+Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
 
 ![Dot edits a copy of names.py, runs the tests and returns a patch and test log](docs/media/sandbox-workflow.gif)
 
