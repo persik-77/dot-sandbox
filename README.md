@@ -12,6 +12,10 @@ Connect Hermes, OpenCode or Cline to Dot. Or give Dot a copy of selected files, 
 
 Independent project. Not affiliated with or endorsed by OpenAI.
 
+![Dot edits a copy of names.py, runs the tests and returns a patch and test log](docs/media/sandbox-workflow.gif)
+
+*Dot works on a copy. You get a patch and a test log to review before changing your project.* [Animated walkthrough · 12s · MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/sandbox-workflow.mp4)
+
 ## See a real fix
 
 A list contained both `Alice` and `ALICE`. The function needed to remove duplicates but keep the first spelling and the original order.
@@ -23,6 +27,10 @@ After      4 of 4 tests passed on an independent rerun
 ```
 
 [Read the test notes](docs/dot-mcp-usage.md) · [Try a different bug locally without ChatGPT](#try-a-local-demo)
+
+![Dot fixes case-sensitive name matching in names.py and reruns the four tests](docs/media/mcp-fix.gif)
+
+*Dot uses MCP to edit names.py, not the tests. Comparing names with `casefold()` removes the duplicate while keeping the first spelling.* [Animated walkthrough · 28s · MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/mcp-fix.mp4)
 
 ## Why Dot Sandbox?
 
@@ -291,6 +299,10 @@ These are integration paths, not a guarantee that every client version supports 
 ## Set up Dot Provider
 
 Dot Provider sends requests from a local Chat Completions endpoint to a signed-in Dot chat. You do not need a Codex login. Client instructions, tool results and history can reach Dot. Use a disposable project for your first request.
+
+![A question travels from Hermes through the local Provider to ChatGPT Dot, then the answer returns to Hermes](docs/media/hermes-provider.gif)
+
+*Ask a question in Hermes. The local Provider forwards it to your signed-in Dot chat and brings the answer back to your terminal.* [Animated walkthrough · 20s · MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/hermes-provider.mp4)
 
 ```sh
 ./dot-sandbox provider up
