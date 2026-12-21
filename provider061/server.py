@@ -7,7 +7,7 @@ import performance070 as perf
 from core070_state import Ledger, scoped
 from aiohttp import web
 from jsonschema import Draft202012Validator, SchemaError
-from transport import Browser, DraftRefusal, TransportError, UploadUnconfirmed
+from transport import Browser, Desktop, DraftRefusal, TransportError, UploadUnconfirmed
 import core070_inputs as inputs
 import api071
 import auto073
@@ -714,7 +714,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             if 'stream_source' in meta['dot']:
                 meta['dot'].update(stream_source='cache',direct_helper_stream='unverified')
             return await stream.finish(prior) if stream else web.json_response(prior)
-        if ledger.blocked() or perf.stats(driver).pending and not lock.locked():return err('unresolved send; inspect Dot window before continuing',409)
+        if ledger.blocked() or perf.stats(driver).pending and not lock.locked():return err('unresolved send; inspect the original Dot window and GET /v1/requests before continuing. Do not resend. See provider recovery instructions.',409)
         if len(active)>=4:return err('queue full',503)
         tag=ledger.enqueue(k,scope,d,secrets.token_hex(6))
         event=active[k]=asyncio.Event();t=time.monotonic();perf.queued()
@@ -912,7 +912,9 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             state=ledger.status(k,scope)
             assert state is not None
             stage=state['stage']
-            if stage in ('sending','submitted'):ledger.stage(k,'unknown')
+            if stage in ('sending','submitted'):
+                settled=getattr(driver,'settled',None) if type(driver) is Desktop else None
+                ledger.stage(k,settled[1] if settled and settled[0]==tag else 'unknown')
             elif stage=='queued':ledger.stage(k,'cancelled')
     async def close(_):
         cache.drop_vision();cache.entries.clear();ledger.db.close()

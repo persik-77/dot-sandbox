@@ -47,6 +47,10 @@ def exclusive(source):
         require(re.fullmatch('[a-zA-Z0-9_-]{1,128}',tag) and tag not in state.tags,'unsafe turn tag')
         require(prompt.strip() and 'B'+tag+'|' not in prompt and '|E'+tag not in prompt,'unsafe prompt')
         require(not cancel.is_set(),'cancelled before submit')
+        if type(self) is Desktop:
+            self.settled = None
+            self.pasted = 0
+            self.before_return = False
         timing=perf.begin(self,tag)
         previous='';ok=False;error='transport_failure'
         try:
@@ -80,7 +84,25 @@ def exclusive(source):
         finally:
             if cancel.is_set():error='cancelled_locally'
             elif state.pending and not ok:error='verify_delivery'
-            perf.finish(self,ok,error)
+            # Keep the original turn slot until the X11 worker has stopped.
+            # Never return a recovered answer to a disconnected client.
+            settled = None
+            try:
+                if type(self) is Desktop and cancel.is_set() and not ok:
+                    # delivery() can cancel anext while this cleanup is already
+                    # running. Join the one cleanup task before releasing the slot.
+                    cleanup = asyncio.create_task(self.settle_cancel(prompt, tag))
+                    try:
+                        with suppress(Exception):
+                            settled = await asyncio.shield(cleanup)
+                    except asyncio.CancelledError:
+                        with suppress(Exception):
+                            settled = await cleanup
+                        raise
+            finally:
+                perf.finish(self, ok or settled is not None, error)
+                if settled:
+                    self.settled = (tag, settled)
     return turn
 
 
@@ -96,7 +118,9 @@ class Desktop:
             if delay:sleep(delay)
             if self.get()==v.strip():return
         raise TransportError('clipboard conflict')
-    def get(self):return subprocess.check_output(['xclip','-selection','clipboard','-o'],stderr=subprocess.DEVNULL,timeout=4).decode().strip()
+    def raw_clipboard(self):
+        return subprocess.check_output(['xclip','-selection','clipboard','-o'],stderr=subprocess.DEVNULL,timeout=4).decode()
+    def get(self):return self.raw_clipboard().strip()
     def layout(self):
         import os
         geo=self.x('getactivewindow','getwindowgeometry')
@@ -152,7 +176,7 @@ class Desktop:
             finally:x.XCloseDisplay(display)
         except (AttributeError,OSError) as exc:
             raise TransportError('clipboard owner unavailable') from exc
-    def selected(self):
+    def selected(self, *, keep=False):
         owner=self._paste_owner
         token=None
         if owner is None:
@@ -175,12 +199,15 @@ class Desktop:
                 if value!=token:return value
             require(owner is None,'paste not acknowledged; inspect before retry')
             return ''
-        finally:self.guard();self.x('key','Right')
+        finally:
+            self.guard()
+            if not keep:self.x('key','Right')
     @staticmethod
     def owns(actual,wanted):return bool(wanted) and actual==wanted
     def send(self,prompt):
         require(self.locate()==self.url_hash,'wrong Dot tab');self.click_area(0);sleep(.28);self.guard()
-        require(not self.selected(),'draft present');self.guard()
+        if self.selected():raise DraftRefusal()
+        self.guard()
         for start in range(0,len(prompt),2500):
             if getattr(self,'cancel',None):require(not self.cancel.is_set(),'cancelled before paste')
             require(self.locate()==self.url_hash,'wrong Dot tab before paste')
@@ -189,6 +216,7 @@ class Desktop:
             self._paste_owner=self._clipboard_owner()
             require(self._paste_owner,'clipboard unavailable')
             require(self.get()==chunk.strip(),'clipboard conflict');self.guard();self.x('key','ctrl+v')
+            self.pasted = start + len(chunk)
             # X11 alone has no DOM acknowledgement, unlike Browser and Accessible.
             if start+2500<len(prompt):
                 sleep(2.2)
@@ -206,9 +234,44 @@ class Desktop:
         require(self.owns(self.selected(),prompt),'draft changed')
         self.guard()
         if getattr(self,'cancel',None):require(not self.cancel.is_set(),'cancelled before submit')
-        perf.sending(self);self.guard()
+        perf.sending(self);self.before_return=True;self.guard()
         if getattr(self,'cancel',None):require(not self.cancel.is_set(),'cancelled before submit')
+        self.before_return=False  # a failed Return is ambiguous from here on
         self.x('key','Return');self.submitted_at=time.monotonic();self.put(' ')
+    recovery_reads = 30
+
+    def withdraw(self, expected):
+        require(self.locate()==self.url_hash,'wrong Dot tab before withdrawal')
+        self.click_area(0);sleep(.14)
+        # Never discard a pre-existing, edited or unacknowledged draft.
+        require(expected.strip() and self.selected(keep=True)==expected.strip()
+                and self.raw_clipboard()==expected,'draft changed')
+        self.guard();self.x('key','BackSpace')
+        require(not self.selected(),'withdrawal not confirmed')
+
+    async def settle_cancel(self, prompt, tag):
+        state=perf.stats(self)
+        if (not state.pending or self.before_return) and self.submitted_at is None:
+            if self.pasted:
+                await self._run(self.withdraw,prompt[:self.pasted])
+            return 'unsent'
+        if not state.pending or self.submitted_at is None or state.mismatch:
+            return None
+        # Only the submitter can reconcile its own live send. After a
+        # crash or a failed Return, the independent fence stays in place.
+        if state.marker and (state.marker.is_symlink() or not state.marker.is_file()
+                or state.marker.with_name('transport-target').read_text()!=state.target):
+            return None
+        for attempt in range(self.recovery_reads):
+            if attempt:await asyncio.sleep(1)
+            value,terminal=frame(await self._run(self.read),tag)
+            if terminal:
+                helper,sep,answer=value.partition('|')
+                require(sep and answer.strip() and re.fullmatch(r'[A-Za-z0-9_./:-]{1,120}',helper),'invalid reply')
+                require(await self._run(self.locate)==self.url_hash,'wrong Dot tab after read')
+                return 'failed'  # remote finished, client delivery failed
+        return None
+
     def read(self):
         require(self.locate()==self.url_hash,'wrong Dot tab before read')
         self.guard();self.click_area(1);sleep(.14)
