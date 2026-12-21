@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Chat · AI Playground</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="chat.css">
+  <link rel="stylesheet" href="agents.css">
+  <link rel="stylesheet" href="usage.css">
+  <script defer src="chat.js"></script>
+  <script defer src="agents.js"></script>
+  <script defer src="usage.js"></script>
+  <script defer src="ui.js"></script>
+</head>
+<body>
+  <a class="skip" href="#workspace">Skip to workspace</a>
+  <header class="mast">
+    <div class="frame mast-row">
+      <div class="brand"><span class="brand-icon" aria-hidden="true">&gt;_</span> Dot Sandbox</div>
+      <span class="badge"><span class="status-dot" aria-hidden="true"></span>Local simulation · No API calls</span>
+    </div>
+  </header>
+  <main class="frame">
+    <div class="intro">
+      <div class="eyebrow"><span aria-hidden="true"></span> Learning lab</div>
+      <h1>AI Playground</h1>
+      <p>Try a conversation, step through an agent queue, or explore sample usage. Everything runs in this tab.</p>
+    </div>
+    <div class="deck">
+      <div class="switcher" role="tablist" aria-label="Playground tools">
+        <button id="tab-chat" type="button" role="tab" aria-selected="true" aria-controls="panel-chat"><span aria-hidden="true">01</span>Chat</button>
+        <button id="tab-agents" type="button" role="tab" aria-selected="false" aria-controls="panel-agents" tabindex="-1"><span aria-hidden="true">02</span>Agents</button>
+        <button id="tab-usage" type="button" role="tab" aria-selected="false" aria-controls="panel-usage" tabindex="-1"><span aria-hidden="true">03</span>Usage</button>
+      </div>
+      <button class="shell-action" type="button" id="reset" aria-controls="reset-box" aria-expanded="false">Reset demo</button>
+    </div>
+    <div id="reset-box" class="reset-box" hidden>
+      <p><strong>Reset all three tools?</strong> This clears your chat, agent tasks and usage changes in this tab.</p>
+      <div><button class="shell-action" type="button" id="keep">Keep working</button> <button class="shell-action confirm" type="button" id="confirm-reset">Reset all tools</button></div>
+    </div>
+    <p id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true"></p>
+    <noscript><p>Enable JavaScript to run this local playground. No internet connection is needed.</p></noscript>
+    <div id="workspace" tabindex="-1">
+      <section id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" tabindex="0"><div id="root-chat"></div></section>
+      <section id="panel-agents" role="tabpanel" aria-labelledby="tab-agents" tabindex="0" hidden><div id="root-agents"></div></section>
+      <section id="panel-usage" role="tabpanel" aria-labelledby="tab-usage" tabindex="0" hidden><div id="root-usage"></div></section>
+    </div>
+    <footer class="foot"><span>Dot Sandbox / Learning lab</span><span>Session only · Reload to start fresh</span></footer>
+  </main>
+</body>
+</html>

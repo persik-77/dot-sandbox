@@ -77,6 +77,25 @@ This separate run used Dot directly, without starting Codex or a subagent. Here 
 
 Prefer a menu? [Open the setup guide](docs/start.md#linux-menu).
 
+## AI Playground and video guides
+
+**[Use your own project](#use-your-own-project)** — skip the demo, choose the files Dot can work on and review the patch before changing your original. No GitHub upload required.
+
+**[Try the optional demo](examples/ai-playground/PLAYGROUND.md)** — tell the chat “My name is Alex.” Then ask “What is my name?” The practice copy forgets. Fix it and compare your result with the working copy. Two more exercises cover a stuck agent counter and a duplicated usage charge.
+
+[Download main](https://github.com/persik-77/dot-sandbox/archive/refs/heads/main.zip), unzip it and open `examples/ai-playground/practice/index.html` in your browser. The demo is a local simulation: no build, API key or Dot connection required. It isn't in the v0.7.4 archive.
+
+### Six illustrated walkthroughs
+
+| Video (MP4) | What to look for |
+| --- | --- |
+| [Quick install · 25s](docs/media/quick-install.mp4) | Check the Linux setup, then spot why one running task shows up as two. |
+| [Connect ChatGPT Dot · 45s](docs/media/connect-dot.mp4) | Connect a prepared copy through a tunnel and ask Dot to fix the chat's memory. |
+| [Autopilot · 35s](docs/media/autopilot-queue.mp4) | Queue three requests, start the runner and review the patch before applying it. |
+| [Six parallel agents · 40s](docs/media/six-agents.mp4) | Split a review across six helpers and compare their findings against the code. |
+| [Use your own project · 25s](docs/media/own-project.mp4) | Select two local files and review a memory fix without changing the original. |
+| [Vision and documents · 30s](docs/media/vision-csv.mp4) | Match a screenshot to CSV rows and find the request counted twice. |
+
 ## Install with ChatGPT or Claude
 
 **Not sure what to install?** Describe what you want to do. Paste this into ChatGPT, Claude, Hermes or another assistant. Without terminal access it can guide you, not install software on your behalf.

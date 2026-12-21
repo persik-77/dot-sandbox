@@ -1,0 +1,84 @@
+{
+  "chat": {
+    "before": "      for (let i = users.length - 1; i >= 0; i--) {",
+    "after": "      for (let i = users.length - 1; i >= users.length - 1; i--) {",
+    "input": [
+      {
+        "role": "user",
+        "content": "My name is Alex."
+      },
+      {
+        "role": "user",
+        "content": "What is my name?"
+      }
+    ],
+    "expected": "Your name is Alex."
+  },
+  "agents": {
+    "before": "      return n + (task.status === 'running' ? 1 : 0);",
+    "after": "      return n + (task.status !== 'queued' ? 1 : 0);",
+    "input": [
+      {
+        "id": "T001",
+        "status": "running"
+      },
+      {
+        "id": "T002",
+        "status": "done"
+      }
+    ],
+    "expected": 1
+  },
+  "usage": {
+    "before": "      if (seen.has(row.id)) continue;\n      seen.add(row.id);\n      tokens += row.tokens;",
+    "after": "      // duplicate check missing\n      seen.add(row.id);\n      tokens += row.tokens;",
+    "input": [
+      {
+        "id": "run-101",
+        "model": "Atlas Small",
+        "tokens": 840,
+        "cents": 3
+      },
+      {
+        "id": "run-102",
+        "model": "Atlas Pro",
+        "tokens": 1600,
+        "cents": 12
+      },
+      {
+        "id": "run-103",
+        "model": "Ember Local",
+        "tokens": 480,
+        "cents": 0
+      },
+      {
+        "id": "run-104",
+        "model": "Atlas Small",
+        "tokens": 1160,
+        "cents": 5
+      },
+      {
+        "id": "run-102",
+        "model": "Atlas Pro",
+        "tokens": 1600,
+        "cents": 12
+      },
+      {
+        "id": "run-105",
+        "model": "Atlas Pro",
+        "tokens": 920,
+        "cents": 7
+      },
+      {
+        "id": "run-106",
+        "model": "Ember Local",
+        "tokens": 600,
+        "cents": 0
+      }
+    ],
+    "expected": {
+      "tokens": 5600,
+      "cents": 27
+    }
+  }
+}
