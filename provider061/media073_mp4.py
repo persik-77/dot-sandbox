@@ -70,14 +70,15 @@ def _run(raw, tool, args, limit):
         with _ramfile() as source, _ramfile() as output, _ramfile() as errors:
             source.write(raw)
             source.seek(0)
-            command = ['/usr/bin/prlimit', '--cpu=8', '--as=536870912', '--core=0',
+            # Bound FFmpeg worker stacks and allocator arenas within the existing AS limit.
+            command = ['/usr/bin/prlimit', '--cpu=8', '--as=536870912', '--core=0', '--stack=8388608',
                        '--fsize=' + str(limit), '--', '/usr/bin/' + tool, '-v', 'error',
                        '-max_alloc', '33554432', '-threads', '1', '-max_pixels', str(MAX_PIXELS),
                        '-protocol_whitelist', 'file', '-enable_drefs', '0', '-use_absolute_path', '0',
                        '-max_streams', '2', '-codec_whitelist', 'h264,aac', '-f', 'mov',
                        '-i', '/proc/self/fd/0', *args]
             subprocess.run(command, stdin=source, stdout=output, stderr=errors, timeout=10,
-                           check=True, env={'LC_ALL': 'C', 'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'})
+                           check=True, env={'LC_ALL': 'C', 'MALLOC_ARENA_MAX': '1', 'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'})
             _require(os.fstat(errors.fileno()).st_size == 0)
             _require(0 < os.fstat(output.fileno()).st_size <= limit)
             output.seek(0)

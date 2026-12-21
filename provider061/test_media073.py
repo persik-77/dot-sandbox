@@ -35,6 +35,16 @@ def clip(sound=True, seconds=1, rate=4):
 
 
 class Mp4(unittest.TestCase):
+    def test_frame_worker_limits(self):
+        data = clip()
+        with patch.object(subprocess, 'run', wraps=subprocess.run) as run:
+            frames, _ = mp4.prepare(data, True, extract=True)
+        self.assertEqual(len(frames), 4)
+        worker, = [c for c in run.call_args_list if 'rawvideo' in c.args[0]]
+        self.assertIn('--as=536870912', worker.args[0])
+        self.assertIn('--stack=8388608', worker.args[0])
+        self.assertEqual(worker.kwargs['env']['MALLOC_ARENA_MAX'], '1')
+
     def test_remux_and_extract(self):
         data = clip()
         self.assertIn(b'fixture-private', data)
