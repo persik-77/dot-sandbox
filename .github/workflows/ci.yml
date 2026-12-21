@@ -21,7 +21,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           sudo apt-get update
-          sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core
+          sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core
           google-chrome --version
           "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: -r provider061/requirements.txt
           DOT_TEST_LOCAL_CHROME=1 "$RUNNER_TEMP/venv/bin/python" -B -m unittest discover -s provider061 -v
