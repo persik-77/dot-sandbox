@@ -1,5 +1,6 @@
 """Run with DOT_TEST_LOCAL_CHROME=1; all navigations intercepted."""
 import asyncio
+import ntboot
 import os
 from pathlib import Path
 import tempfile
@@ -40,7 +41,7 @@ class Pairing(unittest.IsolatedAsyncioTestCase):
         from playwright.async_api import async_playwright
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         pw = await self.enterAsyncContext(async_playwright())
-        browser = await pw.chromium.launch(channel='chrome',headless=not bool(os.getenv('DISPLAY')),
+        browser = await pw.chromium.launch(**ntboot.launch_browser(),headless=not bool(os.getenv('DISPLAY')),
             args=['--host-resolver-rules=MAP * ~NOTFOUND','--disable-background-networking'])
         self.addAsyncCleanup(browser.close)
         self.driver = Browser()

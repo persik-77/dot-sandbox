@@ -1,0 +1,2 @@
+synthetic document fixture
+line two

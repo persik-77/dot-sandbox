@@ -1,6 +1,7 @@
 """Run under the wave's heavy.lock. Ephemeral offline Chromium; no accounts or model."""
 
 import asyncio
+import ntboot
 import io
 import secrets
 import tempfile
@@ -93,7 +94,7 @@ class LocalBrowserTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as home:
             async with async_playwright() as pw:
                 browser = await pw.chromium.launch(
-                    headless=True, channel='chrome', env={'HOME': home, 'TMPDIR': home, 'PATH': '/usr/bin:/bin'},
+                    headless=True, **ntboot.launch_browser(), env={'HOME': home, 'TMPDIR': home, 'PATH': '/usr/bin:/bin'},
                     args=['--disable-background-networking', '--disable-component-update',
                           '--host-resolver-rules=MAP * ~NOTFOUND', '--no-proxy-server'])
                 try:

@@ -1,5 +1,6 @@
 """Loopback SSE with independent producer barriers. No displays or external APIs."""
 import asyncio
+import contextlib
 import json
 from pathlib import Path
 import sqlite3
@@ -66,7 +67,7 @@ class Delivery(AioHTTPTestCase):
             data = b''
         self.assertNotIn(b'[DONE]', data)
         self.assertNotIn(b'"stop"', data)
-        with sqlite3.connect(Path(self.tmp.name)/'turns.db') as db:
+        with contextlib.closing(sqlite3.connect(Path(self.tmp.name)/'turns.db')) as db:
             self.assertEqual(db.execute('select result from jobs').fetchall(), [(None,)])
         self.assertEqual((await self.call()).status, 409)
         self.assertEqual(self.driver.submissions, 1)

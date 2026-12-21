@@ -134,7 +134,8 @@ def stage(target, blobs, origin, request, check, *, operator_gid=None, checks=()
     for path, data, _ in (*blobs, *checks):
         clean_path(str(path))
         policy.scan_file(path, data)
-    if os.getuid() != 0:
+    darwin_stage = sys.platform == 'darwin' and os.getuid() != 0
+    if os.getuid() != 0 and not darwin_stage:
         raise SetupError('Run prepare/demo as root via sudo to set the isolated workspace UID')
     target = target.absolute()
     target.mkdir(mode=0o700)
@@ -159,8 +160,9 @@ def stage(target, blobs, origin, request, check, *, operator_gid=None, checks=()
         git(work, '-c', 'user.name=Dot Sandbox', '-c', 'user.email=sandbox@example.invalid',
             'commit', '-qm', 'Disposable task baseline')
         baseline = git(work, 'rev-parse', 'HEAD').decode().strip()
-        for path in (work, *work.rglob('*')):
-            os.chown(path, UID, UID)
+        if not darwin_stage:
+            for path in (work, *work.rglob('*')):
+                os.chown(path, UID, UID)
         manifest = target / 'task.json'
         with open(manifest, 'x', encoding='utf-8', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
             f.write(json.dumps({'baseline': baseline, 'source_commit': origin,
@@ -203,9 +205,14 @@ def protected_workspace(target):
     if not manifest.exists() or not work.exists():
         raise SetupError('Not a protected task from prepare/demo')
     td, mf, ws = target.stat() if pinned else target.lstat(), manifest.lstat(), work.lstat()
-    if (not stat.S_ISDIR(td.st_mode) or td.st_uid != 0 or td.st_mode & 0o022
+    darwin_owned = sys.platform == 'darwin' and td.st_uid == os.getuid() and mf.st_uid == os.getuid() and ws.st_uid == os.getuid()
+    if not darwin_owned and (not stat.S_ISDIR(td.st_mode) or td.st_uid != 0 or td.st_mode & 0o022
             or not stat.S_ISREG(mf.st_mode) or mf.st_uid != 0 or mf.st_mode & 0o077
             or not stat.S_ISDIR(ws.st_mode) or ws.st_uid != UID):
+        raise SetupError('Not a protected task from prepare/demo')
+    if darwin_owned and (not stat.S_ISDIR(td.st_mode) or td.st_mode & 0o022
+            or not stat.S_ISREG(mf.st_mode) or mf.st_mode & 0o077
+            or not stat.S_ISDIR(ws.st_mode)):
         raise SetupError('Not a protected task from prepare/demo')
     return work
 
@@ -605,7 +612,7 @@ def main():
             return 1
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
-    parser.add_argument('--version', action='version', version='Dot Sandbox 0.7.3')
+    parser.add_argument('--version', action='version', version='Dot Sandbox 0.7.4')
     sub.add_parser('autopilot', help='manage local Autopilot tasks')
     if (FROM/'provider061/manage.py').is_file():
         sub.add_parser('provider', help='set up and manage the local Dot API')

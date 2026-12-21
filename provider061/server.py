@@ -11,6 +11,7 @@ from transport import Browser, DraftRefusal, TransportError, UploadUnconfirmed
 import core070_inputs as inputs
 import api071
 import auto073
+import description074
 
 # Supported request syntax, not attestation of the underlying model.
 MODELS, EFFORTS = api071.MODELS, api071.EFFORTS
@@ -188,6 +189,17 @@ def browser_prompt(prefix,data,report,*,exact_echo=True):
     limit=api071.BROWSER_LIMIT_UTF16
     wire=prefix+encode_wire(data)
     actual=browser_units(wire)
+    # Only compact optional tool descriptions when complete schemas are
+    # available. Keep the validation map and mandatory input untouched.
+    tools=data.get('tools')
+    if (actual>limit and tools and all(isinstance(t.get('parameters'),dict) for t in tools.values())
+            and browser_units(prefix+encode_wire(dict(data,messages=[])))>limit):
+        slim={name:{k:v for k,v in spec.items() if k!='description'} for name,spec in tools.items()}
+        candidate: dict=dict(data,tools=slim)
+        short=prefix+encode_wire(candidate)
+        if browser_units(short)<=limit:
+            data,wire,actual=candidate,short,browser_units(short)
+            if report is not None:report['tool_descriptions_omitted']=True
     if actual>limit:
         envelope=browser_units(prefix+encode_wire(dict(data,messages=[])))
         if envelope<=limit:
@@ -217,12 +229,24 @@ def continuation(b,parts,prev):
     msgs,tools,fmt,model,level=parts
     settings=[tools,fmt,b.get('tool_choice','auto'),b.get('parallel_tool_calls',True),model,level]
     if b.get('model')==api071.AUTO_MODEL:settings.append(api071.AUTO_MODEL)
-    resume=prev and len(msgs)>prev[0] and digest(msgs[:prev[0]])==prev[1] and prev[2]==digest(settings)
+    exact=prev and len(msgs)>prev[0] and digest(msgs[:prev[0]])==prev[1]
+    resume=exact and prev[2]==digest(settings)
+    if (exact and not resume and b.get('model')==api071.AUTO_MODEL and (
+            (prev[5] and all(m['role']=='tool' and m['tool_call_id'].startswith('call_d7_')
+                             for m in msgs[prev[0]:])) or
+            (not prev[5] and len(msgs)==prev[0]+1 and msgs[-1]['role']=='user'
+             and isinstance(msgs[-1]['content'],str) and auto073.classify(msgs[-1]['content'])=='medium'))):
+        # A neutral follow-up has no new task signal. Match the stored digest
+        # with just the effort varied. Never guess a helper by topic or title.
+        for pinned in EFFORTS[auto073.MODEL]:
+            candidate=[*settings[:5],pinned,api071.AUTO_MODEL]
+            if digest(candidate)==prev[2]:return candidate,True
     return settings,resume
 
 def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True):
     msgs,tools,fmt,model,level=parts
     settings,resume=checked or continuation(b,parts,prev)
+    if resume:level=settings[5]
     if model is None:
         check(b['model']==api071.AUTO_MODEL and not resume and auto073.standalone(b),'invalid direct route')
         wire=auto073.direct_prompt(msgs[0]['content'],tag)
@@ -452,19 +476,30 @@ def requires_media(msgs,routed):
     if routed:return any(isinstance(m['content'],list) for m in msgs)
     return inputs.has_media(msgs)
 
-def media_capable(route,driver):
+def csv_only(messages):
+    # Strictly local tabular text. Never send photos or silently extract a
+    # video/document as a substitute for an attested media delivery.
+    parts=[p for m in messages if isinstance(m.get('content'),list) for p in m['content']]
+    return any(p.get('type')=='file' for p in parts) and all(
+        p.get('type')=='text' or (p.get('type')=='file' and
+        p['file']['filename'].lower().endswith('.csv') and
+        p['file']['file_data'].startswith('data:text/csv;base64,')) for p in parts)
+
+def bound_vision(driver):
     try:
-        return (callable(route) and isinstance(driver,Browser) and inputs.vision_capable(driver)
+        return (isinstance(driver,Browser) and inputs.vision_capable(driver)
                 and driver.bound_page is not None and driver.bound_page is driver.page and driver.matches())
     except Exception:return False
+
+def media_capable(route,driver):
+    return callable(route) and bound_vision(driver)
 
 async def prepare_media(route,driver,access,scope,remote,k,tag,cancelled,msgs,skip,model,level,helper):
     # Local adapter owns grant and telemetry provenance. Neither comes from HTTP.
     if not media_capable(route,driver):
         raise inputs.InputError('approved bound Browser and child telemetry required',422,'media_unavailable')
-    for msg in msgs[skip:]:
-        if isinstance(msg.get('content'),list) and any(p['type']=='media073' and p['mode']=='native_video' for p in msg['content']):
-            raise inputs.InputError('native media requires attested video and audio',422,'media_unavailable')
+    # media073 binds the exact requested track set before upload and again
+    # on child receipt. Silent video never substitutes for native_av.
     try:
         approve,observe=access.enter_context(route(owner=scope,remote=remote,job=k,turn=tag,cancelled=cancelled))
     except Exception:
@@ -474,8 +509,25 @@ async def prepare_media(route,driver,access,scope,remote,k,tag,cancelled,msgs,sk
     return await inputs.process(inputs.plugin('media073','render'),'media',msgs,skip,turn=tag,model=model,
                                 effort=level,resume=helper,approve=authorized,observe=observe)
 
-def app(root,key,driver,*,media_route=None):
+def helper_observation(probe,scope,remote,job,tag,helper,text,final):
+    """Passive check only. Trusted local probe must authenticate runtime events.
+
+    Never pass expected child, content or digest to the probe. No HTTP, DOM,
+    or prompt value can register one. A missing/malformed record proves nothing.
+    """
+    if not callable(probe):return False
+    try:
+        event=probe(owner=scope,remote=remote,job=job,turn=tag)
+        expected=dict(source='direct-helper',owner=scope,remote=remote,job=job,turn=tag,
+                      child=helper,terminal=final,sha256=hashlib.sha256(text.encode()).hexdigest())
+        return (type(event) is dict and event.keys()==expected.keys() and
+                all(type(event[k]) is type(v) and event[k]==v for k,v in expected.items()))
+    except Exception:return False
+
+def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=None):
     check(len(key)>=32,'short key')
+    if description_grant is not None:
+        check(re.fullmatch('[a-f0-9]{64}',description_grant),'invalid parent description approval')
     ledger=Ledger(root);active={};lock=asyncio.Lock();cache=inputs.Cache()
     latency=deque(maxlen=100);last_failure=None
     window=api071.Window();receipts=api071.Receipts();admitted_requests=0
@@ -507,12 +559,12 @@ def app(root,key,driver,*,media_route=None):
         finally:admitted_requests-=1
     api=web.Application(client_max_size=32*1024**2,middlewares=[auth])
     async def rotate(r):
-        nonlocal key,receipts,last_benchmark
+        nonlocal key,receipts,last_benchmark,description_grant
         if admitted_requests!=1 or active or ledger.blocked() or perf.stats(driver).pending:
             return err('busy or unresolved send; inspect requests before rotation',409)
         try:key=api071.activate(root,key,r.headers.get('X-Dot-Rotation',''))
         except (ValueError,OSError):return err('private local rotation required',409)
-        receipts=api071.Receipts();last_benchmark=None;cache.drop_vision();cache.entries.clear()
+        receipts=api071.Receipts();last_benchmark=None;description_grant=None;cache.drop_vision();cache.entries.clear()
         return web.Response(status=204,headers={'Cache-Control':'no-store'})
     async def client_check(r):
         ok=receipts.consume(r.headers.get('X-Dot-Client'),r.headers.get('X-Dot-Check'),
@@ -590,11 +642,15 @@ def app(root,key,driver,*,media_route=None):
         return await chat(r,hermes=True)
 
     async def chat(r,hermes=False):
-        nonlocal last_failure,last_benchmark
+        nonlocal last_failure,last_benchmark,description_grant
         started=time.monotonic()
         try:
             with perf.stage('history'):
-                b=await r.json(loads=strict_json)
+                if 'X-Dot-Visual-Input' in r.headers:
+                    if (r.charset or 'utf-8').lower() not in ('utf-8','utf8'):
+                        return err('visual consent requires UTF-8',400)
+                    b=strict_json((await r.read()).decode('utf-8'))
+                else:b=await r.json(loads=strict_json)
                 title=title_request(b,r.headers.get('X-Dot-Task'))
                 parts=prepare(b,hermes=hermes,title=title,standalone='X-Dot-Resume' not in r.headers and 'X-Dot-Task' not in r.headers)
                 msgs,tools,fmt,model,level=parts
@@ -620,6 +676,13 @@ def app(root,key,driver,*,media_route=None):
             remote=scoped(key,type(driver).__name__,getattr(driver,'url_hash',None),getattr(driver,'url',None))
             reference=r.headers.get('X-Dot-Resume')
             claim=[b,reference,store]
+            description=r.headers.get('X-Dot-Visual-Input')
+            if description is not None:
+                if (description!=description074.MODE or not routed or title or not binding
+                        or 'Idempotency-Key' not in r.headers or not isinstance(msgs[-1]['content'],list)
+                        or inputs.has_media(msgs)):
+                    return err('parent description requires a bound Auto inline photo turn',422)
+                claim.append(description)
             if title:claim.append(api071.TITLE_TASK)
             if routed:claim.extend((model,level))
             d=digest(claim)
@@ -648,6 +711,8 @@ def app(root,key,driver,*,media_route=None):
         if prior:
             if requires_media(msgs,routed):return err('media results cannot be replayed',409)
             meta.update(created=prior['created'],dot=dict(prior['dot'],streaming='cached-final'))
+            if 'stream_source' in meta['dot']:
+                meta['dot'].update(stream_source='cache',direct_helper_stream='unverified')
             return await stream.finish(prior) if stream else web.json_response(prior)
         if ledger.blocked() or perf.stats(driver).pending and not lock.locked():return err('unresolved send; inspect Dot window before continuing',409)
         if len(active)>=4:return err('queue full',503)
@@ -667,15 +732,7 @@ def app(root,key,driver,*,media_route=None):
                         prev=(0,digest([]),*prev[2:])
                     with perf.stage('history'):
                         settings,resume=continuation(b,parts,prev)
-                        # A reference-only follow-up omits the image that selected
-                        # Ultra. Reuse only the exact bound Auto configuration;
-                        # never downgrade, cross owners, or change manual effort.
-                        if (routed and reference is not None and not resume and level=='medium'
-                                and not tools and fmt['type']=='text' and len(msgs)==1):
-                            candidate=(*parts[:-1],'ultra')
-                            pinned,matched=continuation(b,candidate,prev)
-                            if matched:
-                                settings,resume,level=pinned,True,'ultra'
+                        if resume:level=settings[5]
                         bucket=(session,remote,digest(settings)) if session else None
                     if reference is not None and not resume:return err('context settings changed; supply authorized history',409)
                     if sample:
@@ -690,22 +747,42 @@ def app(root,key,driver,*,media_route=None):
                         if elapsed>=0:tool_roundtrip_ms=elapsed*1000
                     samples=json.loads(str(prev[6])) if prev and resume else {}
                     skip=prev[0] if prev and resume else 0
-                    media=requires_media(msgs[skip:],routed)
+                    fenced=requires_media(msgs[skip:],routed)
+                    tabular=fenced and routed and not description and csv_only(msgs[skip:])
+                    media=fenced and not tabular
                     def cancelled():return event.is_set() or not r.transport or r.transport.is_closing()
                     with perf.stage('attachments'):
                         if media:
                             if not binding or title or samples or prev and prev[5]:
                                 raise inputs.InputError('media requires a dedicated conversation without pending inputs',422)
                             delivery_msgs=auto073.image_batch(msgs,skip) if routed else msgs
-                            rendered,images,info=await prepare_media(media_route,driver,access,scope,remote,k,tag,cancelled,
-                                delivery_msgs,skip,model,level,prev[3] if resume else None)
+                            if description:
+                                # Same inline-only shape as native Auto; never translate a
+                                # media073 request to a parent description, even with consent.
+                                expected_grant=description074.approval(await r.read(),binding,ident,client,
+                                    r.headers.get('X-Dot-User'),reference)
+                                if (not description_grant or not hmac.compare_digest(description_grant,expected_grant)
+                                        or not bound_vision(driver)):
+                                    raise inputs.InputError('bound parent description approval required',422,'media_unavailable')
+                                description_grant=None
+                                rendered,images,info=await inputs.render(msgs,driver,cache,None,skip,samples,cancelled,
+                                    stack=access,staged=staged)
+                                check(images and bound_vision(driver),'parent description unavailable')
+                            else:
+                                rendered,images,info=await prepare_media(media_route,driver,access,scope,remote,k,tag,cancelled,
+                                    delivery_msgs,skip,model,level,prev[3] if resume else None)
                         else:
                             rendered,images,info=await inputs.render(msgs,driver,cache,bucket,skip,samples,cancelled,
                                 stack=access,staged=staged)
+                    if tabular and images:
+                        raise inputs.InputError('Auto CSV must be text only',422)
                     prepared=time.monotonic()
                     meta['dot']=dict(attachments=info,requested_model=model,requested_effort=level,confirmed_effort=None,confirmed_model=None,
                                      streaming='observed-prefixes' if stream and fmt['type']=='text' and not media and (not direct or auto073.number(msgs[0]['content']) is not None) else 'buffered')
                     if routed:meta['dot'].update(route='dot-direct' if direct else 'dot-helper',auto=True)
+                    if routed and resume and level!=parts[-1]:meta['dot']['effort_source']='bound-context'
+                    if routed and prev and not resume and not direct:
+                        meta['dot']['context']='fresh-history-or-settings-changed'
                     with perf.stage('history'):
                         q,config,expected=prompt(b,(rendered,tools,fmt,model,level),tag,prev,meta['dot'],(settings,resume),
                                                  exact_echo=bool(getattr(driver,'existing_pin',None)))
@@ -713,8 +790,13 @@ def app(root,key,driver,*,media_route=None):
                 except ValueError:return err('invalid request during preparation')
                 if event.is_set() or not r.transport or r.transport.is_closing():return err('cancelled before send',503)
                 raw='';helper='';first=None;launch=time.monotonic();observations=0
+                # The relay remains the only source of SSE. Evidence of a
+                # separate stream is not permission to read from it or switch.
+                relay=bool(routed and stream and not direct and not media and fmt['type']=='text'
+                           and isinstance(driver,Browser))
+                early=None
                 content_prefix=ContentPrefix()
-                async with aclosing(dispatch(ledger,k,driver,q,tag,event,images,r,media=media)) as source:
+                async with aclosing(dispatch(ledger,k,driver,q,tag,event,images,r,media=fenced)) as source:
                     async for value in source:
                         observed=timing(getattr(driver,'observed_at',None)) or time.monotonic()
                         name,bar,text=value.partition('|');name=name.strip()
@@ -729,9 +811,9 @@ def app(root,key,driver,*,media_route=None):
                         if direct:
                             check(helper=='DIRECT:'+tag,'direct source mismatch')
                         else:check(not perf.direct_frame(helper),'unexpected direct reply')
-                        if sample and observations==1:
+                        if (sample or routed) and observations==1:
                             check(helper.casefold() not in ('unknown','error','helper_id','none','null','undefined','n/a','unavailable'),
-                                  'unproved benchmark source')
+                                  'unproved source')
                         if observations==1 and not ledger.accept_helper(session,remote,helper,expected):
                             raise TransportError('helper mismatch')
                         check(not expected or helper==expected,'helper mismatch')
@@ -746,6 +828,9 @@ def app(root,key,driver,*,media_route=None):
                         if first is None and visible.strip():
                             first=observed;perf.mark('first_visible')
                         if stream and visible:await stream.update(visible,observed)
+                        if (relay and helper_probe is not None and early is None and visible.strip() and not tools and session
+                                and driver.terminal is False and bound_vision(driver)):
+                            early=len(raw) if helper_observation(helper_probe,scope,remote,k,tag,helper,raw,False) else 0
                 if event.is_set() or not r.transport or r.transport.is_closing():raise TransportError('local cancellation')
                 if helper=='ERROR':
                     ledger.stage(k,'failed')
@@ -757,7 +842,10 @@ def app(root,key,driver,*,media_route=None):
                 if direct:
                     check(getattr(driver,'terminal',False) is True and raw in auto073.answers(msgs[0]['content']),
                           'unconfirmed direct answer')
-                if media:
+                if description:
+                    check(driver.terminal is True and bound_vision(driver),'parent turn unconfirmed')
+                    meta['dot'].update(child_receipt=False,visual_input=description074.MODE)
+                elif media:
                     try:
                         if driver.terminal is not True or driver.bound_page is not driver.page or not driver.matches():
                             raise TransportError('media delivery not confirmed')
@@ -774,6 +862,10 @@ def app(root,key,driver,*,media_route=None):
                     first=time.monotonic();perf.mark('first_visible')
                 for c in msg.get('tool_calls',[]):c['id']=signed_call(scope,secrets.token_hex(8),c['function'])
                 meta['dot'].update(source='multiple-prefixes' if observations>1 else 'final-only')
+                if relay:
+                    confirmed=bool(early and early<len(raw) and driver.terminal is True and bound_vision(driver)
+                                   and helper_observation(helper_probe,scope,remote,k,tag,helper,raw,True))
+                    meta['dot'].update(stream_source='parent-dom',direct_helper_stream='observed' if confirmed else 'unverified')
                 if msg.get('tool_calls'):meta['dot']['streaming']='validated-tool-batch'
                 elif stream and not media and fmt['type']=='text' and stream.fragments<=1:meta['dot']['streaming']='single-text-delta'
                 obj=dict(meta,object='chat.completion',choices=[dict(index=0,message=msg,finish_reason='tool_calls' if msg.get('tool_calls') else 'stop')])

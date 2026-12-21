@@ -1,4 +1,5 @@
 import asyncio, tempfile, unittest, os
+import ntboot
 from pathlib import Path
 import binding071 as binding, performance070 as perf
 from transport import Browser, TransportError
@@ -11,7 +12,7 @@ class Boundary(unittest.IsolatedAsyncioTestCase):
         import existing073
         from playwright.async_api import async_playwright
         async with async_playwright() as pw:
-            browser=await pw.chromium.launch(channel='chrome',headless=True,
+            browser=await pw.chromium.launch(**ntboot.launch_browser(),headless=True,
                 args=['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'])
             try:
                 page=await browser.new_page()
@@ -61,7 +62,7 @@ class Boundary(unittest.IsolatedAsyncioTestCase):
             root=Path(tmp); profile=root/'profile';profile.mkdir(mode=0o700)
             state=root/'client';state.mkdir(mode=0o700)
             async with async_playwright() as pw:
-                ctx=await pw.chromium.launch_persistent_context(str(profile),channel='chrome',headless=True,
+                ctx=await pw.chromium.launch_persistent_context(str(profile),**ntboot.launch_browser(),headless=True,
                     args=['--remote-debugging-port=0','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'])
                 try:
                     await ctx.route('**/*',lambda r:r.fulfill(content_type='text/html',body=HTML))

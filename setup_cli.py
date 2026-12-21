@@ -109,6 +109,13 @@ def main(argv):
     if bool(a.image_url) != bool(a.sha256):
         p.error("--image-url and --sha256 must be supplied together")
     arch = ARCHES.get(platform.machine())
+    if platform.system() == "Darwin" and arch:
+        print(f"Host: Darwin/{arch}; Python: {platform.python_version()}")
+        print("Docker:", "CLI present" if shutil.which("docker") else "not installed")
+        if not shutil.which("docker"):
+            print("Docker: no accessible native Linux daemon")
+            return 1
+        return 0 if shutil.which("git") and sys.version_info >= (3, 11) else 1
     if not arch or platform.system() != "Linux":
         raise ValueError("Setup supports Linux amd64 and arm64")
     if a.install:

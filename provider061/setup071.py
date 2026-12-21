@@ -14,6 +14,8 @@ import time
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
 import core
 from setup071_common import Problem, checked, consent, host, local_package, packages, private_bytes
 if __name__ == '__main__':
@@ -31,9 +33,16 @@ VIEW_CRYPTO = 'cryptography==46.0.7'
 
 
 def settings():
-    home = Path(os.environ.get('DOT_HOME', Path.home()/'.local/share/dot061'))
+    from ntboot import user_home
+    home = Path(os.environ.get('DOT_HOME', user_home()/'.local/share/dot061'))
     value = os.environ.get('DOT_PORT', '18861')
-    if not home.is_absolute() or home == Path('/') or home.resolve() != home:
+    if sys.platform == 'darwin':
+        from darwin074.paths import canonical
+        try:
+            home = canonical(home)
+        except (OSError, ValueError):
+            raise Problem('DOT_HOME must be an absolute private directory without symlinks.')
+    elif not home.is_absolute() or home == Path('/') or home.resolve() != home:
         raise Problem('DOT_HOME must be an absolute private directory without symlinks.')
     if not re.fullmatch('[1-9][0-9]{0,4}', value) or int(value) > 65535:
         raise Problem('Choose a valid DOT_PORT between 1 and 65535.')
@@ -41,7 +50,11 @@ def settings():
 
 
 def key(home):
-    if not home.is_dir() or home.resolve() != home or home.stat().st_uid != os.getuid() or home.stat().st_mode & 0o077:
+    if os.name == 'nt':
+        from windows.win_os import private_ok
+        if not home.is_dir() or home.resolve()!=home or not private_ok(home):
+            raise Problem('Private DOT_HOME ACL required.')
+    elif not home.is_dir() or home.resolve() != home or home.stat().st_uid != os.getuid() or home.stat().st_mode & 0o077:
         raise Problem('Use your private DOT_HOME (0700).')
     if private_bytes(home/'owner', 32) != b'dot061':
         raise Problem('Not a Provider installation. Check DOT_HOME.')
@@ -135,7 +148,24 @@ def live(home, port, model):
     runtime.note(home, 'test_passed')
 
 
+def _chrome_present():
+    if sys.platform == 'darwin':
+        from darwin074.chrome import executable
+        try:
+            executable()
+            return True
+        except FileNotFoundError:
+            return False
+    return Path('/opt/google/chrome/chrome').is_file()
+
+
 def display():
+    if sys.platform == 'darwin':
+        from darwin074.display import describe
+        try:
+            return describe(os.environ)
+        except RuntimeError as exc:
+            raise Problem(str(exc)) from None
     if display071.choose_display(os.environ) == 'local':
         return 'local X11'
     where = 'SSH without a usable screen' if os.environ.get('SSH_CONNECTION') else 'No usable desktop'
@@ -143,6 +173,8 @@ def display():
 
 
 def prepare_display(home):
+    if sys.platform == 'darwin':
+        return display()
     try:
         return display()
     except Problem:
@@ -208,9 +240,16 @@ def prepare(home, port):
         runtime.available(port)
         if home.exists():
             runtime.idle(home)
-    print('Linux', platform.machine(), 'Python', platform.python_version(), 'uv:', shutil.which('uv') or 'optional',
+    print(platform.system(), platform.machine(), 'Python', platform.python_version(), 'uv:', shutil.which('uv') or 'optional',
           'existing listener' if running else prepare_display(home))
-    chrome = Path('/opt/google/chrome/chrome')
+    if sys.platform == 'darwin':
+        from darwin074.chrome import executable as chrome_executable
+        try:
+            chrome = chrome_executable()
+        except FileNotFoundError:
+            chrome = Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+    else:
+        chrome = Path('/opt/google/chrome/chrome')
     python = python_for(home)
     missing = not dependencies(python)
     print('State:', home, '(preserve)' if installed else '(initialize private key and browser profile)',
@@ -219,6 +258,8 @@ def prepare(home, port):
     if missing and running:
         raise Problem('Stop this Provider before updating its private dependencies, then run provider up.')
     if not chrome.is_file():
+        if sys.platform == 'darwin':
+            raise Problem('Chrome Stable not found at the macOS Google Chrome app path.')
         if platform.machine() not in ('x86_64', 'amd64'):
             raise Problem('The stock Chrome channel requires Linux amd64. Use a supported Chrome desktop.')
         if not shutil.which('apt-cache') or sp.run(['apt-cache', 'show', 'google-chrome-stable'],
@@ -289,7 +330,7 @@ def doctor(home, port):
     result = dict(endpoint=f'http://127.0.0.1:{port}/v1', server=False, ready=False,
                   browser=perf.UNKNOWN, authorized=perf.UNKNOWN, last_error='server_offline',
                   system=platform.system(), architecture=platform.machine(), python=platform.python_version(),
-                  uv=bool(shutil.which('uv')), chrome=Path('/opt/google/chrome/chrome').is_file())
+                  uv=bool(shutil.which('uv')), chrome=_chrome_present())
     try:
         result['display'] = display()
     except Problem as exc:
@@ -383,6 +424,8 @@ def run(argv):
     if set(args) - flags or len(set(args)) != len(args):
         raise Problem('Unexpected arguments; use provider --help.')
     home, port = settings()
+    if os.environ.get('DOT_PROVIDER_TEST') == '1' and cmd in ('up', 'login', 'restart', 'test'):
+        raise Problem('Test page injection cannot replace ChatGPT sign-in.')
     if cmd == 'models':
         profiles(*registry())
         return 0

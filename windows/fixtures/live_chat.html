@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dot fixture chat</title>
+</head>
+<body>
+  <main id="thread">
+    <article data-message-id="hist-u" data-message-author-role="user">OLD_HISTORY_USER</article>
+    <article data-message-id="hist-a" data-message-author-role="assistant">OLD_HISTORY_ASSISTANT</article>
+  </main>
+  <form id="composer">
+    <textarea id="draft" data-composer-input rows="3"></textarea>
+    <input id="upload" type="file" accept="image/png,image/jpeg,image/webp">
+    <button id="send" type="button" aria-label="Send">Send</button>
+  </form>
+  <script>
+    const thread = document.getElementById('thread');
+    const draft = document.getElementById('draft');
+    const send = document.getElementById('send');
+    const upload = document.getElementById('upload');
+    let seq = 2;
+    let submissions = 0;
+    window.__dotSubmissions = () => submissions;
+    function add(role, text) {
+      const node = document.createElement('article');
+      node.dataset.messageId = 'm' + (++seq);
+      node.dataset.messageAuthorRole = role;
+      node.textContent = text;
+      thread.appendChild(node);
+      return node;
+    }
+    function randomToken() {
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    }
+    send.addEventListener('click', async () => {
+      const prompt = draft.value;
+      if (!prompt.trim()) return;
+      submissions += 1;
+      add('user', prompt);
+      draft.value = '';
+      const reply = add('assistant', '');
+      const token = randomToken();
+      reply.dataset.replyToken = token;
+      if (prompt.includes('HANG')) {
+        reply.textContent = '';
+        return;
+      }
+      if (prompt.includes('CALL_TOOL')) {
+        reply.textContent = 'TOOL_CALL read_file marker.txt';
+        reply.dataset.toolCall = 'call_' + token;
+        return;
+      }
+      if (prompt.startsWith('TOOL_RESULT ')) {
+        reply.textContent = 'TOOL_DONE ' + token;
+        return;
+      }
+      let uploaded = '';
+      if (upload.files && upload.files[0]) {
+        const buf = await upload.files[0].arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        uploaded = ' UPLOAD ' + bytes.length + ' ' + Array.from(bytes.slice(0, 8), b => b.toString(16).padStart(2, '0')).join('');
+      }
+      reply.textContent = 'R';
+      await new Promise(r => setTimeout(r, 250));
+      reply.textContent = 'REPLY ' + token.slice(0, 4);
+      await new Promise(r => setTimeout(r, 250));
+      reply.textContent = 'REPLY ' + token + uploaded;
+    });
+  </script>
+</body>
+</html>

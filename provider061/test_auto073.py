@@ -1,5 +1,6 @@
 """Synthetic Dot routing at the authenticated HTTP, ledger and frame boundaries."""
 import asyncio
+import contextlib
 import json
 from pathlib import Path
 import sqlite3
@@ -52,7 +53,7 @@ class Policy(unittest.TestCase):
 
     def test_auto_efforts(self):
         cases = [('What is a queue?', 'medium'), ('Как заварить чай?', 'medium'),
-                 ('Debug the following function', 'high'), ('Сравни две реализации', 'high'),
+                 ('Debug the following function', 'xhigh'), ('Сравни две реализации', 'high'),
                  ('```python\nx=1\n```', 'high'), ('Prove correctness under concurrency', 'ultra'),
                  ('Докажи теорему', 'ultra'), ('x'*9000, 'ultra')]
         for query, want in cases:
@@ -185,7 +186,7 @@ class Routes(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('Launch',self.turns[0])
         self.assertLess(len(self.turns[0]),450)
         self.assertIsNone(perf.health(self.d)['last_ms']['helper_seen'])
-        with sqlite3.connect(self.root/'turns.db') as db:
+        with contextlib.closing(sqlite3.connect(self.root/'turns.db')) as db:
             self.assertEqual(db.execute('select count(*) from context070').fetchone(),(0,))
         await self.send(body('hi'),409,**{'X-Dot-Resume':r['id']})
         self.assertEqual(len(self.turns),1)

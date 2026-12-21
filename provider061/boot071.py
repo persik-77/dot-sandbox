@@ -10,13 +10,17 @@ from provider061 import binding071, setup071_runtime as runtime
 
 
 def paths(home):
+    from ntboot import user_home
     tag = hashlib.sha256(os.fsencode(home)).hexdigest()[:20]
-    path = Path.home()/'.config/systemd/user'/f'dot-provider-{tag}.service'
+    path = user_home()/'.config/systemd/user'/f'dot-provider-{tag}.service'
     return path, path.parent/'default.target.wants'/path.name
 
 
 def unit(home, port, python):
-    if (not all(re.fullmatch(r'/[A-Za-z0-9._/+\-]+', str(x)) for x in (home, python, runtime.ENTRY))
+    patterns = [r'/[A-Za-z0-9._/+\-]+']
+    if os.name == 'nt':
+        patterns.append(r'[A-Za-z]:[\\/][A-Za-z0-9._\\/+-]+')
+    if (not all(any(re.fullmatch(p, str(x)) for p in patterns) for x in (home, python, runtime.ENTRY))
             or type(port) is not int or not 1 <= port <= 65535):
         raise Problem('VPS autostart requires absolute paths without spaces or shell punctuation.')
     return f'''[Unit]
@@ -98,7 +102,8 @@ def configure(home, port, python, enable=None):
 
     if not binding071.saved(home)[0]:
         raise Problem('Pair a dedicated Dot with provider up before enabling VPS autostart.')
-    if os.environ.get('XDG_CONFIG_HOME') not in (None, '', str(Path.home()/'.config')):
+    from ntboot import user_home
+    if os.environ.get('XDG_CONFIG_HOME') not in (None, '', str(user_home()/'.config')):
         raise Problem('VPS boot requires the default systemd user configuration directory.')
     if runtime.desktop(home, port):
         raise Problem('Desktop autostart already configured. Run provider autostart off first.')

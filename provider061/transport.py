@@ -1,4 +1,5 @@
 """One exclusive, already signed-in Dot desktop per worker. No private API."""
+import sys
 import asyncio, time, hashlib, subprocess, re, secrets, json
 from contextlib import aclosing, suppress
 from functools import wraps
@@ -133,14 +134,46 @@ class Desktop:
             raise TransportError('not Dot')
         finally:
             self.guard();self.x('key','Escape');self.guard()
+    _paste_owner = None
+    @staticmethod
+    def _clipboard_owner():
+        # Read X11 ownership without replacing a pending paste with a probe.
+        import ctypes as c
+        try:
+            x=c.CDLL('libX11.so.6')
+            x.XOpenDisplay.argtypes=[c.c_char_p];x.XOpenDisplay.restype=c.c_void_p
+            x.XInternAtom.argtypes=[c.c_void_p,c.c_char_p,c.c_int];x.XInternAtom.restype=c.c_ulong
+            x.XGetSelectionOwner.argtypes=[c.c_void_p,c.c_ulong];x.XGetSelectionOwner.restype=c.c_ulong
+            x.XCloseDisplay.argtypes=[c.c_void_p]
+            display=x.XOpenDisplay(None)
+            require(bool(display),'X11 display unavailable')
+            try:
+                return x.XGetSelectionOwner(display,x.XInternAtom(display,b'CLIPBOARD',0))
+            finally:x.XCloseDisplay(display)
+        except (AttributeError,OSError) as exc:
+            raise TransportError('clipboard owner unavailable') from exc
     def selected(self):
-        token=secrets.token_hex(16);self.put(token)
+        owner=self._paste_owner
+        token=None
+        if owner is None:
+            token=secrets.token_hex(16);self.put(token)
+        else:
+            require(owner and self._clipboard_owner()==owner,'clipboard owner changed')
         self.guard();self.x('key','ctrl+a');sleep(.035);self.guard();self.x('key','ctrl+c')
         try:
             # Probe early, but retain the full timeout for a slow X11 owner.
             for delay in (.025,.04,.08,.14,.24,.36,.51):
-                sleep(delay);self.guard();value=self.get()
+                sleep(delay);self.guard()
+                if owner is not None:
+                    current=self._clipboard_owner()
+                    if not current or current==owner:continue
+                    value=self.get()
+                    require(self._clipboard_owner()==current,'unstable clipboard')
+                    self._paste_owner=None
+                    return value
+                value=self.get()
                 if value!=token:return value
+            require(owner is None,'paste not acknowledged; inspect before retry')
             return ''
         finally:self.guard();self.x('key','Right')
     @staticmethod
@@ -153,9 +186,13 @@ class Desktop:
             require(self.locate()==self.url_hash,'wrong Dot tab before paste')
             self.click_area(0);self.guard();self.x('key','ctrl+End');self.guard()
             chunk=prompt[start:start+2500];self.put(chunk)
+            self._paste_owner=self._clipboard_owner()
+            require(self._paste_owner,'clipboard unavailable')
             require(self.get()==chunk.strip(),'clipboard conflict');self.guard();self.x('key','ctrl+v')
             # X11 alone has no DOM acknowledgement, unlike Browser and Accessible.
-            if start+2500<len(prompt):sleep(2.2)
+            if start+2500<len(prompt):
+                sleep(2.2)
+                require(self.owns(self.selected(),prompt[:start+2500].strip()),'partial paste mismatch')
         # A verified complete paste can proceed immediately. Never repaste
         # or submit a partial draft; slower owners still get the old budget.
         for delay in (.08,.15,.22):
@@ -239,6 +276,7 @@ class Browser:
     fresh=False
     _reader: Any=None
 
+    _prior: Any=None
     existing_pin: Any=None
     boundary: Any=None
     attach_path: Any=None
@@ -260,13 +298,67 @@ class Browser:
                 self._external=(attach073,state)
                 await attach073.connect(self,state,binding)
                 return
-            self.context=await self.driver.chromium.launch_persistent_context(str(state/'browser'),headless=False,
-                channel='chrome',args=['--disable-background-networking','--disable-background-timer-throttling',
-                                       '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'])
+            if sys.platform=='darwin':
+                await self._start_darwin(state)
+            elif sys.platform=='win32':
+                from windows.chrome_launch import launch_persistent
+                self.context=await launch_persistent(self.driver,state)
+            else:
+                self.context=await self.driver.chromium.launch_persistent_context(str(state/'browser'),headless=False,
+                    channel='chrome',args=['--disable-background-networking','--disable-background-timer-throttling',
+                                           '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'])
             await binding.connect(self,state)
         except BaseException:
             await self.close()
             raise
+
+    async def _start_darwin(self,state):
+        from pathlib import Path
+        if __package__:
+            from . import attach073
+        else:
+            import attach073
+        from darwin074.chrome import executable
+        from darwin074.keychain import ensure_login
+        ensure_login()
+        profile=Path(state)/'browser'
+        profile.mkdir(mode=0o700, exist_ok=True)
+        from darwin074.paths import private_dir
+        if private_dir(profile) != profile:
+            raise RuntimeError('Non-canonical Chrome profile')
+        portfile=profile/'DevToolsActivePort'
+        if portfile.is_symlink():
+            raise RuntimeError('Unsafe Chrome port file')
+        before=portfile.read_bytes() if portfile.exists() else None
+        self.chrome=subprocess.Popen([str(executable()), f'--user-data-dir={profile}',
+            '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+            '--no-first-run', '--no-default-browser-check',
+            '--disable-background-networking', 'about:blank'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(80):
+            if portfile.exists() and portfile.stat().st_size and portfile.read_bytes()!=before:
+                break
+            if self.chrome.poll() is not None:
+                raise RuntimeError('Chrome closed')
+            await asyncio.sleep(0.1)
+        else:
+            raise RuntimeError('Chrome debugging listener missing')
+        self.lease=attach073.Lease(profile.resolve())
+        endpoint=None
+        for _ in range(40):
+            try:
+                endpoint=self.lease.endpoint()
+                break
+            except ValueError:
+                await asyncio.sleep(0.1)
+        if endpoint is None or self.lease.identity[0] != self.chrome.pid or self.chrome.poll() is not None:
+            raise RuntimeError('Chrome ownership unconfirmed')
+        self.peer=await self.driver.chromium.connect_over_cdp(endpoint, timeout=8000)
+        if self.lease.endpoint()!=endpoint or len(self.peer.contexts)!=1:
+            raise RuntimeError('Chrome ownership changed')
+        self.context=self.peer.contexts[0]
+        self._external=(attach073,state)
+        self.peer.once('disconnected', self.lost_peer)
 
     async def close(self):
         try:
@@ -279,13 +371,21 @@ class Browser:
             try:await self.driver.stop()
             finally:
                 if self.lease is not None:self.lease.close()
+                chrome = getattr(self, 'chrome', None)
+                if chrome is not None and chrome.poll() is None:
+                    chrome.terminate()
+                    try:
+                        chrome.wait(timeout=8)
+                    except Exception:
+                        chrome.kill()
+                        chrome.wait(timeout=4)
 
     def available(self):
         state=perf.stats(self)
         return state.ready is True and state.authorized is True and self.matches()
 
     def matches(self):
-        if self.page.is_closed() or self.page.url!=self.url or not binding.DOT.fullmatch(self.url):return False
+        if self.page.is_closed() or self.page.url!=self.url or not binding.allowed(self.url):return False
         if self.bound_page is not None:
             if self.page is not self.bound_page or binding.unique(self.context) is not self.page:return False
             if self.binding_root and binding.saved(self.binding_root)[0]!=self.url:return False
@@ -531,13 +631,50 @@ class Browser:
         self.submitted_at=time.monotonic()
         if timing:timing.values['click_ack']=perf.ms(start,self.submitted_at)
 
+    async def _boundary(self):
+        if self.existing_pin or sys.platform != 'darwin' or self.binding_root is None:
+            return None
+        if __package__:
+            from . import existing073
+        else:
+            import existing073
+        saved = binding.private(self.binding_root / 'existing-boundary')
+        require(saved is not None or self.fresh, 'missing existing history boundary')
+        handle, stamp = await existing073.capture(self.page, fresh=self.fresh and saved is None)
+        if saved is not None and stamp != saved:
+            await handle.dispose()
+            raise TransportError('existing history changed')
+        return handle
+
+    async def _remember_boundary(self, prompt, changed):
+        if __package__:
+            from . import existing073
+        else:
+            import existing073
+        handle, stamp = await existing073.capture(self.page)
+        try:
+            # Both snapshots must still describe the very same completed pair.
+            require(await self.page.evaluate("""([prior, current, prompt, frame]) => {
+                const node = prior.reply(prompt);
+                return !!node && node.innerText.includes(frame) && current.base();
+            }""", [self._prior, handle, prompt, changed]), 'unrelated final reply')
+            existing073.persist(self.binding_root, stamp)
+        finally:
+            await handle.dispose()
+
     @exclusive
     async def turn(self,prompt,tag,cancel,images=None):
+        self._prior = await self._boundary()
+        if self._prior is not None:self.boundary=self._prior
         try:
             async with aclosing(self._respond(prompt,tag,cancel,images)) as source:
                 async for value in source:yield value
         finally:
-            await self._close_reader()
+            try:await self._close_reader()
+            finally:
+                if self._prior is not None:
+                    prior,self._prior,self.boundary=self._prior,None,None
+                    await prior.dispose()
 
     async def _respond(self,prompt,tag,cancel,images):
         try:
@@ -579,6 +716,8 @@ class Browser:
                 existing073.persist(self.binding_root,stamp)
                 self.boundary=after
                 await before.dispose()
+            if self.terminal and self._prior is not None:
+                await self._remember_boundary(prompt,last)
             if self.terminal:self.fresh=False
             if text is not None:yield text
             if self.terminal:return

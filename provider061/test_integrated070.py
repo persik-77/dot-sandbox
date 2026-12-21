@@ -1,5 +1,6 @@
 """Exercise the assembled plugins, not the individual protocol doubles."""
 import asyncio, json, os, tempfile, threading, unittest
+import ntboot
 from unittest.mock import patch
 from aiohttp.test_utils import AioHTTPTestCase
 import documents070, manage, server, transport, vision070
@@ -166,7 +167,7 @@ if os.getenv('DOT_TEST_LOCAL_CHROME')=='1':
         async def test_card_removed_after_upload_before_submit(self):
             from playwright.async_api import async_playwright
             async with async_playwright() as pw:
-                b=await pw.chromium.launch(channel='chrome',args=['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'])
+                b=await pw.chromium.launch(**ntboot.launch_browser(),args=['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'])
                 try:
                     d=transport.Browser();d.url='https://chatgpt.com/dots/offline';d.page=await b.new_page(service_workers='block')
                     await d.page.route('**/*',lambda r:r.fulfill(content_type='text/html',body=PAGE))
@@ -186,7 +187,7 @@ if os.getenv('DOT_TEST_LOCAL_CHROME')=='1':
         async def test_residual_card_without_filelist(self):
             from playwright.async_api import async_playwright
             async with async_playwright() as pw:
-                browser=await pw.chromium.launch(channel='chrome',args=['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'])
+                browser=await pw.chromium.launch(**ntboot.launch_browser(),args=['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'])
                 try:
                     d=transport.Browser();d.page=await browser.new_page(offline=True,service_workers='block')
                     await d.page.set_content(PAGE)

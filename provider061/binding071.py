@@ -5,6 +5,7 @@ import os
 import re
 import socket
 import stat
+import sys
 import tempfile
 import time
 
@@ -106,6 +107,18 @@ CHECK = '''(url, bound, reading=false) => {
 }''' % (LOGIN, STOP, PROFILE)
 
 
+def test_origin():
+    # Only the test runner can inject a loopback page, not inherited variables.
+    return None
+
+
+def allowed(url):
+    if isinstance(url, str) and DOT.fullmatch(url):
+        return True
+    origin = test_origin()
+    return origin is not None and url == origin
+
+
 def digest(url):
     return hashlib.sha256(hashlib.sha256(url.encode()).hexdigest().encode()).hexdigest()
 
@@ -114,7 +127,14 @@ def private(path):
     try:
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
             info = os.fstat(f.fileno())
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+            if os.name == 'nt':
+                from pathlib import Path as _Path
+                from windows.win_os import private_ok
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 1024
+                        or not private_ok(_Path(path).parent) or not private_ok(_Path(path))
+                        or not os.path.samestat(info, _Path(path).lstat())):
+                    raise ValueError('Unsafe binding file')
+            elif (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
                     or info.st_mode & 0o077 or info.st_size > 1024):
                 raise ValueError('Unsafe binding file')
             return f.read(1025).decode('ascii')
@@ -127,30 +147,33 @@ def saved(root):
     url = private(root/'browser-target071')
     if pin is not None and not re.fullmatch('[a-f0-9]{64}', pin):
         raise ValueError('Invalid transport pin')
-    if url is not None and (not DOT.fullmatch(url) or pin and digest(url) != pin):
+    if url is not None and (not allowed(url) or pin and digest(url) != pin):
         raise ValueError('Invalid browser binding')
     return url, pin
 
 
 def remember(root, url):
     existing, pin = saved(root)
-    if not DOT.fullmatch(url) or (pin and digest(url) != pin) or (existing and existing != url):
+    if not allowed(url) or (pin and digest(url) != pin) or (existing and existing != url):
         raise ValueError('Wrong Dot parent')
     if existing is None:
-        with tempfile.NamedTemporaryFile(dir=root, delete=False) as f:
-            try:
-                f.write(url.encode('ascii'))
-                f.flush()
-                os.fsync(f.fileno())
-                os.replace(f.name, root/'browser-target071')
-            finally:
-                if os.path.exists(f.name):
-                    os.unlink(f.name)
+        tmp = tempfile.NamedTemporaryFile(dir=root, delete=False)
+        try:
+            with tmp:
+                tmp.write(url.encode('ascii'))
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            os.replace(tmp.name, root/'browser-target071')
+        finally:
+            if os.path.exists(tmp.name):
+                os.unlink(tmp.name)
 
 
 def unique(context):
-    pages = [p for p in context.pages if not p.is_closed() and p.url.startswith('https://chatgpt.com/dots/')]
-    return pages[0] if len(pages) == 1 and DOT.fullmatch(pages[0].url) else None
+    origin = test_origin()
+    prefix = origin if origin else 'https://chatgpt.com/dots/'
+    pages = [p for p in context.pages if not p.is_closed() and (p.url == origin if origin else p.url.startswith(prefix))]
+    return pages[0] if len(pages) == 1 and allowed(pages[0].url) else None
 
 
 async def discover(driver, root, *, timeout=300, notify=None):
@@ -160,7 +183,13 @@ async def discover(driver, root, *, timeout=300, notify=None):
     expected=getattr(driver,'existing_pin',None)
     checkpoint=private(root/'existing-boundary')
     if checkpoint is not None and not expected:
-        raise ValueError('This state requires explicit existing-chat mode')
+        # A Darwin-owned Chrome restart keeps the boundary written by the
+        # first pair. Attaching to someone else's browser still needs the
+        # explicit existing-chat digest. Linux behavior is unchanged.
+        owned = (sys.platform == 'darwin' and getattr(driver, 'chrome', None) is not None
+                 and not getattr(driver, 'attach_path', None))
+        if not owned:
+            raise ValueError('This state requires explicit existing-chat mode')
     if expected:
         if (not getattr(driver,'attach_path',None) or not re.fullmatch('[a-f0-9]{64}',expected)
                 or os.path.lexists(root/'verify-delivery') or (pin and pin!=expected)
@@ -222,9 +251,11 @@ async def connect(driver, root):
         if unattended and not url:
             raise TimeoutError('No saved Dot')
         context = driver.context
-        if not any(p.url.startswith('https://chatgpt.com/dots/') for p in context.pages):
+        origin = test_origin()
+        wanted = url or origin or 'https://chatgpt.com/'
+        if not any((p.url == origin if origin else p.url.startswith('https://chatgpt.com/dots/')) for p in context.pages):
             page = next((p for p in context.pages if p.url == 'about:blank'), None) or await context.new_page()
-            await page.goto(url or 'https://chatgpt.com/', wait_until='commit', timeout=30000)
+            await page.goto(wanted, wait_until='commit', timeout=30000)
 
         def prompt():
             if channel:
@@ -233,7 +264,8 @@ async def connect(driver, root):
                 print('Sign in and open only the ' + ('previously paired' if pin or url else 'fresh dedicated')
                       + ' Dot with an empty composer. Detection is automatic.', flush=True)
 
-        await discover(driver, root, timeout=40 if unattended else 340,
+        limit = 40 if unattended else (25 if test_origin() else 340)
+        await discover(driver, root, timeout=limit,
                        notify=None if unattended else prompt)
         if channel:
             channel.sendall(b'R')

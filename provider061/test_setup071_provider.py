@@ -16,14 +16,16 @@ class ProviderTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name)
+        self.home = Path(tmp.name)/'home'
+        import ntboot
+        ntboot.private_dir(self.home)
         self.sample = 'a' * 64
         for name, value in [('owner', 'dot061'), ('key', self.sample)]:
             file = self.home/name
             file.write_text(value)
             file.chmod(0o600)
         self.out = io.StringIO()
-        for p in (patch.dict(os.environ, HOME=tmp.name, DOT_HOME=tmp.name, DOT_PORT='19999', clear=True),
+        for p in (patch.dict(os.environ, HOME=str(self.home), DOT_HOME=str(self.home), DOT_PORT='19999', clear=True),
                   patch('sys.stdout', self.out), patch('sys.stderr', self.out)):
             p.start()
             self.addCleanup(p.stop)
@@ -50,8 +52,14 @@ class ProviderTests(unittest.TestCase):
         with patch.object(service, 'interactive', return_value=True):
             self.assertEqual(service.main(['key']), 0)
             self.assertEqual(self.out.getvalue().count(self.sample), 1)
-            (self.home/'key').chmod(0o644)
-            self.assertNotEqual(service.main(['key']), 0)
+            if os.name == 'nt':
+                # chmod does not set Windows ACLs. Simulate rejection of this file only.
+                from windows.win_os import private_ok
+                with patch('windows.win_os.private_ok',side_effect=lambda p:p != self.home/'key' and private_ok(p)):
+                    self.assertNotEqual(service.main(['key']), 0)
+            else:
+                (self.home/'key').chmod(0o644)
+                self.assertNotEqual(service.main(['key']), 0)
             self.assertEqual(self.out.getvalue().count(self.sample), 1)
 
     def test_foreign_listener_withholds_authorization(self):
@@ -144,21 +152,40 @@ class ProviderTests(unittest.TestCase):
     def test_legacy_recoverable_archive_only_when_idle(self):
         import fcntl
         root = self.home/'installation'
-        root.mkdir(mode=0o700)
+        import ntboot
+        ntboot.private_dir(root)
         for name in ('key','owner'):
             (self.home/name).rename(root/name)
-        fd = os.open(root,os.O_DIRECTORY)
+        fd = service.runtime._guard(root)
         try:
             fcntl.flock(fd,fcntl.LOCK_EX)
             with self.assertRaises(BlockingIOError):
                 service.runtime.archive(root)
         finally:
             os.close(fd)
-        archived = service.runtime.archive(root)
+        with service.core.locked(root/'lifecycle.lock', wait=False):
+            archived = service.runtime.archive(root)
         self.assertFalse(root.exists())
         self.assertEqual(service.key(archived),self.sample)
         self.assertEqual(archived.parent,self.home)
         self.assertTrue(archived.name.startswith('installation.disabled-'))
+
+    def test_lock_reopen_busy_and_idle(self):
+        path = self.home/'events.lock'
+        with service.core.locked(path, wait=False):
+            with self.assertRaises(BlockingIOError):
+                with service.core.locked(path, wait=False):
+                    self.fail('double acquisition')
+        with service.core.locked(path, wait=False):
+            self.assertTrue(path.is_file())
+        fd = service.runtime._guard(self.home)
+        try:
+            import fcntl
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with self.assertRaises(service.Problem):service.runtime.idle(self.home)
+        finally:
+            os.close(fd)
+        service.runtime.idle(self.home)
 
     def test_logs_are_filtered(self):
         service.core.atomic_json(self.home/'events.json', [[1, self.sample], [2, 'exited']])

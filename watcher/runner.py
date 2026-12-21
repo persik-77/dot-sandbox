@@ -11,6 +11,7 @@ import errno
 import json
 import math
 import os
+from pathlib import Path
 import struct
 import sys
 
@@ -24,6 +25,9 @@ _KINDS = {".py": 1, ".json": 2, ".md": 3, ".txt": 3, ".diff": 3, ".patch": 3}
 
 def _isolate() -> None:
     """Fail closed. Only Linux x86-64, CPython, clean isolated interpreter."""
+    if sys.platform == "darwin":
+        from darwin074.watcher import reason
+        raise SystemExit(reason())
     if (sys.platform != "linux" or sys.implementation.name != "cpython"
             or os.uname().machine != "x86_64" or struct.calcsize("P") != 8
             or not sys.flags.isolated or not sys.flags.no_site
@@ -609,6 +613,13 @@ def run(plan: Path, *, once: bool = False, receiver: Callable | None = None) -> 
 
 
 def main() -> int:
+    if sys.platform == "darwin":
+        root = str(Path(__file__).resolve().parents[1])
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from darwin074.watcher import reason
+        print(reason(), file=sys.stderr)
+        return 2
     parser = argparse.ArgumentParser(description="Offline watcher; trusted R3 plan only",
                                      allow_abbrev=False)
     parser.add_argument("plan", type=Path)

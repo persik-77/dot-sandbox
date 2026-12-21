@@ -22,7 +22,8 @@ class Service(unittest.TestCase):
     def setUp(self):
         tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.home = Path(tmp)/'dot'
-        self.home.mkdir(mode=0o700)
+        import ntboot
+        ntboot.private_dir(self.home)
         self.enterContext(patch.dict(os.environ, HOME=tmp, DOT_HOME=str(self.home), SSH_TTY='fixture',clear=True))
         self.path,self.link = boot.paths(self.home)
         self.calls = []

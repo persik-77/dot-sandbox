@@ -11,6 +11,11 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+if sys.platform == 'win32':
+    from pathlib import Path as _BootPath
+    sys.path.insert(0,str(_BootPath(__file__).resolve().parent))
+    from ntboot import boot as _ntboot
+    _ntboot()
 import threading
 import time
 import unicodedata
@@ -58,7 +63,20 @@ def _run(ext, data, cancel=None, language='auto'):
         raise ValueError('document processor busy')
     try:
         deadline = time.monotonic() + TIMEOUT
-        env = {'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','OMP_THREAD_LIMIT':'1','HOME':'/nonexistent'}
+        if os.name == 'nt':
+            system = os.environ.get('SYSTEMROOT', r'C:\Windows')
+            env = {
+                'SYSTEMROOT': system,
+                'WINDIR': os.environ.get('WINDIR', system),
+                'PATH': sys.base_prefix + os.pathsep + str(Path(system) / 'System32'),
+                'TEMP': os.environ.get('TEMP', ''),
+                'TMP': os.environ.get('TMP', ''),
+                'PYTHONHOME': sys.base_prefix,
+                'LANG': 'C.UTF-8',
+                'OMP_THREAD_LIMIT': '1',
+            }
+        else:
+            env = {'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','OMP_THREAD_LIMIT':'1','HOME':'/nonexistent'}
         # Optional operator-owned language directory, never a request parameter.
         data_dir = os.environ.get('DOT_OCR_DATA')
         if ext == 'pdf' and data_dir:
@@ -83,7 +101,8 @@ def _run(ext, data, cancel=None, language='auto'):
             finally:
                 if proc.poll() is None or proc.returncode:
                     try:
-                        os.killpg(proc.pid, signal.SIGKILL)
+                        from ntboot import stop_tree
+                        stop_tree(proc.pid) if os.name == 'nt' else os.killpg(proc.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
             if proc.returncode:

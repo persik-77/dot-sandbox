@@ -1,5 +1,6 @@
 """Synthetic authenticated requests, real ledger, no listener, browser or threads."""
 import asyncio
+import contextlib
 import base64
 import io
 import json
@@ -202,7 +203,7 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         for field in ('first_visible','first_write','ledger_complete','request_end'):
             self.assertIsNotNone(times[field],field)
         self.assertLessEqual(times['first_visible'],times['first_write'])
-        with sqlite3.connect(self.root/'turns.db') as db:
+        with contextlib.closing(sqlite3.connect(self.root/'turns.db')) as db:
             self.assertEqual(db.execute('SELECT result FROM jobs').fetchall(),[(None,)])
         self.source(['child|PRIVATE','child|PRIVATE answer'])
         await self.request('again','new',headers={'X-Dot-Binding':'elsewhere'},stream=True)
@@ -300,6 +301,28 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(perf.health(self.d)['last_ms']['first_visible'])
         self.assertEqual((await self.state('bad'))['stage'],'unknown')
 
+    async def test_silent_channel_requires_exact_child_video(self):
+        await self.enable()
+        part = dict(type='media073',mode='native_video',sound=False,data=uri(clip(False)))
+        self.route = SyntheticRoute('video',False)
+        self.route.grants = {'video'}
+        self.source(['new|motion'])
+        reply = await self.request([part])
+        self.assertEqual(self.status,200)
+        proof = reply['dot']['attachments'][0]
+        self.assertTrue(proof['native_video'])
+        self.assertFalse(proof['native_audio'] or proof['contains_audio'])
+        self.assertEqual({grant for _,grant in self.route.approved},{'video'})
+
+    async def test_silent_reject_wrong_child(self):
+        await self.enable()
+        self.route = SyntheticRoute('video',False)
+        self.route.actual = dict(input='file')
+        self.source(['new|unconfirmed'])
+        await self.request([dict(type='media073',mode='native_video',sound=False,data=uri(clip(False)))],stream=True)
+        self.assertEqual(self.status,409)
+        self.assertFalse(self.frames)
+
     async def test_no_audio_no_tools(self):
         await self.enable()
         self.route = SyntheticRoute('video',True)
@@ -334,7 +357,7 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(proof['native_video'] and proof['native_audio'])
         self.assertEqual(proof['child_input'],'video')
         self.assertEqual({grant for _,grant in self.route.approved},{'video','sound'})
-        with sqlite3.connect(self.root/'turns.db') as db:
+        with contextlib.closing(sqlite3.connect(self.root/'turns.db')) as db:
             stored = ' '.join(db.iterdump())
             self.assertEqual(db.execute('SELECT count(result) FROM jobs').fetchone(),(0,))
         for secret in ('base64,',self.route.hashes()[0],raw[100:200]):

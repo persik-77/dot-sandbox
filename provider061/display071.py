@@ -17,6 +17,10 @@ def probe_display(env):
 
 def choose_display(env, probe=probe_display, *, dedicated=False):
     """Only reuse a reachable local X11 display; SSH needs explicit opt-in."""
+    import sys
+    if sys.platform == 'darwin':
+        from darwin074.display import choose
+        return 'local' if choose(env) == 'native' else 'virtual'
     if not re.fullmatch(r':[0-9]{1,5}(?:[.][0-9]{1,3})?', env.get('DISPLAY', '')):
         return 'virtual'
     if not dedicated and any(env.get(k) for k in ('SSH_TTY', 'SSH_CLIENT', 'SSH_CONNECTION')):
@@ -79,7 +83,8 @@ def private_screen(*, restore=False):
             try:
                 proc.wait(timeout=4)
             except subprocess.TimeoutExpired:
-                os.killpg(proc.pid,signal.SIGKILL)
+                from ntboot import stop_tree
+                stop_tree(proc.pid) if os.name == 'nt' else os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
 
 

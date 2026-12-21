@@ -1,5 +1,6 @@
 """Opt-in real Chromium on intercepted, synthetic DOM only. Run under heavy.lock."""
 import asyncio
+import ntboot
 import os
 import sys
 import types
@@ -17,7 +18,7 @@ if os.environ.get('DOT_TEST_LOCAL_CHROME') == '1':
         async def asyncSetUp(self):
             p = await async_playwright().start()
             self.addAsyncCleanup(p.stop)
-            browser = await p.chromium.launch(channel='chrome', headless=True,
+            browser = await p.chromium.launch(**ntboot.launch_browser(), headless=True,
                 args=['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'])
             self.addAsyncCleanup(browser.close)
             d = self.driver = Browser()

@@ -1,5 +1,7 @@
 """Synthetic PDFs: no downloads or fixture files. All tests run with unittest discovery."""
 import io
+import os
+from pathlib import Path
 import unittest
 import zlib
 
@@ -15,8 +17,20 @@ def pdf(pages, scan=None):
     if scan is not None:
         from PIL import Image, ImageDraw, ImageFont
         im = Image.new('L', (1000, 280), 'white')
-        ImageDraw.Draw(im).multiline_text((50, 20), scan, fill=0,
-            font=ImageFont.truetype('DejaVuSans.ttf', 66), spacing=20)
+        font = None
+        candidates = ['DejaVuSans.ttf']
+        if os.name == 'nt':
+            windir = os.environ.get('WINDIR', r'C:\Windows')
+            candidates.append(str(Path(windir) / 'Fonts' / 'arial.ttf'))
+        for name in candidates:
+            try:
+                font = ImageFont.truetype(name, 66)
+                break
+            except OSError:
+                font = None
+        if font is None:
+            raise OSError('cannot open resource')
+        ImageDraw.Draw(im).multiline_text((50, 20), scan, fill=0, font=font, spacing=20)
         objects.append(stream(b'/Type /XObject /Subtype /Image /Width 1000 /Height 280 '
                               b'/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode',
                               zlib.compress(im.tobytes())))

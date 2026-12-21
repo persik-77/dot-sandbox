@@ -20,6 +20,10 @@ if [ "${1:-}" = provider ]; then
             fi ;;
     esac
 fi
+if [ -n "$client" ] && [ -f "$here/.venv074/.dot074-owned" ] && [ ! -L "$here/.venv074" ] && [ "$(uname -s)" = Darwin ]; then
+    if [ "$entry" = "$here/dot.py" ]; then entry=$here/provider061/manage.py; fi
+    exec "$here/.venv074/bin/python" -IB "$entry" "$@"
+fi
 if [ "$entry" = "$here/dot.py" ] && [ -n "$client" ]; then
     set -- uv run --no-project --python 3.11 --with-requirements "$here/provider061/requirements.txt" python -IB "$here/provider061/manage.py" "$@"
     if [ "$client" = opencode ] && [ -f /proc/meminfo ]; then

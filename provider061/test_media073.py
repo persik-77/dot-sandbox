@@ -35,6 +35,13 @@ def clip(sound=True, seconds=1, rate=4):
 
 
 class Mp4(unittest.TestCase):
+    def test_remux_for_stream_only_receivers(self):
+        for audio in (False, True):
+            raw, _ = mp4.prepare(clip(audio), audio)
+            self.assertLess(raw.index(b'moov'), raw.index(b'mdat'))
+            subprocess.run(['ffmpeg','-nostdin','-xerror','-v','error','-i','pipe:0',
+                            '-map','0:v:0','-f','null','-'], input=raw, timeout=10, check=True)
+
     def test_frame_worker_limits(self):
         data = clip()
         with patch.object(subprocess, 'run', wraps=subprocess.run) as run:

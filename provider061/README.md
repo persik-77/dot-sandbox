@@ -1,4 +1,4 @@
-# Dot Provider 0.7.3 — experimental
+# Dot Provider 0.7.4 — experimental
 
 **Experimental.** The Linux existing-chat test verified Hermes text and a synthetic image follow-up using manual Astra. Auto (6.2 Sol) is a routing label, not a verified parent model. Auto rejects images without a trusted child receipt (HTTP 422 in the stock launcher); use manual Astra for the parent-description path. OpenCode 1.15.12 did not emit its first output even after the Provider completed the request. Inspect before retrying. Do not rely on incremental output. Investigating a direct stream from Dot is deferred to 0.7.4.
 

@@ -1,4 +1,10 @@
 """Consent-based local profile management. main(argv) includes the verb."""
+import sys
+if sys.platform == 'win32':
+    from pathlib import Path as _BootPath
+    sys.path.insert(0,str(_BootPath(__file__).resolve().parent))
+    from ntboot import boot as _ntboot
+    _ntboot()
 import fcntl
 import http.client
 import os
@@ -28,7 +34,17 @@ MODELS = api071.MODELS
 MAX_SIZE = 4 * 1024**2
 
 
+def _nt_private(path):
+    from windows.win_os import private_ok, reject_reparse
+    for part in (*reversed(path.parents), path):
+        reject_reparse(part)
+    return path.is_absolute() and path.resolve(strict=True)==path and private_ok(path)
+
+
 def secure_dir(path, private=False):
+    if os.name=='nt':
+        require(_nt_private(path) and stat.S_ISDIR(path.lstat().st_mode))
+        return
     info = path.lstat()
     require(path.is_absolute() and path.resolve(strict=True) == path and stat.S_ISDIR(info.st_mode)
             and info.st_uid == os.getuid() and not info.st_mode & (0o077 if private else 0o022))
@@ -38,8 +54,11 @@ def read(path):
     secure_dir(path.parent)
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), 'rb') as f:
         info = os.fstat(f.fileno())
-        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid()
-                and not info.st_mode & 0o022 and info.st_size <= MAX_SIZE)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= MAX_SIZE)
+        if os.name=='nt':
+            require(_nt_private(path) and os.path.samestat(info,path.lstat()))
+        else:
+            require(info.st_uid == os.getuid() and not info.st_mode & 0o022)
         raw = f.read(MAX_SIZE+1)
     require(len(raw) <= MAX_SIZE)
     return raw
@@ -75,8 +94,8 @@ def safe_profile(home, path):
         home = home / folder
         secure_dir(home)
     info = path.lstat()
-    require(info.st_uid == os.getuid() and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-            and not info.st_mode & 0o022 and info.st_size <= MAX_SIZE)
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_size<=MAX_SIZE)
+    require(_nt_private(path) if os.name=='nt' else info.st_uid==os.getuid() and not info.st_mode & 0o022)
 
 
 def installed(home, folder, pattern):
@@ -132,7 +151,8 @@ def status(port, key, method='GET', path='/v1/models', headers=None):
     # Never use an inherited proxy, follow a redirect or print a response body.
     conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
     try:
-        root = Path(os.environ.get('DOT_HOME',Path.home()/'.local/share/dot061')).absolute()
+        from ntboot import user_home
+        root = Path(os.environ.get('DOT_HOME',user_home()/'.local/share/dot061')).absolute()
         runtime.connect_owned(conn,root,port)
         conn.request(method, path, headers={**(headers or {}), 'Authorization':'Bearer '+key})
         return conn.getresponse().status
@@ -193,7 +213,7 @@ def cline_check(root, port, path, remove):
     raw = read(path) if os.path.lexists(path) else None
     previous = parse(raw) if raw is not None else None
     if previous is not None:
-        require(set(previous)=={'client','port','model'} and not path.lstat().st_mode & 0o077
+        require(set(previous)=={'client','port','model'} and (_nt_private(path) if os.name=='nt' else not path.lstat().st_mode & 0o077)
                 and api071.CLIENT.fullmatch(previous['client']) and previous['client'].startswith('cline-')
                 and type(previous['port']) is int and 1 <= previous['port'] <= 65535
                 and (previous['model'] in MODELS or previous['model'] in ('sol-6.2-high','sol-6.2-max','sol-6.2-ultra')))
@@ -408,12 +428,21 @@ def main(argv):
         print('connect | disconnect [--hermes --opencode --openclaw --cline --continue] | rotate-key')
         return 2
     try:
-        home = Path.home()
+        from ntboot import user_home
+        home = user_home()
         root = Path(os.environ.get('DOT_HOME',home/'.local/share/dot061')).absolute()
         port = int(os.environ.get('DOT_PORT','18861'))
         secure_dir(root,private=True)
         require(1 <= port <= 65535 and read(root/'owner')==b'dot061')
         state = root/'clients071'
+        if os.name=='nt':
+            from windows.win_os import ExclusiveLock, ensure_private_dir
+            ensure_private_dir(state)
+            lock=state/'profiles.lock'
+            if os.path.lexists(lock):
+                require(_nt_private(lock) and lock.is_file() and lock.lstat().st_nlink==1)
+            with ExclusiveLock(lock):
+                return Profiles(root,port,home,state).run(argv[0],{arg[2:] for arg in argv[1:]})
         state.mkdir(mode=0o700,exist_ok=True)
         secure_dir(state,private=True)
         fd = os.open(state,os.O_DIRECTORY|os.O_NOFOLLOW)

@@ -1,3 +1,9 @@
+import sys
+if sys.platform == 'win32':
+    from pathlib import Path as _BootPath
+    sys.path.insert(0,str(_BootPath(__file__).resolve().parent))
+    from ntboot import boot as _ntboot
+    _ntboot()
 import os,sys,stat,secrets,asyncio,fcntl,json,subprocess,shutil,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -12,7 +18,8 @@ from transport import Accessible,Browser,Desktop
 import performance070 as perf
 from server import app,MODELS,EFFORTS
 
-ROOT=Path(os.environ.get('DOT_HOME',Path.home()/'.local/share/dot061')).absolute()
+from ntboot import user_home as _user_home
+ROOT=Path(os.environ.get('DOT_HOME',_user_home()/'.local/share/dot061')).absolute()
 port=int(os.environ.get('DOT_PORT','18861'));url=f'http://127.0.0.1:{port}/v1'
 
 def atomic(file,value):
@@ -20,6 +27,28 @@ def atomic(file,value):
     with os.fdopen(fd,'w') as f:f.write(value)
     if file.suffix=='.json':json.loads(Path(name).read_text())
     os.replace(name,file)
+
+def hermes_args(args):
+    # Hermes 1.0.8 sends reasoning_effort=medium for a custom provider when
+    # effort is unset, and clamps ultra to max. A Dot preset already names
+    # the effort, so an omitted override must clear the client field.
+    # An explicit --reasoning stays unchanged and still conflicts if it
+    # does not match the preset.
+    args=list(args)
+    if any(item=='--reasoning' or item.startswith('--reasoning=') for item in args):
+        return args
+    model = provider = None
+    if '--' in args:return args
+    for i, item in enumerate(args):
+        if item in ('-m', '--model', '--provider'):
+            if i+1 == len(args):return args
+            if item == '--provider':provider=args[i+1]
+            else:model=args[i+1]
+        elif item.startswith(('--model=', '-m=')):model=item.split('=',1)[1]
+        elif item.startswith('--provider='):provider=item.split('=',1)[1]
+    if args[:1] == ['chat'] and provider in (None, 'custom:dot-local') and model in MODELS:
+        args.extend(['--reasoning','none'])
+    return args
 
 def setup():
     key=ROOT/'key'
@@ -30,8 +59,9 @@ def setup():
     names[AUTO_MODEL]=AUTO_LABEL
     config={'name':'Dot','base_url':url,'key_env':'DOT_LOCAL_API_KEY','extra_headers':{'X-Dot-Binding':'${DOT_CHAT_BINDING}'},'transport':'chat_completions','default_model':next(iter(names)),'models':{k:{'name':v,'supports_tools':True} for k,v in names.items()}}
     oc={'$schema':'https://opencode.ai/config.json','enabled_providers':['dot-local'],'provider':{'dot-local':{'npm':'@ai-sdk/openai-compatible','name':'Dot','options':{'headers':{'X-Dot-Binding':'{env:DOT_CHAT_BINDING}'},'baseURL':url,'apiKey':'{env:DOT_LOCAL_API_KEY}'},'models':{k:{'name':v} for k,v in names.items()}}},'model':'dot-local/'+next(iter(names))}
-    home=ROOT/'hermes';home.mkdir(mode=0o700,exist_ok=True)
-    if home.is_symlink() or home.stat().st_uid!=os.getuid() or home.stat().st_mode&0o077:raise SystemExit('private Hermes directory required')
+    from ntboot import private_dir
+    home=private_dir(ROOT/'hermes')
+    if os.name!='nt' and (home.is_symlink() or home.stat().st_uid!=os.getuid() or home.stat().st_mode&0o077):raise SystemExit('private Hermes directory required')
     providers={'dot-local':config,'dot-thinking':thinking(port,config['extra_headers'])}
     atomic(home/'config.yaml',json.dumps({'providers':providers,'model':{'provider':'custom:dot-local','default':next(iter(names))}},indent=2))
     atomic(ROOT/'opencode.json',json.dumps(oc,indent=2));print('Dot Local',url,ROOT,flush=True)
@@ -100,9 +130,10 @@ def doctor(key, *, verify_peer=False):
     return result
 
 async def start(driver, *, media_route=None):
+    grant=os.environ.pop('DOT_AUTO_DESCRIPTION_SHA256',None)
     if isinstance(driver,Browser):await driver.start(ROOT)
     perf.bind_state(driver,ROOT)
-    api=app(ROOT,private_key(ROOT/'key'),driver,media_route=media_route)
+    api=app(ROOT,private_key(ROOT/'key'),driver,media_route=media_route,description_grant=grant)
     instrument(api,driver)
     if isinstance(driver,Accessible):
         await driver.warm()
@@ -121,20 +152,45 @@ def main(cmd,*args):
     supervisor=os.environ.pop('DOT071_SUPERVISOR',None)
     if cmd=='serve' and supervisor:
         import ctypes,signal
-        if ctypes.CDLL(None).prctl(1,signal.SIGTERM,0,0,0) or os.getppid()!=int(supervisor):
+        if sys.platform=='darwin':
+            if os.getppid()!=int(supervisor):
+                raise SystemExit('Supervisor unavailable')
+        elif ctypes.CDLL(None).prctl(1,signal.SIGTERM,0,0,0) or os.getppid()!=int(supervisor):
             raise SystemExit('Supervisor unavailable')
-    os.umask(0o077);ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
-    if ROOT.resolve()!=ROOT or ROOT.stat().st_uid!=os.getuid() or ROOT.stat().st_mode&0o077:raise SystemExit('private DOT_HOME required')
+    os.umask(0o077)
+    if os.name=='nt':
+        from ntboot import private_dir
+        private_dir(ROOT)
+    else:ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if sys.platform=='darwin':
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        from darwin074.paths import canonical
+        try: resolved=canonical(ROOT)
+        except (OSError, ValueError): raise SystemExit('private DOT_HOME required')
+        if resolved!=ROOT.resolve() or ROOT.stat().st_uid!=os.getuid() or ROOT.stat().st_mode&0o077:raise SystemExit('private DOT_HOME required')
+    elif os.name=='nt':
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        from windows.win_os import private_ok
+        if ROOT.resolve()!=ROOT or not private_ok(ROOT):raise SystemExit('private DOT_HOME required')
+    elif ROOT.resolve()!=ROOT or ROOT.stat().st_uid!=os.getuid() or ROOT.stat().st_mode&0o077:raise SystemExit('private DOT_HOME required')
     marker=ROOT/'owner'
     if os.path.lexists(marker):
         info=marker.lstat()
-        if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_uid!=os.getuid()
+        if os.name=='nt':
+            from windows.win_os import private_ok
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_size!=6
+                    or not private_ok(ROOT)):raise SystemExit('invalid owner marker')
+        elif (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_uid!=os.getuid()
                 or info.st_mode&0o077 or info.st_size!=6):raise SystemExit('invalid owner marker')
-    guard=os.open(ROOT,os.O_DIRECTORY|os.O_RDONLY)
+    if os.name=='nt':
+        from core import windows_lock_fd
+        guard=windows_lock_fd(ROOT/'provider.lock')
+    else:
+        guard=os.open(ROOT,os.O_DIRECTORY|os.O_RDONLY)
     if cmd=='setup':
         fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if marker.exists() and marker.read_text()!='dot061':raise SystemExit('not our directory')
-        if not marker.exists() and any(ROOT.iterdir()):raise SystemExit('choose empty DOT_HOME')
+        if not marker.exists() and any(p for p in ROOT.iterdir() if os.name!='nt' or p.name!='provider.lock'):raise SystemExit('choose empty DOT_HOME')
         atomic(marker,'dot061');setup();return
     if not marker.exists() or marker.read_text()!='dot061':raise SystemExit('run setup first')
     if cmd=='autopilot':
@@ -143,12 +199,15 @@ def main(cmd,*args):
     if cmd in ('hermes','opencode'):
         os.environ.setdefault('DOT_CHAT_BINDING',secrets.token_hex(16))
         os.environ['DOT_LOCAL_API_KEY']=private_key(ROOT/'key')
-        if cmd=='hermes':os.environ['HERMES_HOME']=str(ROOT/'hermes')
+        if cmd=='hermes':
+            os.environ['HERMES_HOME']=str(ROOT/'hermes')
+            if sys.platform=='darwin':args=tuple(hermes_args(args))
         else:
             os.environ['OPENCODE_CONFIG']=str(ROOT/'opencode.json')
-            if args[:1]==('run',) and ('--format=json' in args or ('--format','json') in zip(args,args[1:])):
-                from oc_tail import run
-                raise SystemExit(run(args,recover=os.environ.get('DOT_OPENCODE_RECOVER')=='export',first_timeout=300))
+            from oc_tail import json_run,run
+            checked=json_run(args)
+            if checked is not None:
+                raise SystemExit(run(checked,recover=os.environ.get('DOT_OPENCODE_RECOVER')=='export',first_timeout=300))
         os.execvp(cmd,[cmd,*args])
     if cmd=='doctor':
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -176,5 +235,15 @@ def main(cmd,*args):
         driver.attach_path=Path(args[1])
     elif not args:driver=Browser()
     else:raise SystemExit('unknown transport')
-    web.run_app(start(driver),host='127.0.0.1',port=port,access_log=None)
+    if supervisor and sys.platform=='darwin':
+        import signal,threading,time
+        def watch_parent():
+            while os.getppid()==int(supervisor):time.sleep(.25)
+            os.kill(os.getpid(),signal.SIGTERM)
+        threading.Thread(target=watch_parent,daemon=True).start()
+    from contextlib import nullcontext
+    if sys.platform=='darwin':
+        from darwin074.runtime import ownership
+    with ownership(ROOT) if sys.platform=='darwin' else nullcontext():
+        web.run_app(start(driver),host='127.0.0.1',port=port,access_log=None)
 if __name__=='__main__':main(*sys.argv[1:])

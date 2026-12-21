@@ -1,4 +1,4 @@
-import tempfile,unittest,json,asyncio
+import contextlib,tempfile,unittest,json,asyncio
 from aiohttp.test_utils import AioHTTPTestCase
 from server import app,MODELS
 
@@ -32,7 +32,7 @@ class Suite(AioHTTPTestCase):
         self.h.update({'X-Dot-Store':'none','Idempotency-Key':'no-store'})
         msg=[dict(role='user',content='test')]
         self.assertEqual((await self.send(msg)).status,200)
-        with sqlite3.connect(Path(self.tmp.name)/'turns.db') as db:
+        with contextlib.closing(sqlite3.connect(Path(self.tmp.name)/'turns.db')) as db:
             self.assertEqual(db.execute('select result from jobs').fetchall(),[(None,)])
         self.assertEqual((await self.send(msg)).status,409)
         self.assertEqual(len(self.fake.sent),1)

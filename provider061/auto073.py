@@ -12,23 +12,43 @@ _PLAIN = {'model','messages','stream','n','user','store','reasoning_effort','rea
 _HARD = re.compile(r'\b(?:prove|proof|theorem|concurrency|deadlock|distributed systems?|security audit|'
                    r'formal verification|race condition|докажи\w*|доказательств\w*|теорем\w*|'
                    r'взаимоблокиров\w*|распредел[её]нн\w*|аудит безопасности)\b',re.I)
-_COMPLEX = re.compile(r'```|\b(?:debug|implement|compare|analy[sz]e|refactor|design|architecture|code|'
-                      r'optimi[sz]e|algorithm|traceback|multi-step|сравни\w*|реализуй\w*|отлад\w*|'
-                      r'код\w*|проанализируй\w*|архитектур\w*|алгоритм\w*|оптимизируй\w*)\b',re.I)
+_ARCH = re.compile(r'\b(?:architectur\w*|system design|design (?:a |an |the )?(?:scalable )?(?:system|service|database|api)|'
+                   r'архитектур\w*|спроектируй\w*|проектировани\w* систем\w*)\b',re.I)
+_DEBUG = re.compile(r'\b(?:debug\w*|troubleshoot\w*|traceback|exceptions?|crash\w*|bugs?|errors?|'
+                    r'fix|failing tests?|stack trace|отлад\w*|исправ\w*|почини\w*|баг\w*|ошиб\w*|'
+                    r'падает|причин\w* падени\w*|не работает|вылетает|сбой|фикси\w*)\b',re.I)
+_CODE = re.compile(r'```|\b(?:implement\w*|compare|analy[sz]e|refactor\w*|design|code|coding|functions?|'
+                   r'scripts?|programs?|python|javascript|typescript|sql|regex|unit tests?|optimi[sz]e|algorithm\w*|'
+                   r'сравни\w*|реализуй\w*|код\w*|функци\w*|скрипт\w*|рефактор\w*|тест\w*|'
+                   r'программ\w*|проанализируй\w*|алгоритм\w*|оптимизируй\w*)\b',re.I)
+_TRANSLATE = re.compile(r'^\s*(?:(?:please|пожалуйста)[, ]+)?(?:translate|translation|переведи\w*|перевести|перевод)\b',re.I)
+_MULTI = re.compile(r'\b(?:multi[- ](?:step|stage)|complex (?:task|problem)|многоэтапн\w*|сложн\w* задач\w*)\b',re.I)
 
 
-_SUM = re.compile(r'(?:(?:сколько(?: будет)?|what is|calculate|вычисли) )?([0-9]{1,6}) *([+*×−-]) *([0-9]{1,6})\??',re.I)
+def classify(query, *, structured=False):
+    """Rank just the latest user task, never history, tools or assistant text."""
+    if len(query)>=8000 or _HARD.search(query) or _MULTI.search(query):return 'ultra'
+    if _ARCH.search(query):return 'max'
+    if _DEBUG.search(query):return 'xhigh'
+    if structured or len(query)>=1200 or _CODE.search(query):return 'high'
+    if _TRANSLATE.search(query):return 'low'
+    return 'medium'
+
+
+_SUM = re.compile(r'(?:(?:сколько(?: будет)?|what is|calculate|вычисли|посчитай) )?([0-9]{1,6}) *([+*×−-]) *([0-9]{1,6})\??')
 _UNITS = {'секунд в минуте':60, 'минут в часе':60, 'часов в сутках':24,
           'дней в неделе':7, 'метров в километре':1000, 'граммов в килограмме':1000,
           'seconds in a minute':60, 'minutes in an hour':60, 'hours in a day':24,
-          'days in a week':7, 'meters in a kilometer':1000, 'grams in a kilogram':1000}
+          'days in a week':7, 'meters in a kilometer':1000, 'grams in a kilogram':1000,
+          'seconds in an hour':3600, 'months in a year':12, 'centimeters in a meter':100,
+          'секунд в часе':3600, 'месяцев в году':12, 'сантиметров в метре':100}
 
 
 def number(text):
     # Validate a bounded, public numeric answer. Never evaluate arbitrary input
     # or forward an unconstrained reply from a shared parent conversation.
     if len(text)>64:return None
-    match=_SUM.fullmatch(text)
+    match=_SUM.fullmatch(text.lower())
     if match:
         a,op,b=match.groups();a,b=int(a),int(b)
         return a+b if op=='+' else a-b if op in '-−' else a*b
@@ -67,12 +87,9 @@ def select(b, direct, title):
     if any(isinstance(m['content'],list) for m in messages):
         return MODEL,'ultra'
     query = next((m['content'] for m in reversed(messages) if m['role']=='user'),'')
-    if len(query)>=8000 or _HARD.search(query):
-        return MODEL,'ultra'
-    if (len(query)>=1200 or b.get('tools') or b.get('response_format',{}).get('type') not in (None,'text')
-            or messages[-1]['role']=='tool' or _COMPLEX.search(query)):
-        return MODEL,'high'
-    return MODEL,'medium'
+    structured = bool(b.get('tools') or b.get('response_format',{}).get('type') not in (None,'text')
+                      or messages[-1]['role']=='tool')
+    return MODEL,classify(query,structured=structured)
 
 
 def greetings(text):
@@ -103,8 +120,8 @@ def direct_prompt(text,tag):
 def image_batch(messages,skip):
     """Translate only one losslessly representable active inline batch.
 
-    Keep original messages for history and claim checks. Never route Auto
-    images through description, fetch, local extraction or file-only delivery.
+    Keep original messages for history and claim checks. The separately
+    approved description mode validates this shape but uses the original parts.
     """
     def reject():
         raise InputError('Auto requires one ordered inline image batch and verified child delivery',

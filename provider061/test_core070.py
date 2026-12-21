@@ -1,5 +1,6 @@
 """Local chat-completions contracts only. No live Dot, browser or client."""
 import asyncio
+import contextlib
 import base64
 import json
 from pathlib import Path
@@ -389,7 +390,7 @@ class Recovery(Local):
         url='https://example.org/fixture?private=do-not-log'
         with patch('builtins.print') as output:
             await self.ok([file('f.py', b'private-content'),image(url)])
-        with sqlite3.connect(Path(self.tmp.name)/'turns.db') as db:
+        with contextlib.closing(sqlite3.connect(Path(self.tmp.name)/'turns.db')) as db:
             recorded=' '.join(db.iterdump())+str(output.call_args_list)
         for value in (url,'private-content',data_uri(b'private-content')):
             self.assertNotIn(value,recorded)

@@ -1,10 +1,16 @@
 """Conservative source preflight and export scope checks."""
 import os
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess as sp
+import sys
 import tempfile
+
+if sys.platform == "win32":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from windows.posix_compat import install as _win_install
+    _win_install()
 
 SIGNATURES = (
     rb"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----",

@@ -20,6 +20,19 @@ class Local(unittest.TestCase):
         subprocess.run(['node', str(Path(__file__).with_suffix('.cjs'))],
                        input=perf073.READER, text=True, timeout=5, check=True)
 
+    def test_paste_never_replaces_pending_clipboard_with_probe(self):
+        d=Desktop('fixture')
+        d.x=Mock(); d.guard=lambda:None
+        d.put=Mock(); d.get=lambda:'hi'
+        d._paste_owner=17
+        d._clipboard_owner=Mock(return_value=17)
+        with patch('transport.sleep'):
+            with self.assertRaises(TransportError):d.selected()
+        d.put.assert_not_called()
+        d._clipboard_owner=Mock(side_effect=[17,17,21,21])
+        with patch('transport.sleep'):self.assertEqual(d.selected(),'hi')
+        d.put.assert_not_called()
+
     def test_x11_early_ack_or_fail_closed(self):
         for copies, expected in [(['', 'hi', 'hi'],1), (['', 'h', 'hi','hi'],1), (['','foreign','hi','hi'],0),
                                  (['', 'h', 'h', 'h'],0), (['', 'hi','foreign'],0)]:
@@ -30,6 +43,7 @@ class Local(unittest.TestCase):
             d.click_area = lambda index: None
             d.locate = lambda: d.url_hash
             d.put = lambda v: None
+            d._clipboard_owner = lambda: 17
             d.get = lambda: 'hi'
             d.selected = iter(copies).__next__
             with patch('transport.sleep') as wait:

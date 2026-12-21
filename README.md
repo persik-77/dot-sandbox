@@ -4,14 +4,22 @@ Use ChatGPT Dot from your coding agent, test a fix in an isolated copy of your p
 
 Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI. [Latest release](https://github.com/persik-77/dot-sandbox/releases/latest) · [Requirements](#requirements) · [Troubleshooting](#troubleshooting)
 
-## What's new in 0.7.3
+## 0.7.4 platform support
+
+In a reviewed **full checkout** use `./dot-sandbox --version` and `./dot-sandbox autopilot --help`. The signed Core updater ZIP does **not** install Provider or Native MCP. Keep your previous checkout and configuration until the new one has passed your own checks.
+
+- Linux: the [private Native MCP relay](docs/private-relay.md) is a one-task local transport, not a remote endpoint or an automatic replacement for your existing plugin. Do not retry an uncertain delivery. Reconcile the claim and result first.
+- macOS arm64: see [Darwin installation](docs/darwin074.md). If the address-space limit is unavailable, the document worker accepts only CSV, TSV, TXT and Markdown up to 64 KiB. MP4 is unavailable.
+- Windows: Provider support is experimental. Use a private, local, user-owned directory. A refused ACL check is not permission to change an existing profile. Native MCP workers require Linux isolation. MP4 decoding is Linux-only.
+
+## What's new in 0.7.4
 
 - **Keep Chrome open.** [Attach to a dedicated Dot chat](provider061/README.md#reuse-an-existing-dot-conversation-linux) on Linux without restarting Chrome or signing in again.
 - **Choose Auto or Astra.** Auto answers greetings and selected short numeric questions directly. Explicit Astra requests stay on the helper route.
 - **Continue a conversation.** Ask about a previous image without uploading it again when the conversation and helper still match.
 - **Check uncertain sends.** If the connection drops, inspect the original turn before retrying. The Provider blocks automatic replay of ambiguous sends.
 
-[Models and live timings](#provider-models) · [Release notes](RELEASE-0.7.3.md)
+[Models and live timings](#provider-models) · [Release notes](RELEASE-0.7.4.md)
 
 ## Install with ChatGPT or Claude
 
@@ -33,15 +41,15 @@ and tell me what worked and what still needs my input.
 
 ## Quick install
 
-**Linux terminal, as your regular user.** Run this in a fresh directory, not in ChatGPT. On a VPS, use SSH. This downloads the complete 0.7.3 source; it does not install dependencies or start services.
+**Linux terminal, as your regular user.** Run this in a fresh directory, not in ChatGPT. On a VPS, use SSH. This downloads the complete 0.7.4 source; it does not install dependencies or start services.
 
 ```sh
-git clone --branch v0.7.3 --depth 1 https://github.com/persik-77/dot-sandbox.git
+git clone --branch v0.7.4 --depth 1 https://github.com/persik-77/dot-sandbox.git
 cd dot-sandbox
 ./dot-sandbox --version
 ```
 
-Expect `Dot Sandbox 0.7.3`. Stay in this directory. Prefer a signed download? Use the [source archive instructions](#verify-the-source-archive) instead. Core updater ZIPs **do not contain Provider or Autopilot**.
+Expect `Dot Sandbox 0.7.4`. Stay in this directory. Prefer a signed download? Use the [source archive instructions](#verify-the-source-archive) instead. Core updater ZIPs **do not contain Provider or Autopilot**.
 
 ## Choose your setup
 
@@ -80,7 +88,7 @@ These are integration paths, not a guarantee that every client version supports 
 | MCP tunnel | No | Yes for ChatGPT tools | Only for workflows using MCP |
 | OpenAI key | No separate model API key | Restricted tunnel key, not an admin key | None for local queue |
 
-Windows, macOS or phone? Run the Linux steps on a compatible VPS and use your browser for sign-in. Check workspace access before setup. A subscription alone does not guarantee Dot or Tunnels. [Usage limits](#does-it-consume-usage-limits)
+On Darwin arm64, follow the [Darwin install guide](docs/darwin074.md) in this checkout. Windows or a phone can still use a compatible Linux VPS and a browser for sign-in. Check workspace access before setup. A subscription alone does not guarantee Dot or Tunnels. [Usage limits](#does-it-consume-usage-limits)
 
 ## Set up Dot Provider
 
@@ -143,7 +151,7 @@ Ask for a short reply, then ask a follow-up in the same conversation. This start
 In a disposable project, use the absolute path to the launcher in your extracted copy:
 
 ```sh
-/path/to/dot-sandbox-v0.7.3/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
+/path/to/dot-sandbox-v0.7.4/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
 ```
 
 If the JSON client produces no stdout for 300 seconds, the launcher stops it and exits 124. On Linux with `/usr/bin/setpriv`, the client also stops if the wrapper dies. This does not cancel a request already submitted to Dot. Check the original session before taking further action.
@@ -240,7 +248,7 @@ Use [the runnable offline example](docs/autopilot/project061.md) to queue a Git 
 
 ### Experimental single-file repair
 
-Version 0.7.3 includes a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
+Version 0.7.4 includes a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
 
 ### Try a local task
 
@@ -297,23 +305,23 @@ Already built it? `sh ./dot-sandbox setup --check` checks the existing installat
 
 ## Security and updates
 
-Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.3) for independent verification. Review [which files to share](docs/security071.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
+Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.4) for independent verification. Review [which files to share](docs/security071.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
 
 ### Verify the source archive
 
-In a new directory, place `dot-sandbox-v0.7.3-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
+In a new directory, place `dot-sandbox-v0.7.4-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
 
 ```sh
 set -eu
 openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
-grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.7\.2-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
-test ! -e dot-sandbox-v0.7.3 && test ! -L dot-sandbox-v0.7.3 || exit 1
-tar -xzf dot-sandbox-v0.7.3-source.tar.gz
-cd dot-sandbox-v0.7.3
+grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.7\.4-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
+test ! -e dot-sandbox-v0.7.4 && test ! -L dot-sandbox-v0.7.4 || exit 1
+tar -xzf dot-sandbox-v0.7.4-source.tar.gz
+cd dot-sandbox-v0.7.4
 sh ./dot-sandbox --version
 ```
 
-Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.7.3`. Keep this terminal in the `dot-sandbox-v0.7.3` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
+Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.7.4`. Keep this terminal in the `dot-sandbox-v0.7.4` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
 
 ## Advanced features
 

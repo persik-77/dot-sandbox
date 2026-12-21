@@ -188,6 +188,8 @@ def bind_state(driver, root):
 
 
 def sync_parent(path):
+    if os.name == 'nt':
+        return
     fd = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
         os.fsync(fd)

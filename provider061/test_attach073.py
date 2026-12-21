@@ -1,4 +1,5 @@
 import asyncio, tempfile, unittest, os
+import ntboot
 from pathlib import Path
 from attach073 import Lease
 
@@ -15,7 +16,9 @@ class Attach(unittest.TestCase):
 
     def test_exclusive(self):
         with tempfile.TemporaryDirectory() as d:
-            p=Path(d);(p/'DevToolsActivePort').write_text('12345\n/devtools/browser/12345678-2222-4444-9999-123456789012')
+            p=Path(d)/'profile'
+            ntboot.private_dir(p)
+            (p/'DevToolsActivePort').write_text('12345\n/devtools/browser/12345678-2222-4444-9999-123456789012')
             a=Lease(p)
             try:
                 with self.assertRaises(OSError): Lease(p)
@@ -33,7 +36,7 @@ class RealChrome(unittest.IsolatedAsyncioTestCase):
             root=Path(tmp);profile=root/'chrome';profile.mkdir(mode=0o700)
             state=root/'client';state.mkdir(mode=0o700)
             async with async_playwright() as pw:
-                ctx=await pw.chromium.launch_persistent_context(str(profile),channel='chrome',headless=True,
+                ctx=await pw.chromium.launch_persistent_context(str(profile),**ntboot.launch_browser(),headless=True,
                     args=['--remote-debugging-port=0','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'])
                 try:
                     await ctx.route('**/*',lambda r:r.fulfill(content_type='text/html',body=HTML))

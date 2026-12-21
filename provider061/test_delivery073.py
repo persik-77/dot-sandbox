@@ -1,4 +1,5 @@
 import unittest, json, io
+import ntboot
 from PIL import Image
 from playwright.async_api import async_playwright
 import binding071, server, vision070_ui as ui
@@ -33,7 +34,7 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
 
     async def test_native(self):
         async with async_playwright() as pw:
-            browser=await pw.chromium.launch(channel='chrome',headless=True,args=['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'])
+            browser=await pw.chromium.launch(**ntboot.launch_browser(),headless=True,args=['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'])
             try:
                 page=await browser.new_page(offline=True)
                 await page.set_content(PAGE)

@@ -3,8 +3,9 @@ import os
 import tempfile
 
 # Never transfer old message bodies to Python. Keep the comparison in this renderer.
-CAPTURE = r"""() => {
- const native=!!document.querySelector('article[data-dot-quote-author]');
+CAPTURE = r"""(fresh=false) => {
+ const nativeLayout=()=>!!document.querySelector('article[data-dot-quote-author]');
+ let native=nativeLayout();
  const all=()=>[...document.querySelectorAll(native?'article,[data-message-author-role]':'[data-message-author-role],article[data-dot-quote-author]')];
  const body=n=>{
    if(!native)return n;
@@ -23,17 +24,20 @@ CAPTURE = r"""() => {
  const key=n=>[id(n),role(n),body(n)?.textContent];
  const shown=n=>n.getClientRects().length && !n.closest('[hidden],[aria-hidden=true],aside,nav,footer') && getComputedStyle(n).visibility==='visible';
  const nodes=all(), saved=nodes.map(key), ids=new Set(saved.map(a=>a[0]));
- if(!nodes.length || !shown(nodes.at(-1)) || role(nodes.at(-1))!=='assistant' || !body(nodes.at(-1))?.textContent.trim() || (native && nodes.at(-1).hasAttribute('data-message-render-skipped')) ||
-    ids.size!==nodes.length || saved.some(([i,r])=>!i || !['user','assistant','system','tool'].includes(r)))return null;
+ if(!(fresh && !nodes.length) && (!nodes.length || !shown(nodes.at(-1)) || role(nodes.at(-1))!=='assistant' || !body(nodes.at(-1))?.textContent.trim() || (native && nodes.at(-1).hasAttribute('data-message-render-skipped')) ||
+    ids.size!==nodes.length || saved.some(([i,r])=>!i || !['user','assistant','system','tool'].includes(r))))return null;
  const prefix=a=>a.length>=nodes.length && nodes.every((n,i)=>n===a[i] && id(n)===saved[i][0] && role(n)===saved[i][1] && body(n)?.textContent===saved[i][2]);
  let answer=null, user=null, uid=null, aid=null, failure=0;
  const fail=code=>{failure=code;return false;};
  return {
   hash:async()=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([location.href,saved])))),x=>x.toString(16).padStart(2,'0')).join(''),
-  base:()=>{const a=all();return prefix(a)&&a.length===nodes.length&&shown(nodes.at(-1));},
+  base:()=>{const a=all();return prefix(a)&&a.length===nodes.length&&(!nodes.length||shown(nodes.at(-1)));},
   error:()=>failure,
   reply(prompt){
    if(failure)return false;
+   // A new conversation has no author metadata until the first pair mounts.
+   if(!nodes.length && !user)native=nativeLayout();
+   if(native!==nativeLayout())return fail(14);
    const a=all(); if(!prefix(a))return fail(1);
    if(a.length>nodes.length+2)return fail(2);
    const [u,v]=a.slice(nodes.length);
@@ -70,8 +74,8 @@ CAPTURE = r"""() => {
 }"""
 
 
-async def capture(page):
-    handle=await page.evaluate_handle(CAPTURE)
+async def capture(page, *, fresh=False):
+    handle=await page.evaluate_handle(CAPTURE, fresh)
     try:
         stamp=await handle.evaluate('x=>x && x.hash()')
         if not stamp or not await handle.evaluate('x=>x.base()'):
@@ -101,12 +105,29 @@ async def advance(page, previous, prompt, last):
 
 
 def persist(root, stamp):
-    with tempfile.NamedTemporaryFile(dir=root,delete=False) as f:
-        try:
-            f.write(stamp.encode('ascii'));f.flush();os.fsync(f.fileno())
-            os.replace(f.name,root/'existing-boundary')
-            fd=os.open(root,os.O_DIRECTORY|os.O_RDONLY)
-            try:os.fsync(fd)
-            finally:os.close(fd)
-        finally:
-            if os.path.exists(f.name):os.unlink(f.name)
+    f = tempfile.NamedTemporaryFile(dir=root, delete=False)
+    name = f.name
+    try:
+        f.write(stamp.encode('ascii'))
+        f.flush()
+        os.fsync(f.fileno())
+        # Windows cannot replace a file that this process still has open.
+        if os.name == 'nt':
+            f.close()
+        os.replace(name, root / 'existing-boundary')
+        if os.name == 'nt':
+            # The file is already fsynced. Directory handles on Windows often
+            # reject FlushFileBuffers; the replace itself is the durable step.
+            from windows.win_os import flush_directory
+            flush_directory(root)
+        else:
+            fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    finally:
+        if not f.closed:
+            f.close()
+        if os.path.exists(name):
+            os.unlink(name)

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Dot</title></head>
+<body>
+  <button data-testid="profile-button">Profile</button>
+  <main id="thread"></main>
+  <form>
+    <textarea></textarea>
+    <input type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp">
+    <button type="button" data-testid="send-button" aria-label="Send">Send</button>
+  </form>
+  <script>
+    const thread = document.getElementById('thread');
+    const edit = document.querySelector('textarea');
+    const send = document.querySelector('button[data-testid=send-button]');
+    const upload = document.querySelector('input[type=file]');
+    const storeKey = 'dot-submissions';
+    window.__dotSubmissions = () => Number(localStorage.getItem(storeKey) || '0');
+    function add(role, text) {
+      const node = document.createElement('article');
+      node.setAttribute('data-message-author-role', role);
+      node.textContent = text;
+      thread.appendChild(node);
+      return node;
+    }
+    function randomToken() {
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    }
+    upload.addEventListener('change', async () => {
+      const file = upload.files && upload.files[0];
+      const old = document.querySelector('[data-testid=attachment]');
+      if (old) old.remove();
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      const hash = Array.from(bytes.slice(0, 8), b => b.toString(16).padStart(2, '0')).join('');
+      const card = document.createElement('div');
+      card.setAttribute('data-testid', 'attachment');
+      card.dataset.status = 'ready';
+      card.title = file.name;
+      card.textContent = file.name;
+      card.dataset.bytes = String(bytes.length);
+      card.dataset.head = hash;
+      upload.form.appendChild(card);
+    });
+    send.addEventListener('click', async () => {
+      const prompt = edit.value;
+      if (!prompt.trim()) return;
+      localStorage.setItem(storeKey, String(window.__dotSubmissions() + 1));
+      add('user', prompt);
+      edit.value = '';
+      const tagMatch = prompt.match(/B([A-Za-z0-9_-]+)\[pipe\]/);
+      const tag = tagMatch ? tagMatch[1] : 'missing';
+      const prior = [...document.querySelectorAll('[data-message-author-role=assistant]')].pop();
+      const reply = add('assistant', '');
+      if (prompt.includes('HOLD')) return;
+      let answer = '';
+      const card = document.querySelector('[data-testid=attachment]');
+      if (card) answer = 'bytes ' + card.dataset.bytes + ' ' + card.dataset.head;
+      else if (prompt.includes('"tools"')) {
+        if (prompt.includes('tool_call_id') || prompt.includes('"role":"tool"')) answer = '{"content":"continued"}';
+        else answer = '{"calls":[{"name":"read_file","arguments":{"path":"marker.txt"}}]}';
+      } else if (prompt.includes('short')) answer = 'ok';
+      else if (prompt.includes('multi')) answer = 'строка один\nстрока два ' + randomToken();
+      else answer = 'answer ' + randomToken();
+      let helper = 'win-' + tag;
+      if (prompt.includes('tool_call_id') && prior) {
+        const kept = prior.textContent.match(/\|(win-[A-Za-z0-9_-]+)\|/);
+        if (kept) helper = kept[1];
+      }
+      reply.textContent = 'B' + tag + '|' + helper + '|' + answer.slice(0, Math.max(1, Math.min(2, answer.length)));
+      await new Promise(r => setTimeout(r, 250));
+      reply.textContent = 'B' + tag + '|' + helper + '|' + answer;
+      await new Promise(r => setTimeout(r, 250));
+      reply.textContent = 'B' + tag + '|' + helper + '|' + answer + '|E' + tag;
+    });
+  </script>
+</body>
+</html>

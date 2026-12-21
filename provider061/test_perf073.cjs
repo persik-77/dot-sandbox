@@ -34,6 +34,16 @@ function reader() {
     assert.equal(await r.next(['Bt|h|A',1]),'Bt|h|Aβ|Et');
     r.close();assert.equal(notify,null);
 
+    // The first envelope bytes are not visible SSE content. Retain the
+    // first actual answer prefix too, even during a slow click ack.
+    r=reader();
+    const header='Bt|h|{"content":"';
+    show(node(header));show(node(header+'α'));show(node(header+'αβ"}|Et'));
+    assert.equal(await r.next([null,1]),header);
+    assert.equal(await r.next([header,1]),header+'α');
+    assert.equal(await r.next([header+'α',1]),header+'αβ"}|Et');
+    r.close();
+
     // Slow pull: retain the first real growth after a consumed prefix, not
     // only the terminal frame. No interpolation or splitting of final text.
     r=reader();show(node('Bt|h|A'));

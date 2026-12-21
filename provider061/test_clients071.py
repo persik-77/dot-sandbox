@@ -30,9 +30,10 @@ class Profiles(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name)
+        import ntboot
+        self.home = ntboot.private_dir(Path(tmp.name)/'profile')
         self.root = self.home/'dot'
-        self.root.mkdir(mode=0o700)
+        ntboot.private_dir(self.root)
         self.key = 'k'*64
         (self.root/'key').write_text(self.key)
         (self.root/'key').chmod(0o600)
@@ -48,7 +49,8 @@ class Profiles(unittest.TestCase):
         self.addCleanup(lambda: self.loop.run_until_complete(self.app.cleanup()))
         self.offline = set()
         self.selection = 'all'
-        for cm in [patch.dict(os.environ,{'HOME':str(self.home),'DOT_PORT':'19901','DOT_HOME':str(self.root)},clear=True),
+        env={k:os.environ[k] for k in ('SYSTEMROOT','WINDIR','TEMP','TMP') if os.name=='nt' and k in os.environ}
+        for cm in [patch.dict(os.environ,{**env,'HOME':str(self.home),'DOT_PORT':'19901','DOT_HOME':str(self.root)},clear=True),
                    patch.object(cli,'status',self.request),patch('builtins.input',self.operator),redirect_stdout(self.log)]:
             cm.__enter__()
             self.addCleanup(cm.__exit__,None,None,None)
@@ -98,7 +100,9 @@ class Profiles(unittest.TestCase):
 
     def file(self,name,raw):
         p = self.home/name
-        p.parent.mkdir(parents=True,mode=0o700,exist_ok=True)
+        # On Windows explicit 0700 creates an OWNER RIGHTS ACL instead of
+        # inheriting the fixture's private user SID. Never alter real ACLs.
+        p.parent.mkdir(parents=True,mode=0o777 if os.name=='nt' else 0o700,exist_ok=True)
         p.write_bytes(raw)
         return p
 
@@ -114,7 +118,8 @@ class Profiles(unittest.TestCase):
         record=dict(client='opencode-'+'a'*24,port=19901)
         models=[*server.MODELS,'sol-6.2-high','sol-6.2-max','sol-6.2-ultra']
         cli.replace(path,original,cli.edit(original,path,record,models))
-        self.state.mkdir(mode=0o700,exist_ok=True)
+        import ntboot
+        ntboot.private_dir(self.state)
         cli.replace(self.state/'profiles.json',None,cli.encode({str(path):record}))
         self.assertIn('sol-6.2-high',path.read_text())
         self.assertEqual(self.launch('connect','--opencode'),0)
@@ -152,7 +157,10 @@ class Profiles(unittest.TestCase):
             self.assertEqual(json.loads(p.read_bytes()),dict(SAMPLES[n][1],user_change='keep'))
         backups = list(self.state.glob('*.bak'))
         self.assertEqual(len(backups),8)
-        self.assertTrue(all(not p.stat().st_mode & 0o077 for p in backups))
+        if os.name=='nt':
+            self.assertTrue(all(cli._nt_private(p) for p in backups))
+        else:
+            self.assertTrue(all(not p.stat().st_mode & 0o077 for p in backups))
         self.assertEqual(json.loads((self.state/'profiles.json').read_text()),{})
         self.assertNotIn(self.key,self.log.getvalue())
 

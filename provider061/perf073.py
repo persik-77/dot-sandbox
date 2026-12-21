@@ -5,11 +5,12 @@ else:
     import binding071 as binding
 
 
-# Arm in the click task. Keep the first undelivered payload and latest snapshot,
+# Arm in the click task. Keep first, first content (for JSON) and latest snapshot,
 # not an unbounded queue of copies if SSE backpressure stalls the Python reader.
 # Timing starts at Python receipt; no attempt to backdate a buffered observation.
 READER = r'''([mark,end,url,bound,recover,measure,boundary,prompt]) => {
-    let observer, expiry, waiter, first, latest, stable='', closed=false;
+    let observer, expiry, waiter, first, content, latest, stable='', closed=false;
+    const body=/^[^|]+\|\s*\{\s*"content"\s*:\s*"[^"\\\s]/;
     let reveal, obscured=false, probes=0;
     let armed, length=0;
     const ms=measure && !recover ? {dom_first:null,dom_last:null,dom_hold:null,dom_terminal:null} : null;
@@ -17,7 +18,7 @@ READER = r'''([mark,end,url,bound,recover,measure,boundary,prompt]) => {
         closed=true;
         observer?.disconnect(); clearTimeout(expiry); clearTimeout(reveal);
         for(const event of ['transitionend','animationend'])document.removeEventListener?.(event,onReveal,true);
-        latest=first=undefined;
+        latest=first=content=undefined;
         if(waiter) waiter(null);
     }
     // A CSS fade may finish without another mutation. Only recheck an
@@ -67,7 +68,12 @@ READER = r'''([mark,end,url,bound,recover,measure,boundary,prompt]) => {
         if(!tail.includes(end)) {
             const bar=tail.lastIndexOf('|');
             if(bar>=0 && end.startsWith(tail.slice(bar))) stable=result.slice(0,mark.length+bar);
-            if(!first && /^[^|]+\|\s*\S/.test(stable.slice(mark.length))) first=result;
+            const payload=stable.slice(mark.length);
+            if(!first && /^[^|]+\|\s*\S/.test(payload)) first=result;
+            // A tool-capable client can still receive plain answer text. The
+            // envelope itself isn't visible. Preserve a real growing snapshot
+            // across a slow pull; Python still validates and decodes it.
+            else if(first && !content && body.test(payload) && !body.test(first.slice(mark.length))) content=result;
         }
         if(ms) {
             const at=performance.now()-armed, stop=tail.indexOf(end);
@@ -81,7 +87,8 @@ READER = r'''([mark,end,url,bound,recover,measure,boundary,prompt]) => {
     }
     function take() {
         const value=first ?? latest;
-        first=undefined;
+        first=content;
+        content=undefined;
         if(ms) {
             if(ms.dom_first!==null) ms.dom_hold??=performance.now()-armed-ms.dom_first;
             return {value,ms:{...ms}};

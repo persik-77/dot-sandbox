@@ -1,5 +1,6 @@
 """Synthetic TLS origins on loopback. Never contact an external tunnel."""
 import asyncio
+import ntboot
 import base64
 from contextlib import asynccontextmanager
 import hashlib
@@ -195,8 +196,8 @@ asyncio.run(run())'''
         async with async_playwright() as pw:
             args = ['--host-resolver-rules='+rules,'--disable-background-networking','--no-proxy-server',
                     '--ignore-certificate-errors-spki-list='+self.pin]
-            view = await pw.chromium.launch(channel='chrome',headless=True,args=args)
-            remote = await pw.chromium.launch(channel='chrome',headless=False,args=args)
+            view = await pw.chromium.launch(**ntboot.launch_browser(),headless=True,args=args)
+            remote = await pw.chromium.launch(**ntboot.launch_browser(),headless=False,args=args)
             page = await remote.new_page()
             await page.set_content('<input autofocus><div style="height:3000px;background:#158812"></div>')
             client = await view.new_page(viewport={'width':390,'height':844},has_touch=True)

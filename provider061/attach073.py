@@ -1,7 +1,14 @@
 """Explicit Linux attach to one user-owned, dedicated Chrome. No discovery scan."""
+import sys
+if sys.platform == 'win32':
+    from pathlib import Path as _BootPath
+    sys.path.insert(0,str(_BootPath(__file__).resolve().parent))
+    from ntboot import boot as _ntboot
+    _ntboot()
 import asyncio
 import fcntl
 import os
+import sys
 from pathlib import Path
 import re
 import stat
@@ -13,9 +20,21 @@ def require(ok):
 
 
 class Lease:
+    def __new__(cls, path):
+        if sys.platform == 'win32':
+            from windows.attach import Lease as WindowsLease
+            return WindowsLease(path)
+        return super().__new__(cls)
+
     def __init__(self, path):
         path = Path(path)
-        require(path.is_absolute() and path.resolve(strict=True) == path)
+        if sys.platform == 'darwin':
+            from darwin074.paths import canonical
+            path = canonical(path, must_exist=True)
+            require(not path.is_symlink())
+            self.profile, self.identity = path, None
+        else:
+            require(path.is_absolute() and path.resolve(strict=True) == path)
         fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
         try:
             info = os.fstat(fd)
@@ -35,6 +54,29 @@ class Lease:
             raise
 
     def endpoint(self):
+        if sys.platform == 'darwin':
+            from darwin074 import proc
+            from darwin074.chrome import executable
+            item = proc.unique_loopback(self.port)
+            require(item is not None)
+            path = proc.pid_path(item['pid'])
+            installed = executable()
+            if path != installed:
+                import hashlib
+                require(path is not None and path.name == 'Google Chrome' and
+                        'com.google.Chrome.code_sign_clone' in path.parts and path.stat().st_uid == os.getuid())
+                def digest(binary):
+                    with binary.open('rb') as stream:
+                        return hashlib.file_digest(stream, 'sha256').digest()
+                require(digest(path) == digest(installed))
+            require(proc.holds_under(item['pid'], self.profile))
+            # Profile files live under the profile directory; the browser holds them open.
+            require(proc.identity(item['pid']) == item['start'])
+            identity = (item['pid'], item['start'], item['uid'], str(self.profile), self.port)
+            require(self.identity in (None, identity))
+            self.identity = identity
+            require(self.endpoint_route())
+            return f'ws://127.0.0.1:{self.port}{self.route}'
         listeners = []
         for name in ('tcp', 'tcp6'):
             table = Path('/proc/net') / name
@@ -48,6 +90,9 @@ class Lease:
         require(len(listeners) == 1 and self.owner in (None, listeners[0]))
         self.owner = listeners[0]
         return f'ws://127.0.0.1:{self.port}{self.route}'
+
+    def endpoint_route(self):
+        return isinstance(self.route, str) and self.route.startswith('/devtools/browser/')
 
     def close(self):
         if self.fd is not None:

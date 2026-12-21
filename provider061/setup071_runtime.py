@@ -1,4 +1,10 @@
 """Linux process ownership and socket checks for the stock manage.py serve."""
+import sys
+if sys.platform == 'win32':
+    from pathlib import Path as _BootPath
+    sys.path.insert(0,str(_BootPath(__file__).resolve().parent))
+    from ntboot import boot as _ntboot
+    _ntboot()
 import asyncio
 import fcntl
 import http.client
@@ -39,6 +45,9 @@ def history(home):
 
 
 def identity(pid):
+    if sys.platform == 'darwin':
+        from darwin074.runtime import identity as darwin_identity
+        return darwin_identity(pid)
     if type(pid) is not int or pid < 2:
         return None
     path = Path('/proc')/str(pid)
@@ -52,6 +61,9 @@ def identity(pid):
 
 
 def process(pid, start, script, verb):
+    if sys.platform == 'darwin':
+        from darwin074.runtime import process as darwin_process
+        return darwin_process(pid, start, script, verb)
     if not start or identity(pid) != start:
         return False
     try:
@@ -73,6 +85,9 @@ def record(home):
 
 
 def holder(path):
+    if sys.platform == 'darwin':
+        from darwin074.runtime import holder as darwin_holder
+        return darwin_holder(path)
     st = path.stat()
     for line in Path('/proc/locks').read_text().splitlines():
         cols = line.split()
@@ -89,6 +104,9 @@ def holds(path, pid):
 
 
 def owner(home, port, peer=0):
+    if sys.platform == 'darwin':
+        from darwin074.runtime import owner as darwin_owner
+        return darwin_owner(home, port, peer)
     # Match the exact established server-side socket after connect, before
     # sending even a single header. A free-port check alone has a TOCTOU gap.
     endpoint = f'0100007F:{port:04X}'
@@ -141,8 +159,14 @@ def available(port):
             raise Problem('Port unavailable; inspect the listener or choose another DOT_PORT.') from None
 
 
+def _guard(home):
+    if os.name == 'nt':
+        return core.windows_lock_fd(home/'provider.lock')
+    return os.open(home, os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
 def idle(home):
-    fd = os.open(home, os.O_DIRECTORY | os.O_NOFOLLOW)
+    fd = _guard(home)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -154,6 +178,11 @@ def idle(home):
 def stop(home, port):
     item = record(home)
     if not item:
+        if sys.platform == 'darwin':
+            from darwin074.runtime import stop_foreground
+            if stop_foreground(home, port):
+                idle(home)
+                return
         idle(home)
         return
     if item['port'] != port:
@@ -173,10 +202,13 @@ def stop(home, port):
 def archive(home):
     """Retain the complete 0.7.0 installation under a recoverable sibling name."""
     dest = home.with_name(home.name + '.disabled-' + os.urandom(8).hex())
-    fd = os.open(home, os.O_DIRECTORY | os.O_NOFOLLOW)
+    before = home.lstat()
+    fd = _guard(home)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if (home == Path.home() or not os.path.samestat(home.lstat(), os.fstat(fd))
+        from ntboot import user_home
+        if (home == user_home() or not os.path.samestat(home.lstat(), before)
+                or not os.path.samestat((core.windows_lock_path(home/'provider.lock') if os.name=='nt' else home).lstat(), os.fstat(fd))
                 or private_bytes(home/'owner', 32) != b'dot061' or os.path.lexists(dest)):
             raise Problem('Cannot safely archive this private state.')
         home.rename(dest)
@@ -308,7 +340,12 @@ def _watch(home, port, probe, mode):
 
     signal.signal(signal.SIGTERM, terminate)
     signal.signal(signal.SIGHUP, terminate)
-    with core.locked(home/'supervisor.lock', wait=False):
+    from contextlib import nullcontext
+    proof = nullcontext()
+    if sys.platform == 'darwin':
+        from darwin074.runtime import ownership
+        proof = ownership(home/'supervisor.lock')
+    with core.locked(home/'supervisor.lock', wait=False), proof:
         me = os.getpid()
         instance = dict(pid=me, start=identity(me), port=port, generation=os.urandom(16).hex())
         core.atomic_json(home/'instance.json', instance)
@@ -456,17 +493,23 @@ def launch(home, port, python, *, ssh=False):
             try:
                 proc.wait(timeout=18)
             except sp.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
+                from ntboot import stop_tree
+                stop_tree(proc.pid) if os.name == 'nt' else os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
         raise
 
 
 def desktop(home, port, enable=None):
+    if sys.platform == 'darwin':
+        from darwin074.runtime import desktop as darwin_desktop
+        return darwin_desktop(home, port, enable)
     import hashlib
     tag = hashlib.sha256(os.fsencode(home)).hexdigest()[:20]
-    path = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'autostart'/f'dot-provider-{tag}.desktop'
+    from ntboot import user_home
+    path = Path(os.environ.get('XDG_CONFIG_HOME') or user_home()/'.config')/'autostart'/f'dot-provider-{tag}.desktop'
     args = [f'DOT_HOME={home}', f'DOT_PORT={port}', sys.executable, ENTRY]
-    if not path.is_absolute() or any(not re.fullmatch('[a-zA-Z0-9._/=+-]+', s) for s in args):
+    token = r'[A-Za-z0-9._/=+:\\-]+' if os.name == 'nt' else r'[a-zA-Z0-9._/=+-]+'
+    if not path.is_absolute() or any(not re.fullmatch(token, s) for s in args):
         if enable:
             raise Problem('Autostart requires simple absolute paths without spaces or shell punctuation.')
         return False

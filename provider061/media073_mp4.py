@@ -4,6 +4,8 @@ import json
 import math
 import os
 import subprocess
+import sys
+import tempfile
 from fractions import Fraction
 
 from vision070_https import VisionError
@@ -50,6 +52,8 @@ def _container(raw):
 
 
 def _ramfile():
+    if sys.platform == 'darwin':
+        return tempfile.TemporaryFile(mode='w+b')
     # Some portable CPython builds omit os.memfd_create even on Linux.
     if hasattr(os, 'memfd_create'):
         fd = os.memfd_create('media073')
@@ -77,12 +81,47 @@ def _run(raw, tool, args, limit):
                        '-protocol_whitelist', 'file', '-enable_drefs', '0', '-use_absolute_path', '0',
                        '-max_streams', '2', '-codec_whitelist', 'h264,aac', '-f', 'mov',
                        '-i', '/proc/self/fd/0', *args]
-            subprocess.run(command, stdin=source, stdout=output, stderr=errors, timeout=10,
-                           check=True, env={'LC_ALL': 'C', 'MALLOC_ARENA_MAX': '1', 'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'})
+            if sys.platform == 'darwin':
+                # Avoid preexec_fn in the threaded Provider. Apply limits before
+                # exec and refuse decoding if the OS cannot enforce them.
+                executable = next((p + tool for p in ('/opt/homebrew/bin/', '/usr/local/bin/')
+                                   if os.path.isfile(p + tool) and os.access(p + tool, os.X_OK)), None)
+                _require(executable is not None)
+                worker = ("import os,resource as r,sys\n"
+                          "for key,n in [(r.RLIMIT_CPU,8),(r.RLIMIT_CORE,0),(r.RLIMIT_FSIZE,int(sys.argv[1])),"
+                          "(r.RLIMIT_STACK,8388608)]:\n"
+                          "    cap=r.getrlimit(key)[1]\n"
+                          "    lim=n if cap==r.RLIM_INFINITY else min(cap,n)\n"
+                          "    r.setrlimit(key,(lim,lim))\n"
+                          "cap=r.getrlimit(r.RLIMIT_AS)[1]\n"
+                          "lim=536870912 if cap==r.RLIM_INFINITY else min(cap,536870912)\n"
+                          "try:\n"
+                          "    r.setrlimit(r.RLIMIT_AS,(lim,lim))\n"
+                          "except (ValueError, OSError):\n"
+                          "    raise SystemExit(78)\n"
+                          "import mmap,errno\n"
+                          "try: mapping=mmap.mmap(-1,536870912+4096,access=mmap.ACCESS_WRITE)\n"
+                          "except OSError as exc:\n"
+                          "    if exc.errno!=errno.ENOMEM: raise\n"
+                          "else:\n"
+                          "    mapping.close()\n"
+                          "    raise SystemExit(78)\n"
+                          "os.execv(sys.argv[2],sys.argv[2:])")
+                flags = [x.replace('/proc/self/fd/', '/dev/fd/') for x in command[command.index('--')+2:]]
+                command = [sys.executable, '-ISB', '-c', worker, str(limit), executable, *flags]
+            try:
+                subprocess.run(command, stdin=source, stdout=output, stderr=errors, timeout=10,
+                               check=True, env={'LC_ALL': 'C', 'MALLOC_ARENA_MAX': '1', 'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'})
+            except subprocess.CalledProcessError as ex:
+                if sys.platform == 'darwin' and ex.returncode == 78:
+                    raise VisionError('Darwin 512 MiB memory ceiling unavailable') from None
+                raise
             _require(os.fstat(errors.fileno()).st_size == 0)
             _require(0 < os.fstat(output.fileno()).st_size <= limit)
             output.seek(0)
             return output.read(limit)
+    except VisionError:
+        raise
     except (AttributeError, ImportError, OSError, subprocess.SubprocessError):
         raise VisionError('MP4 processing unavailable or rejected') from None
 
@@ -136,6 +175,10 @@ def _probe(raw, sound):
 def prepare(raw, sound, *, extract=False):
     """Return (MP4 bytes, ()) or (ordered PNG data URIs, source presentation ms)."""
     _container(raw)
+    if sys.platform == 'darwin':
+        raise VisionError('Darwin 512 MiB memory ceiling unavailable')
+    if sys.platform != 'linux':
+        raise VisionError('MP4 requires a bounded Linux decoder')
     _require(type(sound) is bool)
     try:
         w, h, times = _probe(raw, sound)
@@ -143,7 +186,7 @@ def prepare(raw, sound, *, extract=False):
             # Drop container/stream tags and chapters, not codec-level side data.
             args = ['-map', '0:v:0'] + (['-map', '0:a:0'] if sound else [])
             data = _run(raw, 'ffmpeg', [*args, '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1',
-                        '-c', 'copy', '-y', '-f', 'mp4', '/proc/self/fd/1'], MAX_BYTES)
+                        '-c', 'copy', '-movflags', '+faststart', '-y', '-f', 'mp4', '/proc/self/fd/1'], MAX_BYTES)
             _container(data)
             _require(_probe(data, sound) == (w, h, times))
             return data, ()

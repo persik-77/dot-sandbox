@@ -2,6 +2,21 @@
 import json, os, re, subprocess, sys, time
 
 
+def json_run(args):
+    """Keep the validator in front of both spellings of --pure run."""
+    args=list(args)
+    pos=int(args[:1]==['--pure'])
+    if args[pos:pos+1]!=['run']:return None
+    options=args[pos+1:args.index('--') if '--' in args else None]
+    if '--format=json' not in options and ('--format','json') not in zip(options,options[1:]):return None
+    # 1.15.12 otherwise makes a separate title request on the same serialized
+    # provider, with no stdout step. Don't change a supplied title or session.
+    reserved={'--title','--session','--continue','--fork','--attach','-s','-c'}
+    if not any(a.partition('=')[0] in reserved or a.startswith('-s') for a in options):
+        args[pos+1:pos+1]=['--title','Dot']
+    return args
+
+
 def identifier(value):
     return isinstance(value,str) and re.fullmatch(r'[a-zA-Z0-9_-]{1,256}',value)
 

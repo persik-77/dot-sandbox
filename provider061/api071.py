@@ -94,7 +94,16 @@ class Receipts:
 def private_key(path):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
         info = os.fstat(f.fileno())
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
+        if os.name == 'nt':
+            import sys
+            from pathlib import Path as _Path
+            sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+            from windows.win_os import private_ok
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 512
+                    or not private_ok(_Path(path).parent) or not private_ok(_Path(path))
+                    or not os.path.samestat(info,_Path(path).lstat())):
+                raise ValueError('private key required')
+        elif (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
                 info.st_nlink != 1 or info.st_mode & 0o077 or info.st_size > 512):
             raise ValueError('private key required')
         value = f.read(513).decode('ascii').strip()
