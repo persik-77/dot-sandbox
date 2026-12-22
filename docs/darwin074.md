@@ -1,6 +1,6 @@
-# macOS Preview — Dot Sandbox 0.7.4
+# macOS Preview — Dot Sandbox 0.8.0
 
-For Apple Silicon Macs, use the [full 0.7.4 source](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.4). This preview does not support MP4 decoding. If a hard memory limit is unavailable, the document worker accepts CSV, TSV, TXT and Markdown up to 64 KiB. Use Linux for isolated Native MCP workers.
+For Apple Silicon Macs, use the [full 0.8.0 source](https://github.com/persik-77/dot-sandbox/releases/tag/v0.8.0). This preview does not support MP4 decoding. If a hard memory limit is unavailable, the document worker accepts CSV, TSV, TXT and Markdown up to 64 KiB. Use Linux for isolated Native MCP workers.
 
 ## Clean setup
 

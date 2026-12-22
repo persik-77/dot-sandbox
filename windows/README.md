@@ -1,6 +1,6 @@
-# Windows Preview — Dot Sandbox 0.7.4
+# Windows Preview — Dot Sandbox 0.8.0
 
-Use the Windows Provider preview from the [full 0.7.4 source](https://github.com/persik-77/dot-sandbox/releases/tag/v0.7.4), not the Linux Core updater ZIP. The preview covers Provider setup and profile handling. Windows Server 2022 testing does not certify Windows 11 Home or Pro. Native MCP workers and MP4 decoding require Linux.
+Use the Windows Provider preview from the [full 0.8.0 source](https://github.com/persik-77/dot-sandbox/releases/tag/v0.8.0), not the Linux Core updater ZIP. The preview covers Provider setup and profile handling. Windows Server 2022 testing does not certify Windows 11 Home or Pro. Native MCP workers and MP4 decoding require Linux.
 
 ## Install
 
