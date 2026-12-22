@@ -1,4 +1,4 @@
-# Windows launcher for Dot Sandbox 0.7.4 OS port. Compatible with PowerShell 5.1 and 7.
+# Windows launcher for Dot Sandbox 0.8.0 OS port. Compatible with PowerShell 5.1 and 7.
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $cli = Join-Path $here 'windows\cli.py'

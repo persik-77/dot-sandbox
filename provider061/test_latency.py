@@ -17,6 +17,36 @@ def first(text):
                           dict(role='user',content=text)])
 
 
+class CurrentHermes(unittest.TestCase):
+    def test_large_combined_envelope(self):
+        import json
+        schema = {'type':'object','properties':{'description':{'type':'string'}},'required':['description']}
+        tools = {f'tool{i}':dict(name=f'tool{i}',parameters=schema,description='x'*1200) for i in range(18)}
+        messages = [dict(role='system',content='a'*23500),dict(role='user',content='read')]
+        report = {}
+        raw = server.browser_prompt('',dict(messages=messages,tools=tools),report)
+        self.assertLessEqual(server.browser_units(raw),45000)
+        self.assertEqual(json.loads(raw)['messages'],messages)
+        self.assertEqual(set(json.loads(raw)['tools']),set(tools))
+        for name, spec in json.loads(raw)['tools'].items():
+            self.assertEqual(spec['parameters'],schema)
+            self.assertEqual(tools[name]['description'],'x'*1200)
+        self.assertTrue(report['tool_descriptions_omitted'])
+
+    def test_default_soul(self):
+        b = first('Ку')
+        b['messages'][0]['content'] = 'You are Hermes Agent, built by Nous Research. Be direct: match the length of your reply to the weight of the ask — a one-line question gets a one-line answer.'
+        self.assertEqual(auto073.quick(b)['messages'], [b['messages'][1]])
+        for extra in (dict(tools=[{'type':'function'}]), dict(model='gpt-6.2-astra')):
+            request = b | extra
+            self.assertIs(auto073.quick(request), request)
+        b['messages'][1]['content'] = 'Ку, расскажи про проект'
+        self.assertIs(auto073.quick(b), b)
+        b['messages'][1]['content'] = 'Ку'
+        b['messages'][0]['content'] = 'You are Hermes Agent, built by Nous Research. Custom instructions.'
+        self.assertIs(auto073.quick(b), b)
+
+
 class Route(AioHTTPTestCase):
     async def get_application(self):
         tmp=tempfile.TemporaryDirectory()

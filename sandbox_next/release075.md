@@ -1,0 +1,24 @@
+# 0.7.5 candidate: try the Playground without opening a project
+
+**Private candidate, not a release.** The supplied baseline is labeled public main `570b157`. This addition is an optional Python 3.11+ guide. It installs nothing, changes no profile and does not run on startup. It uses standard-library code and invented data. You do not need an account, token, project, provider or owner approval.
+
+## Five-minute Playground
+
+For a host-side offline trial, put only `guides.py` and `test_guides.py` together in a fresh private directory. Use a trusted Python 3.11+ interpreter; do not put project code on its import path. In the examples below the working directory is that directory. Use `-B` to avoid bytecode cache files. The commands below are instructions for an independent tester, not a record that tests passed.
+
+1. **Look at the scope.** Run `python3 -B guides.py tutorial 1`. The invented owner has named one actor, one task, one project revision and one path, `examples/greeting.py`. The in-memory fixture permits no commands or network. Its 60-second lifetime is illustrated with a fixed UTC timestamp; the guide never waits or reads the clock.
+2. **Predict a rejection.** Before running `python3 -B guides.py tutorial 2`, guess whether a read of `notes.txt` matches. Expect `DENY_SCOPE`. A read of the same path in another project gives `DENY_BINDING`: access to a second project would require its own read-only grant. Expiry is exclusive. Unknown controls and revoked grants give distinct refusals. `FIXTURE_MATCH` means an example matched, not that anybody has access.
+3. **Read the change.** Run `python3 -B guides.py tutorial 3`. Compare the line with “Hello” to the one with “Hello, Playground!”. Only a dictionary copy was changed. The displayed hashes identify the two texts, not a tested or approved patch. The diff stays **UNVERIFIED**; its tests are **NOT_RUN**. Nothing writes the file named in the display.
+4. **Stop.** Run `python3 -B guides.py tutorial 4`. There is nothing to apply, clean up or revoke. The fixture's stop case is not evidence that real revocation persists across restarts.
+
+Run `python3 -B guides.py demo` to print all four chapters without prompts. For a reproducible transcript, run `python3 -B guides.py demo --json` twice: with the same driver the UTF-8 output should be identical. Look for `mode=SYNTHETIC_OFFLINE`, seven named cases, `owner_approval=NONE` and `live_actions=0`. Run `python3 -B -m unittest -v test_guides` separately to test the driver. This does not verify the sample diff or a production sandbox. Any unrecognized command (including `apply`) returns status 2; no path, URL, grant or code input is accepted.
+
+## What exists in the candidate
+
+* **This addition:** a deterministic human/JSON CLI; step-by-step lessons; a machine-readable example permission preview; rejection, content binding and repeatability tests. No broker or add-on is required.
+* **Related supplied source, not used as authority here:** `preview.py` distinguishes inspecting a saved document from showing current policy or checking an independent owner decision. `registry.py`, `isolation.py` and `trusted.py` contain owner-side pieces for scoped access, isolation evidence and patch export, not permission to apply a patch. `guard.py` offers a typed, read-only command guard, not a shell. Other opt-in examples include broker-specific `windows.py` and `darwin.py`, provider continuation (`resume.py`) and a disposable lifecycle harness (`lifecycle.py`). Their presence is not integration evidence.
+* **Optional offline interoperability check:** if the host stages the exact accepted `preview.py` next to the driver in the clean directory, pipe `python3 -B guides.py preview-json | python3 -B preview.py inspect`. Expect “UNVERIFIED OFFLINE PREVIEW” and the same SHA-256 as chapter 1. The fingerprint covers sorted compact JSON in UTF-8 without its terminal output newline. Never route this fixture to `show`, `check`, a grant issuer or an approval endpoint. The fixture's “verified” control flags describe invented lesson inputs only.
+
+## Gates still open
+
+The delivered guide and optional renderer pairing have not been executed in this task. This snapshot does not establish peer identity, host confinement, sanitized manifests, real limits, persistent revocation, provider delivery or end-to-end release acceptance. In a real integration the owner supplies one scoped grant per task; the host checks its identity, current revision, operation, path and expiry against independent controls. Only explicitly authorized sanitized code belongs in an isolated copy. Keep the local sandbox default, deny missing evidence and accept a verified diff only with the exact source and independent tests. None of those gates is satisfied by the exercise. There is no tag, rollout, deployment or changed default here.

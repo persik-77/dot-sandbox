@@ -1,0 +1,13 @@
+# Dot Sandbox 0.8.0
+
+Register a local Git checkout or folder, check a proposed Python change against its original revision and review a syntax-checked diff without running the proposal. Supplied test digests are not approval. See [owner commands](sandbox_next/README.md). Use the full source distribution, not the Core updater. Trusted execution is not enabled.
+
+The Linux owner-only `run-copy` command checks original and proposed Python code in separate restricted containers against an owner-supplied output digest. The opt-in `autopilot trusted-copy` queue checks submitted replacements in sequence. It quarantines interrupted tasks on the next drain and rechecks the grant before export. See [the queue guide](sandbox_next/README.md#linux-autopilot-queue-a-single-file-fix). This is not a general-purpose Trusted broker.
+
+`projects STATE doctor` reports host prerequisites independently from runtime enforcement. An unavailable broker blocks Trusted even on a capable host.
+
+Linux VPS login now uses a temporary Cloudflare Quick Tunnel and a paired noVNC screen, or SSH forwarding. See [Provider setup](provider061/README.md) for disclosure and prerequisites. An interactive sign-in may be necessary.
+
+The opt-in fast route recognizes the current default Hermes introduction. It does not discard tools for speed. For CLI file tasks use `-t file` and a unique binding per conversation. Large tool catalogs can exceed the 45,000 UTF-16 unit Browser budget. A local tool result requires the same binding on continuation.
+
+Windows and macOS remain Preview. Native browser checks did not cover authenticated Docker workflows. Windows needs WSL2 and Docker for the Linux workflow. On macOS, sign in interactively and initialize the login keychain first. Provider latency and incremental delivery depend on the session; no live speed guarantee.

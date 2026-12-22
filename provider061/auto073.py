@@ -108,7 +108,9 @@ def quick(b):
         return b
     system,user=msgs
     if (system['role']!='system' or user['role']!='user' or not system['content'].startswith(
-            'You are Hermes Agent, an intelligent AI assistant')):
+            ('You are Hermes Agent, an intelligent AI assistant',
+             'You are Hermes Agent, built by Nous Research. Be direct: match the length of '
+             'your reply to the weight of the ask — '))):
         return b
     value=user['content']
     # TinyFish v1 has no closing tag. Only an exact, known static suffix

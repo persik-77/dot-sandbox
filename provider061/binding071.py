@@ -277,7 +277,7 @@ async def connect(driver, root):
                 print('Sign in and open only the ' + ('previously paired' if pin or url else 'fresh dedicated')
                       + ' Dot with an empty composer. Detection is automatic.', flush=True)
 
-        limit = 40 if unattended else (25 if test_origin() else 340)
+        limit = 40 if unattended else (25 if test_origin() else 940)
         await discover(driver, root, timeout=limit,
                        notify=None if unattended else prompt)
         if channel:

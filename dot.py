@@ -549,6 +549,11 @@ def main():
     if len(sys.argv) > 1:
         operation, argv = sys.argv[1], sys.argv[2:]
         try:
+            if operation in ('projects', 'permissions', 'playground'):
+                if not (FROM / 'sandbox_next' / 'cli.py').is_file():
+                    raise SetupError('Project commands require the full source distribution')
+                from sandbox_next.cli import main as next_main
+                return next_main(operation, argv)
             if operation == 'provider':
                 entry = FROM / 'provider061/setup071.py'
                 if not entry.is_file() or entry.resolve() != entry:
@@ -562,6 +567,11 @@ def main():
                     raise SetupError('Incomplete connect wizard; recover the full source archive')
                 from setup071 import main as wizard
                 return wizard([operation, *argv])
+            if operation == 'autopilot' and argv[:1] == ['trusted-copy']:
+                if not (FROM / 'sandbox_next' / 'queue_run.py').is_file():
+                    raise SetupError('Copy queue requires the full source distribution')
+                from sandbox_next.cli import main as next_main
+                return next_main('projects', argv[1:])
             if operation == 'autopilot':
                 # Keep the optional group out of every existing command's import path.
                 try:
@@ -610,9 +620,9 @@ def main():
             print('dot-sandbox: ' + (str(exc) if isinstance(exc, (ValueError, SetupError)) else type(exc).__name__),
                   file=sys.stderr)
             return 1
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Full source: projects --help | playground demo | permissions inspect')
     sub = parser.add_subparsers(dest='operation', required=True)
-    parser.add_argument('--version', action='version', version='Dot Sandbox 0.7.4')
+    parser.add_argument('--version', action='version', version='Dot Sandbox 0.8.0')
     sub.add_parser('autopilot', help='manage local Autopilot tasks')
     if (FROM/'provider061/manage.py').is_file():
         sub.add_parser('provider', help='set up and manage the local Dot API')

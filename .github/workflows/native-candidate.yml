@@ -1,0 +1,33 @@
+name: Native candidate checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run applicable native suite, reject missing tests and skips
+        shell: python
+        run: |
+          import os, sys, unittest
+          sys.path.insert(0, os.getcwd())
+          suite = unittest.defaultTestLoader
+          if sys.platform in ('win32','darwin'):
+              name = 'windows' if sys.platform == 'win32' else 'darwin'
+              tests = suite.loadTestsFromName('sandbox_next.test_' + name)
+          else:
+              tests = suite.discover('sandbox_next', top_level_dir='.')
+          result = unittest.TextTestRunner(verbosity=2).run(tests)
+          expected = 9 if sys.platform == 'linux' else 0
+          if not result.wasSuccessful() or result.testsRun <= expected or len(result.skipped) != expected:
+              raise SystemExit(1)

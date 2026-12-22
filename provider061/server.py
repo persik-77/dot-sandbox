@@ -193,8 +193,7 @@ def browser_prompt(prefix,data,report,*,exact_echo=True):
     # Only compact optional tool descriptions when complete schemas are
     # available. Keep the validation map and mandatory input untouched.
     tools=data.get('tools')
-    if (actual>limit and tools and all(isinstance(t.get('parameters'),dict) for t in tools.values())
-            and browser_units(prefix+encode_wire(dict(data,messages=[])))>limit):
+    if actual>limit and tools and all(isinstance(t.get('parameters'),dict) for t in tools.values()):
         slim={name:{k:v for k,v in spec.items() if k!='description'} for name,spec in tools.items()}
         candidate: dict=dict(data,tools=slim)
         short=prefix+encode_wire(candidate)

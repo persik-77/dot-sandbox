@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Private approval review</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; color: #20252b; background: #f3f5f7; font: 1rem/1.5 system-ui,sans-serif }
+main { width: min(100%, 48rem); margin: auto; padding: 1rem; overflow-wrap: anywhere }
+h1,h2 { line-height: 1.2 } h2 { font-size: 1.2rem }
+section { margin-block: 1rem; padding: .85rem; background: #fff; border: 1px solid #c5cbd0; border-radius: .5rem }
+dt { font-weight: bold; margin-top: .5rem } dd { margin: 0 }
+pre { margin: .4rem 0; padding: .6rem; background: #f3f5f7; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font: .9rem/1.5 ui-monospace,monospace }
+ul { padding-inline-start: 1.2rem } li { margin-block: .4rem }
+.actions { display: flex; flex-wrap: wrap; gap: .6rem }
+button { min-height: 44px; max-width: 100%; padding: .5rem .85rem; border: 1px solid #36506b; border-radius: .35rem; background: #fff; color: #14283c; font: inherit }
+button:enabled { cursor: pointer } button:disabled { color: #595f65; background: #eee; border-color: #9da2a6 }
+:focus-visible { outline: 3px solid #005eb3; outline-offset: 3px }
+[hidden] { display: none !important }
+</style>
+</head>
+<body><main>
+<h1>Review a proposed change</h1>
+<p>Review the exact patch and requested access. Choosing an option here does not apply changes or grant permission.</p>
+<p id="status" role="status" aria-live="polite" tabindex="-1">Disabled. No authenticated review is connected.</p>
+<noscript>JavaScript is required for interactive review. No decision is available.</noscript>
+<div id="review" hidden>
+<section aria-labelledby="summary"><h2 id="summary">Request and expiry</h2><dl id="details"></dl></section>
+<section aria-labelledby="scope"><h2 id="scope">Requested permissions</h2>
+<p id="operations"></p><ul id="paths" aria-label="Exact allowed paths"></ul>
+<p>Only these paths are requested. Unlisted paths are denied.</p></section>
+<section aria-labelledby="changes"><h2 id="changes">Changed files</h2><ul id="files"></ul></section>
+<section aria-labelledby="checksTitle"><h2 id="checksTitle">Checks and evidence</h2><ul id="checks"></ul></section>
+<section aria-labelledby="diffTitle"><h2 id="diffTitle">Exact diff</h2><pre id="diff" dir="ltr"></pre></section>
+</div>
+<section aria-labelledby="decisionTitle"><h2 id="decisionTitle">Your choice</h2>
+<div class="actions"><button type="button" id="deny" disabled>Deny</button><button type="button" id="approve" disabled>Approve</button></div>
+<div id="confirmPanel" hidden><p id="prompt"></p><div class="actions">
+<button type="button" id="back" disabled>Go back</button>
+<button type="button" id="confirm" aria-describedby="prompt" disabled>Continue to owner confirmation</button>
+</div></div></section>
+</main>
+<script>
+(() => {
+  "use strict";
+  const el = id => document.getElementById(id);
+  const state = el("status");
+  const buttons = ["approve", "deny", "back", "confirm"].map(el);
+  let mounted = false, phase = "off", chosen = null, deadline = 0, hash = "", canApprove = false, timer = null;
+  let offer;
+  const hex = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s) && s.length === 64;
+  const token = s => typeof s === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/.test(s) && !/\s/.test(s);
+  function need(value) { if (!value) throw new Error("Review unavailable"); }
+  function keys(value, names) {
+    return value !== null && typeof value === "object" && !Array.isArray(value) &&
+      Object.keys(value).sort().join(" ") === names.split(" ").sort().join(" ") &&
+      names.split(" ").every(k => Object.hasOwn(value, k));
+  }
+  function path(s) {
+    return typeof s === "string" && s.length > 0 && s.length <= 512 && !/\s/.test(s) &&
+      s.split("/").every(p => /^[A-Za-z0-9_.-]{1,120}$/.test(p) && p !== "." && p !== ".." && !p.endsWith("."));
+  }
+  function validList(a, f) {
+    return Array.isArray(a) && a.length >= 1 && a.length <= 128 && Array.from(a).every(f);
+  }
+  function validate(v) {
+    need(keys(v,"review fingerprint can_request_approval") && hex(v.fingerprint) && typeof v.can_request_approval === "boolean");
+    const r = v.review;
+    need(keys(r,"schema review_id core_digest grant service patch patch_sha256 files files_sha256 checks") && r.schema === "approval-miniapp/1" &&
+      token(r.review_id) && hex(r.core_digest) && token(r.service) && hex(r.files_sha256) && hex(r.patch_sha256) && typeof r.patch === "string" &&
+      r.patch.trim().length > 0 && r.patch.length <= 131072);
+    const g = r.grant;
+    need(keys(g,"owner actor project task revision expires operations paths") &&
+      [g.owner,g.actor,g.project,g.task].every(token) && g.owner !== g.actor && hex(g.revision) &&
+      Number.isSafeInteger(g.expires) && g.expires >= 0 && g.expires <= 253402300799);
+    need(validList(g.operations,x => x === "read" || x === "write") && g.operations.includes("write") &&
+      new Set(g.operations).size === g.operations.length && validList(g.paths,path) && new Set(g.paths).size === g.paths.length);
+    need(validList(r.files, f => keys(f,"path before after") && g.paths.includes(f.path) &&
+      (f.before === null || hex(f.before)) && (f.after === null || hex(f.after)) && f.before !== f.after) &&
+      new Set(r.files.map(f => f.path)).size === r.files.length);
+    need(validList(r.checks, c => keys(c,"name status suite_sha256 evidence_sha256 expected passed") && token(c.name) && hex(c.suite_sha256) &&
+      Number.isSafeInteger(c.expected) && c.expected > 0 && Number.isSafeInteger(c.passed) && c.passed >= 0 && c.passed <= c.expected &&
+      ((c.status === "pass") === (c.passed === c.expected)) &&
+      (c.status === "not_run" ? c.passed === 0 && c.evidence_sha256 === null :
+        (c.status === "pass" || c.status === "fail") && hex(c.evidence_sha256))) &&
+      new Set(r.checks.map(c => c.name)).size === r.checks.length &&
+      v.can_request_approval === r.checks.every(c => c.status === "pass"));
+  }
+  function append(tag, parent, value) {
+    const node = document.createElement(tag); node.textContent = value; parent.appendChild(node);
+  }
+  function bounded(call) {
+    let id;
+    const timeout = new Promise((_,reject) => { id = setTimeout(() => reject(new Error("Unavailable")),15000); });
+    return Promise.race([Promise.resolve().then(call),timeout]).finally(() => clearTimeout(id));
+  }
+  function render(v) {
+    const r = v.review, g = r.grant;
+    for (const [k,s] of [["Project",g.project],["Task",g.task],["Owner on grant",g.owner],["Requesting actor",g.actor],
+      ["Service under review",r.service],["Revision",g.revision],["Expires (UTC)",new Date(g.expires*1000).toISOString()],
+      ["Patch SHA-256",r.patch_sha256],["Files manifest SHA-256",r.files_sha256],["Review instance",r.review_id],["Core review SHA-256",r.core_digest],["Display fingerprint",v.fingerprint]]) {
+      append("dt", el("details"), k); append("dd", el("details"), s);
+    }
+    el("operations").textContent = "Operations: " + g.operations.join(", ");
+    for (const p of g.paths) append("li",el("paths"),p);
+    for (const f of r.files) append("li",el("files"),f.path + " | before: " + (f.before ?? "absent") + " | after: " + (f.after ?? "absent"));
+    for (const c of r.checks) append("li",el("checks"),c.name + ": " + c.status + " (" + c.passed + "/" + c.expected + ") | suite: " + c.suite_sha256 + " | report: " + (c.evidence_sha256 ?? "none"));
+    el("diff").textContent = r.patch; el("review").hidden = false;
+  }
+  function lock(message) {
+    phase = "locked"; chosen = null; hash = ""; clearInterval(timer); timer = null;
+    buttons.forEach(b => b.disabled = true); el("confirmPanel").hidden = true; state.textContent = message;
+  }
+  function fresh() {
+    if (Date.now() < deadline) return true;
+    lock("This review expired. No further choice is available."); return false;
+  }
+  function ready() {
+    if (!fresh()) return;
+    phase = "ready"; chosen = null; el("confirmPanel").hidden = true; el("back").disabled = el("confirm").disabled = true;
+    el("approve").disabled = !canApprove; el("deny").disabled = false;
+    state.textContent = canApprove ? "Ready for review." : "Approval is disabled because checks have not all passed. You may deny.";
+  }
+  for (const choice of ["deny","approve"]) el(choice).addEventListener("click", event => {
+    if (!event.isTrusted || phase !== "ready" || !fresh() || (choice === "approve" && !canApprove)) return;
+    chosen = choice; phase = "choose"; el("approve").disabled = el("deny").disabled = true;
+    el("prompt").textContent = "Continue with the choice “" + choice + "” for this exact review? The owner must confirm separately.";
+    el("confirmPanel").hidden = false; el("back").disabled = el("confirm").disabled = false; el("back").focus();
+  });
+  el("back").addEventListener("click", event => {
+    if (event.isTrusted && phase === "choose") { const old = chosen; ready(); if (phase === "ready") el(old).focus(); }
+  });
+  el("confirm").addEventListener("click", async event => {
+    if (!event.isTrusted || phase !== "choose" || !fresh()) return;
+    const body = Object.freeze({fingerprint:hash,decision:chosen});
+    lock("Waiting for the authenticated backend…"); state.focus();
+    try {
+      const result = await bounded(() => offer(body));
+      need(keys(result,"state") && result.state === "awaiting_owner_confirmation");
+      state.textContent = "Choice received for separate owner confirmation. No approval or change was performed here.";
+    } catch { state.textContent = "Outcome unknown. Do not retry; ask the owner to check the review status."; }
+  });
+  // Trusted private shell calls this explicitly with a request-scoped authenticated
+  // bridge. Opening the static file, query parameters or Telegram globals cannot enable it.
+  Object.defineProperty(window, "mountApprovalReview", {value: async function(bridge) {
+    if (mounted) return; mounted = true;
+    try {
+      need(bridge && typeof bridge.view === "function" && typeof bridge.propose === "function");
+      offer = bridge.propose.bind(bridge);
+      const v = await bounded(() => bridge.view()); validate(v);
+      render(v); hash = v.fingerprint; deadline = v.review.grant.expires * 1000; canApprove = v.can_request_approval;
+      ready(); if (phase === "ready") timer = setInterval(fresh,1000);
+    } catch { el("review").hidden = true; lock("Authenticated review unavailable. No action is available."); }
+  }});
+  document.addEventListener("visibilitychange", () => { if (phase === "ready" || phase === "choose") fresh(); });
+})();
+</script>
+</body></html>

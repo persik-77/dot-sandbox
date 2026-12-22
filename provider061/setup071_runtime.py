@@ -251,12 +251,12 @@ async def _signin(channel, mode, cancelled):
     """Worker signals L (needs owner), R (ready) or X (expired).
 
     While signing in the setup terminal owns a pipe: EOF, stop, lost browser,
-    viewer disconnect or timeout all revoke the link before API startup.
+    access lockout or timeout all revoke the link before API startup.
     """
     from provider061.display071 import viewer
     restoring = mode in ('restore', 'boot')
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + (80 if restoring else 350)
+    deadline = loop.time() + (80 if restoring else 950)
     disconnect = asyncio.Event()
 
     async def read(source):
@@ -273,7 +273,7 @@ async def _signin(channel, mode, cancelled):
 
     async def accept(link, window=None):
         nonlocal deadline
-        deadline = min(deadline, loop.time()+300)
+        deadline = min(deadline, loop.time()+(900 if window else 300))
         if cancelled() or disconnect.is_set():
             raise InterruptedError
         print(link, flush=True)
@@ -303,14 +303,14 @@ async def _signin(channel, mode, cancelled):
             if method == b'H':
                 issued = False
                 try:
-                    from provider061.login071 import Window, https_view
-                    window = Window()
+                    from provider061.phone import Phone, quick
+                    window = Phone()
                     disconnect = window.closed
                     async with asyncio.timeout(25) as setup:
-                        async with https_view(window) as link:
+                        async with quick(window) as link:
                             setup.reschedule(None)
                             issued = True
-                            deadline = min(deadline, window.expires)
+                            deadline = min(deadline, loop.time()+max(0, window.expires-time.monotonic()))
                             state = await accept(link, window)
                 except Exception:
                     if issued or cancelled():
@@ -445,7 +445,7 @@ def launch(home, port, python, *, ssh=False):
             proc.stdin.write(b'private-display\n')
         print('Checking saved session. If needed, sign in, close other Dot tabs and open only your paired '
               'Dot (a fresh chat on first use). Leave the composer empty. Automatic detection; Ctrl+C cancels.',flush=True)
-        end = time.monotonic()+375
+        end = time.monotonic()+975
         while time.monotonic()<end:
             if proc.poll() is not None:
                 break
@@ -463,15 +463,15 @@ def launch(home, port, python, *, ssh=False):
             if not interactive():
                 raise Problem('The viewer needs the foreground owner terminal.')
             if line == 'VIEW_CONNECTED':
-                print('Phone or PC connected. Waiting for sign-in and an empty Dot chat.', flush=True)
+                print('Access code accepted. Waiting for sign-in and an empty Dot chat.', flush=True)
                 continue
             if line == 'LOGIN' and not ssh:
-                consent('Allow one private Chrome view for up to five minutes? HTTPS publisher client on GitHub Pages; '
-                        'encrypted screen and input via localhost.run. Use provider login --ssh for manual forwarding.')
+                consent('Share this isolated Chrome via noVNC for up to 15 minutes? Cloudflare terminates HTTPS '
+                        'and can see the screen and input. For SSH only, cancel and use provider login --ssh.')
                 proc.stdin.write(b'H')
             elif line in ('FALLBACK','LOGIN'):
                 if line == 'FALLBACK':
-                    print('HTTPS viewer unavailable (check publisher page, SSH relay and WSS).')
+                    print('Quick Tunnel unavailable. Check cloudflared installation and outbound TCP 7844.')
                 consent('Use the separate single-use SSH fallback with manual local forwarding?')
                 proc.stdin.write(b'S')
             else:
@@ -479,11 +479,15 @@ def launch(home, port, python, *, ssh=False):
                 if match:
                     p = match[1]
                     print(f'SSH fallback only: forward local 127.0.0.1:{p} to 127.0.0.1:{p} on this host. Click Connect.')
-                elif not re.fullmatch(r'https://persik-77[.]github[.]io/dot-sandbox/provider061/viewer071[.]html#[a-z0-9][a-z0-9-]{0,62}[.](?:lhr[.]life|app[.]lhr[.]life|localhost[.]run|lhr[.]rocks):[A-Za-z0-9_-]{43}',line):
-                    raise Problem('Unexpected viewer response.')
-                print('Open once now on your PC or phone; do not share:',line,flush=True)
-                if not match:
-                    print('Waiting for browser connection. If the viewer closes before connecting, reopen the full link from this terminal, not the refreshed page. Ctrl+C cancels.', flush=True)
+                    print('Open once now on your PC or phone; do not share:',line,flush=True)
+                else:
+                    pair = re.fullmatch(r'(https://[a-z0-9-]{1,63}[.]trycloudflare[.]com) ([0-9]{10})',line)
+                    if not pair:
+                        raise Problem('Unexpected viewer response.')
+                    print('Private Chrome (15 minutes maximum). Do not share. Open on your phone:',
+                          pair[1], 'One-time access code: '+pair[2],
+                          'Keep this terminal open. If DNS is not ready, wait a few seconds. '
+                          'To reconnect, reopen the link in the same browser. Ctrl+C cancels.',sep='\n',flush=True)
         raise Problem('Sign-in expired, cancelled or unavailable. Inspect Chrome, Dot and the empty draft; run provider login.')
     except BaseException:
         if proc.poll() is None:
