@@ -1,5 +1,24 @@
 # Dot Sandbox 0.8.0
 
+Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
+
+## Verify the signed source release
+
+Download the source tarball, SHA256SUMS and SHA256SUMS.sig together. Set TRUSTED_KEY to the path of the independent, previously verified publisher PEM. Do not trust a new key just because it is beside the archive. For a subset download, verify only the selected entry:
+
+```sh
+set -eu
+openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
+test "$(grep -Ec '^[0-9a-f]{64}  dot-sandbox-v0\.8\.0-source\.tar\.gz$' SHA256SUMS)" = 1
+grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.8\.0-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
+test ! -e dot-sandbox-v0.8.0 && test ! -L dot-sandbox-v0.8.0 || exit 1
+tar -xzf dot-sandbox-v0.8.0-source.tar.gz
+cd dot-sandbox-v0.8.0
+./dot-sandbox --version
+```
+
+## Changes and limitations
+
 Register a local Git checkout or folder, check a proposed Python change against its original revision and review a syntax-checked diff without running the proposal. Supplied test digests are not approval. See [owner commands](sandbox_next/README.md). Use the full source distribution, not the Core updater. Trusted execution is not enabled.
 
 The Linux owner-only `run-copy` command checks original and proposed Python code in separate restricted containers against an owner-supplied output digest. The opt-in `autopilot trusted-copy` queue checks submitted replacements in sequence. It quarantines interrupted tasks on the next drain and rechecks the grant before export. See [the queue guide](sandbox_next/README.md#linux-autopilot-queue-a-single-file-fix). This is not a general-purpose Trusted broker.
