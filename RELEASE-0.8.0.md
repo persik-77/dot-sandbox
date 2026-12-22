@@ -2,6 +2,31 @@
 
 Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
 
+### Signing key change for 0.8.0
+
+The release key has changed. **Stop before updating** if you cannot authenticate the new fingerprint independently. This is a manual trust change, not a transition signed by the old key. Keep your previous key and installation for rollback. The SHA-256 of the exact new `public.pem` file is:
+
+`12196ff6163ec6686a2cee559e7ee0ede90fb42a71b34b003bb8893ca92b6af4`
+
+Confirm this value with the maintainer through a separate trusted channel, not just this page or the release download. Download `public.pem` into a fresh directory, then run there on Linux:
+
+```sh
+set -eu
+printf '%s  public.pem\n' '12196ff6163ec6686a2cee559e7ee0ede90fb42a71b34b003bb8893ca92b6af4' | sha256sum --strict -c -
+export TRUSTED_KEY="$PWD/public.pem"
+export TRUSTED_KEY_SHA256='12196ff6163ec6686a2cee559e7ee0ede90fb42a71b34b003bb8893ca92b6af4'
+```
+
+For an existing Linux Core installation, put `manifest.json`, `manifest.sig` and the matching `dot-sandbox-linux-ARCH.zip` in that directory (ARCH is amd64 or arm64). Use the installed launcher and the same state directory. Run the first command without `--apply` and check the version before activating:
+
+```sh
+dot-sandbox update --from-dir "$PWD" --key "$TRUSTED_KEY"
+dot-sandbox update --from-dir "$PWD" --key "$TRUSTED_KEY" --apply
+dot-sandbox --version
+```
+
+To go back, run `dot-sandbox rollback --apply` and check the version again. The Core update does not install Provider or Autopilot. For those, verify the full source below and extract it alongside the old directory. Do not overwrite your old checkout or private state.
+
 ## Verify the signed source release
 
 Download the source tarball, SHA256SUMS and SHA256SUMS.sig together. Set TRUSTED_KEY to the path of the independent, previously verified publisher PEM. Do not trust a new key just because it is beside the archive. For a subset download, verify only the selected entry:
