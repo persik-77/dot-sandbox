@@ -1,3 +1,4 @@
+import os
 import asyncio, json, hmac, hashlib, re, secrets, time, logging, inspect
 from collections import deque
 from contextlib import aclosing, asynccontextmanager, ExitStack
@@ -596,6 +597,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             report:dict=dict(api071.public_health(report,perf,MODELS),server=True,core=core,benchmark073=benchmark_capable())
             report.update(queue_length=core['queue_length'],busy=core['busy'] or report.get('busy',perf.UNKNOWN),
                           queue_source='turn_queue',pending_verification=blocked or report.get('pending_verification',perf.UNKNOWN))
+            if type(driver) is Desktop and getattr(driver,'read_fault',None):report['desktop_read_fault']=driver.read_fault
             if blocked or report['busy'] is True or report['pending_verification'] is True:report['ready']=False
             return web.json_response(report,headers={'Cache-Control':'no-store'})
         except Exception:
@@ -651,8 +653,18 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                         return err('visual consent requires UTF-8',400)
                     b=strict_json((await r.read()).decode('utf-8'))
                 else:b=await r.json(loads=strict_json)
+                original=b
+                if hermes and os.environ.get('DOT_HERMES_FAST')=='1':
+                    if auto073.session_title(b):
+                        return err('Keep the instant Hermes title; no model upgrade on this route',422)
+                    if api071.binding(r.headers) is None and not any(k in r.headers for k in (
+                            'X-Dot-Task','X-Dot-Resume','X-Dot-Benchmark','X-Dot-Visual-Input')):
+                        b=auto073.quick(b)
                 title=title_request(b,r.headers.get('X-Dot-Task'))
-                parts=prepare(b,hermes=hermes,title=title,standalone='X-Dot-Resume' not in r.headers and 'X-Dot-Task' not in r.headers)
+                standalone='X-Dot-Resume' not in r.headers and 'X-Dot-Task' not in r.headers
+                if api071.binding(r.headers) is not None and auto073.new_greeting(b):
+                    standalone=False
+                parts=prepare(b,hermes=hermes,title=title,standalone=standalone)
                 msgs,tools,fmt,model,level=parts
                 routed=b['model']==api071.AUTO_MODEL
                 direct=routed and model is None
@@ -675,7 +687,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             session=scope if binding and store and not title and not direct else None
             remote=scoped(key,type(driver).__name__,getattr(driver,'url_hash',None),getattr(driver,'url',None))
             reference=r.headers.get('X-Dot-Resume')
-            claim=[b,reference,store]
+            claim=[original,reference,store]
             description=r.headers.get('X-Dot-Visual-Input')
             if description is not None:
                 if (description!=description074.MODE or not routed or title or not binding

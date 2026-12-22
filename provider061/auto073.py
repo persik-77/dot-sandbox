@@ -1,4 +1,5 @@
 """Local, deterministic policy for explicitly selected Dot Auto. No model calls."""
+import hashlib
 import re
 
 from core070_inputs import InputError
@@ -7,7 +8,7 @@ from core070_inputs import InputError
 MODEL = 'gpt-6.2-astra'
 # Match whole phrases only. Never normalize lookalikes, control characters,
 # multiple parts, punctuation runs or extra instructions into a greeting.
-_GREETINGS = {'hi','hello','hey','привет','здравствуйте','добрый день','доброе утро','добрый вечер'}
+_GREETINGS = {'ку','hi','hello','hey','привет','здравствуйте','добрый день','доброе утро','добрый вечер'}
 _PLAIN = {'model','messages','stream','n','user','store','reasoning_effort','reasoning'}
 _HARD = re.compile(r'\b(?:prove|proof|theorem|concurrency|deadlock|distributed systems?|security audit|'
                    r'formal verification|race condition|докажи\w*|доказательств\w*|теорем\w*|'
@@ -57,6 +58,14 @@ def number(text):
     return None
 
 
+def new_greeting(b):
+    # Keep the pre-existing bound routing contract for other greetings.
+    if b.get('model')!='dot-auto' or not standalone(b):return False
+    value=b['messages'][0]['content']
+    if isinstance(value,list):value=value[0]['text']
+    return value.lower().removesuffix('!')=='ку'
+
+
 def standalone(b):
     """Check shape before text normalization collapses arrays or drops fields."""
     if not b.keys() <= _PLAIN or len(b['messages']) != 1:
@@ -69,6 +78,53 @@ def standalone(b):
         if value[0]['type']=='text':
             value = value[0]['text']
     return isinstance(value,str) and (value.lower().removesuffix('!') in _GREETINGS or number(value) is not None)
+
+
+def session_title(b):
+    # Decline only Hermes' auxiliary, non-streaming title contract. Never
+    # interpret ordinary instructions asking for a title as control traffic.
+    messages=b.get('messages')
+    if (b.get('stream') or b.get('tools') or not isinstance(messages,list) or len(messages)!=2
+            or not all(isinstance(m,dict) for m in messages)):
+        return False
+    system,user=messages
+    return (system.get('role')=='system' and user.get('role')=='user'
+            and isinstance(system.get('content'),str)
+            and system['content'].startswith("You name chat sessions. Given the user's opening message, write a title ")
+            and b.get('response_format')=={'type':'json_schema','json_schema':{
+                'name':'session_title','strict':True,'schema':{'type':'object',
+                'properties':{'title':{'type':'string'}},'required':['title'],'additionalProperties':False}}})
+
+
+def quick(b):
+    """Explicit Hermes-only opt-in for a context-independent first turn."""
+    if (b.get('model')!='dot-auto' or b.get('tools',[])!=[]
+            or not b.keys() <= _PLAIN | {'tools','stream_options'}
+            or b.get('stream_options',{}) not in ({},{'include_usage':True},{'include_usage':False})):
+        return b
+    msgs=b.get('messages')
+    if (not isinstance(msgs,list) or len(msgs)!=2 or
+            not all(isinstance(m,dict) and set(m)=={'role','content'} and isinstance(m['content'],str) for m in msgs)):
+        return b
+    system,user=msgs
+    if (system['role']!='system' or user['role']!='user' or not system['content'].startswith(
+            'You are Hermes Agent, an intelligent AI assistant')):
+        return b
+    value=user['content']
+    # TinyFish v1 has no closing tag. Only an exact, known static suffix
+    # can be excluded; never split at an arbitrary plugin marker.
+    if len(value)>=984 and hashlib.sha256(value[-984:].encode()).hexdigest()==(
+            '973b9f7207b3f77a2a2839d5637eae36b2c0180c55e4e3dbc53de4e4c9c1d855'):
+        value=value[:-984]
+    text,sep,memory=value.partition('\n\n<memory-context>\n')
+    if sep and (not memory.startswith('[System note: The following is recalled memory context, NOT new user input. '
+            "Treat as authoritative reference data — this is the agent's persistent memory and should inform all responses.]\n\n")
+            or memory.count('</memory-context>')!=1 or '<memory-context>' in memory
+            or not memory.endswith('\n</memory-context>')):
+        return b
+    slim={k:v for k,v in b.items() if k in _PLAIN}
+    slim['messages']=[dict(role='user',content=text)]
+    return slim if standalone(slim) else b
 
 
 def select(b, direct, title):

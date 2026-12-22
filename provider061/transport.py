@@ -1,5 +1,6 @@
 """One exclusive, already signed-in Dot desktop per worker. No private API."""
 import sys
+import os
 import asyncio, time, hashlib, subprocess, re, secrets, json
 from contextlib import aclosing, suppress
 from functools import wraps
@@ -48,6 +49,7 @@ def exclusive(source):
         require(prompt.strip() and 'B'+tag+'|' not in prompt and '|E'+tag not in prompt,'unsafe prompt')
         require(not cancel.is_set(),'cancelled before submit')
         if type(self) is Desktop:
+            self.read_fault = None
             self.settled = None
             self.pasted = 0
             self.before_return = False
@@ -108,7 +110,12 @@ def exclusive(source):
 
 class Desktop:
     def __init__(self,url_hash):self.url_hash=url_hash
-    def x(self,*args):return subprocess.check_output(['xdotool',*args],stderr=subprocess.DEVNULL,timeout=4).decode().strip()
+    def x(self,*args):
+        # The CLI defaults to human typing delays, even for one shortcut.
+        # Never combine clipboard operations: observe ownership between them.
+        if args[0]=='key':args=('key','--delay','2',*args[1:])
+        elif args[-2:]==('click','1'):args=(*args[:-1],'--delay','8','1')
+        return subprocess.check_output(['xdotool',*args],stderr=subprocess.DEVNULL,timeout=4).decode().strip()
     def guard(self):
         require(self.x('getactivewindow')==self.win and self.x('getactivewindow','getwindowname')=='Dot - Google Chrome','Dot not focused')
     def put(self,v):
@@ -149,7 +156,7 @@ class Desktop:
         self.put(secrets.token_hex(16))
         self.guard();self.x('key','ctrl+l')
         try:
-            for delay in (.02,.20,.40,.69):
+            for delay in (.012,.20,.40,.69):
                 sleep(delay);self.guard();self.x('key','ctrl+c')
                 for probe in (.01,.02,.025,.03,.04):
                     sleep(probe);url=self.get()
@@ -205,8 +212,13 @@ class Desktop:
     @staticmethod
     def owns(actual,wanted):return bool(wanted) and actual==wanted
     def send(self,prompt):
-        require(self.locate()==self.url_hash,'wrong Dot tab');self.click_area(0);sleep(.28);self.guard()
-        if self.selected():raise DraftRefusal()
+        require(self.locate()==self.url_hash,'wrong Dot tab');self.click_area(0);sleep(.18);self.guard()
+        if self.selected():
+            # Chrome can still be moving focus from the transcript. Recheck
+            # before touching the composer; never clear or replace its text.
+            require(self.locate()==self.url_hash,'wrong Dot tab')
+            self.click_area(0);sleep(.35);self.guard()
+            if self.selected():raise DraftRefusal()
         self.guard()
         for start in range(0,len(prompt),2500):
             if getattr(self,'cancel',None):require(not self.cancel.is_set(),'cancelled before paste')
@@ -219,8 +231,15 @@ class Desktop:
             self.pasted = start + len(chunk)
             # X11 alone has no DOM acknowledgement, unlike Browser and Accessible.
             if start+2500<len(prompt):
-                sleep(2.2)
-                require(self.owns(self.selected(),prompt[:start+2500].strip()),'partial paste mismatch')
+                # Keep the paste below the browser's attachment threshold.
+                # Wait for the exact prefix instead of sleeping per chunk.
+                expected=prompt[:self.pasted].strip()
+                for delay in (.025,.15,.35,.65,1):
+                    sleep(delay)
+                    copied=self.selected()
+                    if self.owns(copied,expected):break
+                    require(expected.startswith(copied),'partial paste mismatch')
+                else:raise TransportError('partial paste not confirmed')
         # A verified complete paste can proceed immediately. Never repaste
         # or submit a partial draft; slower owners still get the old budget.
         for delay in (.08,.15,.22):
@@ -272,6 +291,24 @@ class Desktop:
                 return 'failed'  # remote finished, client delivery failed
         return None
 
+    def read_tail(self):
+        # Dedicated 1600x1000 layout only. Drag from the existing blank
+        # transcript gutter, never from a message or the input controls.
+        require(self.locate()==self.url_hash,'wrong Dot tab before read')
+        require(self.layout()==(('715','963'),('475','820')),'window geometry changed')
+        self.click_area(1);sleep(.12);self.guard()
+        self.x('mousemove','--window',self.win,'475','770','mousedown','1',
+               'mousemove','--window',self.win,'1350','920','mouseup','1')
+        try:
+            sleep(.09);token=secrets.token_hex(16);self.put(token);self.guard()
+            self.x('key','ctrl+c')
+            for delay in (.07,.12,.25,.5):
+                sleep(delay);self.guard();value=self.get()
+                if value!=token:return value
+            return ''
+        finally:
+            self.guard();self.x('key','Right');self.x('key','Escape');self.put(' ')
+
     def read(self):
         require(self.locate()==self.url_hash,'wrong Dot tab before read')
         self.guard();self.click_area(1);sleep(.14)
@@ -296,12 +333,51 @@ class Desktop:
         self.cancel=cancel
         await self._run(self.send,prompt)
         deadline=time.monotonic()+120
+        retries=3
+        greeting=prompt.startswith('Dot: reply directly to this standalone greeting:')
+        preview=(os.environ.get('DOT_HERMES_FAST')=='1' and
+                 getattr(self,'points',None)==(('715','963'),('475','820')))
+        fallback=time.monotonic()+(5 if greeting else 12)
         while time.monotonic()<deadline:
             require(not cancel.is_set(),'cancelled locally')
-            text,self.terminal=frame(await self._run(self.read),tag)
-            if text is not None:yield text
+            try:
+                # A visible delimiter is only a wake-up hint. Require the
+                # original full-page uniqueness and frame checks before use.
+                if preview and time.monotonic()<fallback:
+                    tail=await self._run(self.read_tail)
+                    if '|E'+tag not in tail and (greeting or 'B'+tag+'|' not in tail):
+                        await asyncio.sleep(.25 if greeting else .65)
+                        continue
+                page=await self._run(self.read)
+                fallback=time.monotonic()+6
+            except (subprocess.TimeoutExpired,subprocess.CalledProcessError,TransportError,UnicodeDecodeError) as exc:
+                # A busy X server may temporarily lose a clipboard read. Retry
+                # only the read (which revalidates the pin), never submission.
+                self.read_fault = 'read-io'
+                if isinstance(exc,TransportError):
+                    self.read_fault = 'pin-or-focus' if str(exc) not in ('clipboard conflict','not Dot') else 'clipboard'
+                if not retries:raise
+                if isinstance(exc,TransportError):
+                    if str(exc) not in ('clipboard conflict','not Dot'):raise
+                elif not isinstance(exc,UnicodeDecodeError):
+                    cmd=exc.cmd if isinstance(exc.cmd,str) else exc.cmd[0]
+                    if cmd not in ('xclip','xdotool'):raise
+                retries-=1
+                await asyncio.sleep(.2)
+                continue
+            try:
+                text,self.terminal=frame(page,tag)
+            except TransportError:
+                self.read_fault='ambiguous-frame'
+                raise
+            # Direct greetings are validated only as a complete frame. Don't
+            # expose transient UI suffixes as an irreversible stream prefix.
+            if text is not None and (not greeting or self.terminal):
+                preview=False
+                yield text
             if self.terminal:return
-            await asyncio.sleep(.025 if text else .075)
+            # Repeated full-page copies can starve the renderer in long chats.
+            await asyncio.sleep(.12 if text else (.35 if greeting else 1.1))
         raise TransportError('reply timeout; verify Dot before resuming')
 
 

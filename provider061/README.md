@@ -2,6 +2,14 @@
 
 **Experimental.** The Linux existing-chat test verified Hermes text and a synthetic image follow-up using manual Astra. Auto (6.2 Sol) is a routing label, not a verified parent model. Auto rejects images without a trusted child receipt (HTTP 422 in the stock launcher); use manual Astra for the parent-description path. OpenCode 1.15.12 did not emit its first output even after the Provider completed the request. Inspect before retrying. Do not rely on incremental output. Investigating a direct stream from Dot is deferred to 0.7.4.
 
+### Faster first turns in Hermes (optional, main branch)
+
+Set `DOT_HERMES_FAST=1` in the **Provider process** environment before starting it. Use `/hermes/v1` with `dot-auto` and no tools. Remove the variable and restart the Provider to opt out. On a dedicated chat this lets a first greeting such as `Ку` or `Hello!`, or a supported expression such as `2+2`, go directly to Dot. Look for `[Dot direct]`. This is a real reply, not a local answer cache.
+
+The shortcut deliberately omits the standard Hermes system message and recognized recall/routing wrappers for these context-free inputs. Don't enable it if every greeting must follow custom instructions. Bound conversations, manual Astra, attachments, tools and ordinary questions keep their normal routing. Hermes' optional structured session-title upgrade receives a non-retryable 422 so it doesn't occupy the chat slot. The instant title stays; you may see a title warning in client logs.
+
+The Linux Desktop transport now checks each pasted prefix instead of sleeping 2.2 seconds per chunk. Keep its browser dedicated and focused. Network and model time still vary, and a single final answer is not token streaming.
+
 ### Reuse an existing Dot conversation (Linux)
 
 Use the source distribution, not the Core updater ZIP. Start with a dedicated signed-in Chrome under the same OS user, a private Provider state directory, and a single selected Dot chat. Stop other writers first. Previous messages remain part of that conversation. Do not mix unrelated projects or users in one chat.
