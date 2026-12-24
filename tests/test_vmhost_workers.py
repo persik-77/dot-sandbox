@@ -8,6 +8,8 @@ import shutil
 import subprocess as sp
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -209,6 +211,27 @@ class Workers(unittest.TestCase):
         result = workers.document(self.vm, 'json', b'{"a": "' + b'x' * 70000 + b'"}', 'auto', python=sys.executable)
         self.assertIn('x' * 1000, json.dumps(result['parts']))
         self.assertIn('error', workers.document(self.vm, 'docx', b'broken', 'auto', python=sys.executable))
+
+    def test_cancelled_document_stops_in_the_vm(self):
+        fake, began, stopped = self.folder / 'provider061', self.folder / 'began', self.folder / 'stopped'
+        fake.mkdir()
+        (fake / 'documents070.py').write_text(
+            f'def _run(ext, data, cancel, language):\n    open({str(began)!r}, "w").close()\n'
+            f'    if cancel.wait(20): open({str(stopped)!r}, "w").close()\n    raise InterruptedError\n')
+        cancel = threading.Event()
+
+        def stop():
+            while not began.exists():
+                time.sleep(.05)
+            cancel.set()
+        threading.Thread(target=stop, daemon=True).start()
+        with mock.patch.object(self.vm, 'install', return_value=str(self.folder)), \
+                self.assertRaises(InterruptedError):
+            workers.document(self.vm, 'json', b'{}', 'auto', python=sys.executable, cancel=cancel)
+        deadline = time.monotonic() + 5
+        while not stopped.exists() and time.monotonic() < deadline:
+            time.sleep(.05)
+        self.assertTrue(stopped.exists())
 
 
 class Locked(unittest.TestCase):

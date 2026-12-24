@@ -48,7 +48,7 @@ def _cancelled(cancel):
         raise InterruptedError('document extraction cancelled')
 
 
-def _guest(ext, data, language):
+def _guest(ext, data, language, cancel):
     """macOS cannot cap parser memory, so use the owner's Linux VM if one is set up."""
     root = str(Path(__file__).resolve().parents[1])
     if root not in sys.path:
@@ -63,7 +63,9 @@ def _guest(ext, data, language):
     except VMError:
         return None
     try:
-        return workers.document(vm, ext, data, language)
+        return workers.document(vm, ext, data, language, cancel=cancel)
+    except InterruptedError:
+        raise
     except (VMError, OSError):
         raise ValueError('document parser failed or resource limit exceeded') from None
 
@@ -78,7 +80,7 @@ def _finish(result):
 def _run(ext, data, cancel=None, language='auto'):
     if sys.platform == 'darwin' and (ext not in ('csv', 'tsv', 'txt', 'md') or len(data) > 65536):
         _cancelled(cancel)
-        result = _guest(ext, data, language)
+        result = _guest(ext, data, language, cancel)
         _cancelled(cancel)
         if result is not None:
             return _finish(result)
