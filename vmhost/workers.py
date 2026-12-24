@@ -23,6 +23,11 @@ except VisionError as e: r=dict(error=str(e))
 else: r=dict(urls=data,times=times) if times else dict(mp4=base64.b64encode(data).decode())
 print(json.dumps(r))
 '''
+_COMMIT = '''import json,subprocess,sys
+p=json.load(open(sys.argv[1]))
+if p.get("source_kind","git")=="git":
+    subprocess.run(["git","-C",p["source"],"log","-1","--format=%s",p["commit"]],check=True)
+'''
 
 
 def _home(guest, *parts):
@@ -72,7 +77,8 @@ def autopilot_start(guest, name, config, goal):
         transfer.relative(path)
         if os.path.lexists(root / path) or (root / path).resolve() != root / path:
             raise VMError('exists', 'A file to create already exists or is behind a link: ' + ascii(path))
-    files = _folder(root, plan['files']) if folder else selected(root, 'HEAD', plan['files'], absent=create)[1]
+    commit, files = ((None, _folder(root, plan['files'])) if folder
+                     else selected(root, 'HEAD', plan['files'], absent=create))
     for path, data, _ in files if folder else ():
         try:
             policy.scan_file(path, data)
@@ -89,7 +95,7 @@ def autopilot_start(guest, name, config, goal):
                '-c', 'user.email=sandbox@example.invalid']
         guest.run([*git, 'init', '-q', '--template='])
         guest.run([*git, 'add', '--all', '--force'])
-        guest.run([*git, 'commit', '-qm', 'Selected files'])
+        guest.run([*git, 'commit', '-qm', commit])
     guest.write([('plan.json', json.dumps(plan).encode(), False)], base + '/config')
     return autopilot(guest, ['start', name, '--config', base + '/config/plan.json', '--goal', goal, '--json'])
 
@@ -98,7 +104,13 @@ def autopilot_export(guest, key, target):
     if Path(key).name != key or not key.replace('-', '').replace('_', '').isalnum():
         raise VMError('bad_task', 'Use the task ID shown by autopilot status')
     payload = guest.run(['tar', '-C', _home(guest, 'autopilot/autopilot/exports', key), '-cf', '-', '.']).stdout
-    return transfer.unpack(payload, target)
+    commit = guest.run(['python3', '-IBc', _COMMIT, _home(guest, 'autopilot/autopilot/plans', key + '.json')]
+                       ).stdout.decode().strip()
+    names = transfer.unpack(payload, target)
+    if commit:  # result.json is sealed and names the VM's own commit, so add the owner's beside it.
+        with open(Path(target) / 'source.json', 'x', encoding='utf-8') as f:
+            json.dump(dict(source_commit=commit), f)
+    return names
 
 
 def mcp_prepare(guest, source, target, files, options):
