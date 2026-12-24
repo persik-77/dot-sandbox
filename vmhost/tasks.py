@@ -6,6 +6,8 @@ import re
 import secrets
 import subprocess as sp
 
+import policy
+
 from . import VMError, transfer
 from .guest import STATE, task_id
 
@@ -28,7 +30,12 @@ def selected(repo, revision, names):
         fields = head.split()
         if path != name.encode() or len(fields) != 3 or fields[0] not in (b'100644', b'100755'):
             raise VMError('git', 'Select regular committed files only: ' + ascii(name))
-        files.append((name, git('cat-file', 'blob', fields[2].decode()), fields[0] == b'100755'))
+        data = git('cat-file', 'blob', fields[2].decode())
+        try:
+            policy.scan_file(name, data)
+        except ValueError as exc:
+            raise VMError('secret', f'Not copied to the VM: {ascii(name)}: {exc}') from None
+        files.append((name, data, fields[0] == b'100755'))
     return commit, files
 
 
