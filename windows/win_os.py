@@ -209,7 +209,8 @@ foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {
 if (-not $valid) { exit 1 }
 """
     shell = _powershell()
-    child = dict(os.environ)
+    # PowerShell 7 exports a module path that stops Windows PowerShell from loading Get-Acl.
+    child = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}
     child.setdefault('SystemRoot', r'C:\Windows')
     child['DOT_ACL_CHECK'] = str(Path(path).absolute())
     result = subprocess.run([str(shell), '-NoProfile', '-NonInteractive', '-Command', script],
