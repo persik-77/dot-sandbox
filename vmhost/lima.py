@@ -11,6 +11,9 @@ PATHS = ('/opt/homebrew/bin/limactl', '/usr/local/bin/limactl', '/opt/local/bin/
 
 class Backend:
     name = NAME
+    create_failed = (f'Lima could not start the new VM, so it is unusable. Its logs are in ~/.lima/{NAME}. Lima needs '
+                     f'hardware virtualization: "sysctl kern.hv_support" should print 1. To try again, run: '
+                     f'limactl delete -f {NAME}, then: dot-sandbox vm setup --yes')
 
     def __init__(self):
         # Fixed locations: a limactl from the current folder or PATH must never win.

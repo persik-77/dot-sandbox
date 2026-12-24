@@ -74,8 +74,14 @@ def run(guest, *, yes, wsl):
         print('Nothing was changed. Run again with --yes to continue.')
         return 2
     if guest.backend.version() is None:
-        for command in guest.backend.create():
-            show(command)
+        try:
+            for command in guest.backend.create():
+                show(command)
+        except VMError:
+            hint = getattr(guest.backend, 'create_failed', None)
+            if hint and guest.backend.version() is not None:
+                raise VMError('setup', hint) from None
+            raise
     guest.backend.check()
     provision(guest, wsl=wsl)
     facts = guest.probe()

@@ -43,6 +43,13 @@ class Wsl(unittest.TestCase):
 
 
 class Lima(unittest.TestCase):
+    def test_failed_creation_explains_how_to_start_over(self):
+        box = guest.Guest(lima.Backend())
+        with mock.patch('vmhost.setup.sp.call', return_value=1), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(box.backend, 'version', side_effect=[None, 1]), \
+                self.assertRaisesRegex(VMError, 'limactl delete -f dot-sandbox'):
+            setup.run(box, yes=True, wsl=False)
+
     def check(self, *rows):
         out = '\n'.join(map(json.dumps, rows)).encode()
         with mock.patch('vmhost.lima.sp.run', return_value=sp.CompletedProcess([], 0, out, b'')):
