@@ -29,6 +29,7 @@ class Distribution(unittest.TestCase):
         self.assertIn(f'\n## {version} (', (ROOT/'CHANGELOG.md').read_text())
         text = (ROOT/'README.md').read_text()
         self.assertIn(f'tar -xzf {archive}\ncd {prefix}\n', text)
+        self.assertIn(archive.replace('.tar.gz', '').replace('.', r'\.') + r'\.tar\.gz$', text)
         self.assertNotRegex(text, r'[\u0400-\u04ff]')
         self.assertIn('Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.', text)
 
