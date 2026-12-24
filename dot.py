@@ -632,7 +632,7 @@ def main():
     prep.add_argument('repo', type=Path)
     prep.add_argument('target', type=Path)
     prep.add_argument('--revision', default='HEAD')
-    prep.add_argument('--source-commit', help=argparse.SUPPRESS)  # Set by vmhost: the owner's commit.
+    prep.add_argument('--from-commit', help=argparse.SUPPRESS)  # Set by vmhost: the owner's commit.
     prep.add_argument('--include', action='append', required=True)
     prep.add_argument('--check-include', action='append', default=[], help='copy a committed test file for export only')
     prep.add_argument('--task', required=True)
@@ -682,14 +682,14 @@ def main():
             if not a.check.strip():
                 raise SetupError('Provide a nonempty check command')
             repo = a.repo.resolve(strict=True)
-            if a.source_commit is not None and not OID.fullmatch(a.source_commit):
+            if a.from_commit is not None and not OID.fullmatch(a.from_commit):
                 raise SetupError('Invalid source commit')
             commit, blobs = source_files(repo, a.revision, a.include)
             checks = source_files(repo, commit, a.check_include)[1] if a.check_include else ()
             scopes = ({'editable': scope_list(a.edit, clean_path, a.check_include),
                        'new': scope_list(a.new, clean_path, a.check_include)}
                       if a.scoped or a.edit or a.new else None)
-            stage(a.target, blobs, a.source_commit or commit, a.task, a.check, operator_gid=gid, checks=checks,
+            stage(a.target, blobs, a.from_commit or commit, a.task, a.check, operator_gid=gid, checks=checks,
                   scopes=scopes, image=image, mode=a.mode)
         elif a.operation == 'demo':
             names = ('sums.py', 'test_sums.py', 'README.md')
