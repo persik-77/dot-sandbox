@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import setup071 as wizard
-import setup071_common as common
-from autopilot import setup071 as pilot
+from host_setup import wizard as wizard
+import host_setup.common as common
+from autopilot import setup_wizard as pilot
 
 
 class WizardTests(unittest.TestCase):

@@ -17,7 +17,7 @@ if str(HERE.parent) not in sys.path:
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import core
-from setup071_common import Problem, checked, consent, host, local_package, packages, private_bytes
+from host_setup.common import Problem, checked, consent, host, local_package, packages, private_bytes
 if __name__ == '__main__':
     try:
         local_package('provider061')

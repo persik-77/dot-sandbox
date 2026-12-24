@@ -99,7 +99,7 @@ class ReleasePack(unittest.TestCase):
         old.mkdir()
         env = dict(PATH=os.environ['PATH'], HOME=str(self.root), DOT_HOME=str(self.root/'home'),
                    GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='')
-        for name in sorted(updater.core_files() - {'security071.py','security071_mcp.py'}):
+        for name in sorted(updater.core_files() - {'host_setup/file_review.py','host_setup/mcp_task.py'}):
             path = old/name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(subprocess.check_output(['git','--no-replace-objects','show',rev+':'+name],
@@ -134,7 +134,7 @@ class ReleasePack(unittest.TestCase):
         self.assertEqual({p.relative_to(new).as_posix() for p in new.rglob('*') if p.is_file()},pack.FILES)
         # No missing imports and no reliance on source-only shims, even if a
         # foreign module with the same name is present on the search path.
-        for name in ('security071','security071_mcp'):
+        for name in ('file_review','mcp_task'):
             (self.root/(name+'.py')).write_text('raise AssertionError("outside Core")')
         run('-c', '''
 import sys, pathlib
@@ -186,7 +186,7 @@ with patch('builtins.input',side_effect=['1','y','1','y']), patch.object(sys.std
             self.assertEqual(selector.read_bytes(),activated)
 
     def test_unbound_modules_rejected_before_extraction(self):
-        for name in ('security071.py','security071_mcp.py','connect_guide/__init__.py','other.py'):
+        for name in ('host_setup/file_review.py','host_setup/mcp_task.py','connect_guide/__init__.py','other.py'):
             data = io.BytesIO()
             with zipfile.ZipFile(data,'w') as archive:
                 archive.writestr('dot.py',b'pass')

@@ -364,7 +364,7 @@ def _run(db, directory, tid, share=False):
                 [goal_parser.parse_goal(goal).goal_digest])
         policy.scan(goal.encode())
         if share:
-            from security071 import review_blobs
+            from host_setup.file_review import review_blobs
             require(sys.stdin.isatty() and sys.stdout.isatty())
             print('Direct Dot task:', tid, 'goal:', json.dumps(goal), 'create:', json.dumps(plan['create']))
             reviewed = review_blobs(plan['source'], original, required=plan['files'], profile='autopilot',

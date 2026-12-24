@@ -81,7 +81,7 @@ def _parser():
                      description="Manage local tasks. Direct sharing requires an explicit single-task grant.")
     parser.add_argument("--json", action="store_true", help="print one JSON object")
     actions = parser.add_subparsers(dest="action", required=True)
-    if (Path(__file__).resolve().parent/'setup071.py').is_file():
+    if (Path(__file__).resolve().parent/'setup_wizard.py').is_file():
         actions.add_parser('setup', help='create or reopen an isolated project interactively', allow_abbrev=False)
     for action, summary in (
         ("start", "record a task for a named project"),
@@ -361,7 +361,7 @@ def main(argv: list[str]) -> int:
         if args.action == 'setup':
             if machine:
                 raise _Problem('The setup wizard requires an interactive terminal.')
-            from setup071 import main as wizard
+            from host_setup.wizard import main as wizard
             return wizard(['autopilot', 'setup'])
         result = _command(args)
         output = json.dumps(result, allow_nan=False) if args.json else _human(result)

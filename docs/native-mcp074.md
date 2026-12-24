@@ -1,6 +1,6 @@
 # Native MCP 0.7.4 — private, opt-in, Linux
 
-One owner, one reviewed disposable copy, one local client over private inherited stdio pipes, one task. Nothing listens. No browser, Provider, model, webhook, HTTP transport, credentials, Docker socket or coding-tools-mcp in this path. This is not a new default or an alias for `run.sh`. Existing profiles, remote access, security071_mcp bearer API and coding tools stay separate. Do not relay this stdio capability to multiple principals or attach it to the public bridge. `clientInfo`, a task name, and a return challenge are not authentication.
+One owner, one reviewed disposable copy, one local client over private inherited stdio pipes, one task. Nothing listens. No browser, Provider, model, webhook, HTTP transport, credentials, Docker socket or coding-tools-mcp in this path. This is not a new default or an alias for `run.sh`. Existing profiles, remote access, mcp_task bearer API and coding tools stay separate. Do not relay this stdio capability to multiple principals or attach it to the public bridge. `clientInfo`, a task name, and a return challenge are not authentication.
 
 ## Run offline
 
@@ -12,7 +12,7 @@ python3.11 -B -m unittest tests.test_native_mcp074.Wire.test_isolated_change_che
 python3.11 -B -m unittest tests.test_native_mcp074.Wire.test_owner_review_fleet_and_recovery
 ```
 
-The second command drives `smoke.Protocol` through `wire_meter.py` with the actual smoke regression, confirms a scoped read via ReadProof, checks failure before editing, tests again, runs `git apply --check` on the returned Git diff and reads back the sealed result. No edits to the input directory. The third uses the real security071 review and v2 queue with synthetic local inputs.
+The second command drives `smoke.Protocol` through `wire_meter.py` with the actual smoke regression, confirms a scoped read via ReadProof, checks failure before editing, tests again, runs `git apply --check` on the returned Git diff and reads back the sealed result. No edits to the input directory. The third uses the real file_review review and v2 queue with synthetic local inputs.
 
 ## Owner terminal and client launch
 
@@ -22,7 +22,7 @@ Choose explicit source files and a **fresh absolute** destination outside that s
 python3.11 -ISB native_mcp074/prepare.py --source "$SRC" --destination "$COPY" --task case1 --recipient offline-local --file sums.py --file test_sums.py --edit sums.py --check unittest --with-task
 ```
 
-`prepare.py` is an owner-side full-source utility. Review in a separate terminal, not the MCP stream. It pins `security071.review_snapshot` bytes, respects exclusions, and stages ordinary data, not executable modes or Git metadata. Without `--edit`, `--check`, `--with-task` there is only selected text discovery/read/search. `--with-task` prompts for one non-sensitive line and enables unverified result return. Decline or any staging error: do not launch. Never reuse a task after uncertainty.
+`prepare.py` is an owner-side full-source utility. Review in a separate terminal, not the MCP stream. It pins `file_review.review_snapshot` bytes, respects exclusions, and stages ordinary data, not executable modes or Git metadata. Without `--edit`, `--check`, `--with-task` there is only selected text discovery/read/search. `--with-task` prompts for one non-sensitive line and enables unverified result return. Decline or any staging error: do not launch. Never reuse a task after uncertainty.
 
 Configure the trusted client to spawn this argv with pipes (expand variables beforehand, never a project-defined launcher):
 

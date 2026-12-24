@@ -77,7 +77,7 @@ class LauncherPreview(unittest.TestCase):
         shutil.copyfile(SCRIPT, fixture)
         required = (
             "dot-sandbox", "dot.py", "cli040.py", "core.py", "policy.py",
-            "connect_guide.py", "security071.py",
+            "connect_guide.py", "host_setup/__init__.py", "host_setup/file_review.py",
             *(f"autopilot/{name}.py" for name in (
                 "contracts state_guards transitions db_schema db_migrations task_journal stage_attempts action_reservations task_ownership access_rules direct_config state_location goal_parser plan_format workspace_tree job_container direct_share project_runner release commands"
             ).split()),

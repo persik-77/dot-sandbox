@@ -9,11 +9,11 @@ import unittest
 from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import setup071 as wizard
+from host_setup import wizard as wizard
 import core
 import review
-import security071
-from autopilot import setup071 as pilot, project_runner, release
+from host_setup import file_review
+from autopilot import setup_wizard as pilot, project_runner, release
 from connect_guide import ReadProof
 
 
@@ -28,11 +28,11 @@ class Projects(unittest.TestCase):
         self.file = self.source/'a.py'
         self.file.write_bytes(b'print(1)\n')
         self.path = self.state/'projects071/demo.json'
-        self.security = Mock(wraps=security071.review_snapshot)
+        self.security = Mock(wraps=file_review.review_snapshot)
         self.out = io.StringIO()
         for p in (patch.dict(os.environ, HOME=temp.name, DOT_SANDBOX_AUTOPILOT_ROOT=str(self.state),
                              PATH='/usr/bin:/bin', GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1', clear=True),
-                  patch.object(security071, 'review_snapshot', self.security),
+                  patch.object(file_review, 'review_snapshot', self.security),
                   patch('builtins.input', side_effect=['1', 'y', 'y', 'y']),
                   patch('sys.stdout', self.out), patch('sys.stderr', self.out),
                   patch.object(pilot, 'host'), patch.object(pilot, 'docker'),
@@ -76,7 +76,7 @@ class Projects(unittest.TestCase):
             self.security.side_effect = [refusal]
             with self.assertRaises(wizard.Problem):
                 wizard.freeze(self.source, ['a.py'])
-        self.security.side_effect = [security071.Snapshot('different-target', 'read-only', (), (),
+        self.security.side_effect = [file_review.Snapshot('different-target', 'read-only', (), (),
                                                           (('a.py', self.file.read_bytes(), False),))]
         with self.assertRaises(wizard.Problem):
             wizard.freeze(self.source, ['a.py'])

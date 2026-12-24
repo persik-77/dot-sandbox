@@ -19,7 +19,7 @@ import time
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
-from setup071_common import local_package, Problem
+from host_setup.common import local_package, Problem
 if __name__ == '__main__':
     try:
         local_package('provider061')

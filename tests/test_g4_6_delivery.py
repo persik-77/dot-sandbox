@@ -88,7 +88,7 @@ class SourceDelivery(unittest.TestCase):
         names = launcher_names()
         shared = {"dot-sandbox", "dot.py", "cli040.py", "connect_guide.py", "core.py", "policy.py"}
         self.assertEqual(set(names) & set(core_names()), shared)
-        expected = shared | {"security071.py"} | {f"autopilot/{name}.py" for name in """
+        expected = shared | {"host_setup/__init__.py", "host_setup/file_review.py"} | {f"autopilot/{name}.py" for name in """
             contracts state_guards transitions db_schema db_migrations
             task_journal stage_attempts action_reservations task_ownership access_rules
             direct_config state_location goal_parser plan_format workspace_tree

@@ -12,8 +12,8 @@ import tomllib
 import core
 import policy
 from autopilot import goal_parser, job_container, project_runner, release
-from setup071 import describe, external, freeze, source
-from setup071_common import Problem, confirm, consent, docker, host, image, private_bytes
+from host_setup.wizard import describe, external, freeze, source
+from host_setup.common import Problem, confirm, consent, docker, host, image, private_bytes
 
 # All snippets below run ONLY under job_container in a networkless disposable container.
 _REPLACE = '''import sys,pathlib

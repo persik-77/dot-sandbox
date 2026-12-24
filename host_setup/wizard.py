@@ -18,11 +18,11 @@ import time
 import zipfile
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import core
 import policy
 import review
-from setup071_common import ROOT, Problem, atomic, checked, consent, docker, host, image, local_package, private_bytes
+from host_setup.common import ROOT, Problem, atomic, checked, consent, docker, host, image, local_package, private_bytes
 
 
 def source(path):
@@ -45,10 +45,10 @@ def freeze(root, paths, *, required=(), recipient='ChatGPT-MCP', profile='read-o
         raise Problem('Select 1–256 specific source files.')
     external(root, Path(tempfile.gettempdir()))
     try:
-        import security071
-        approved = security071.review_snapshot(root, paths, required=required, profile=profile,
+        from host_setup import file_review
+        approved = file_review.review_snapshot(root, paths, required=required, profile=profile,
                                                recipient=recipient, editable=editable, checks=checks)
-        if (not isinstance(approved, security071.Snapshot) or approved.profile != profile
+        if (not isinstance(approved, file_review.Snapshot) or approved.profile != profile
                 or approved.recipient != recipient or approved.editable != tuple(editable)
                 or approved.checks != tuple(checks) or not approved.files
                 or not (set(required) | set(editable)) <= set(approved.paths) <= set(paths)
@@ -59,7 +59,7 @@ def freeze(root, paths, *, required=(), recipient='ChatGPT-MCP', profile='read-o
             policy.scan_file(name, data)
         return tuple(sorted(approved.files))
     except ImportError:
-        raise Problem('Install the full build with security071.py before sharing.') from None
+        raise Problem('Install the full build with host_setup/file_review.py before sharing.') from None
     except (ValueError, AttributeError, TypeError):
         raise Problem('Snapshot review refused. Change the selection or task; nothing shared.') from None
 
@@ -273,7 +273,7 @@ def dispatch(argv):
         return connect(parser.parse_args(argv[1:]))
     if argv == ['autopilot', 'setup']:
         local_package('provider061')
-        from autopilot.setup071 import setup
+        from autopilot.setup_wizard import setup
         return setup()
     raise Problem('Use connect [--session NAME] [--image IMAGE] [--reconfigure] or autopilot setup.')
 

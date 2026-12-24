@@ -13,8 +13,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import review
-import security071_mcp as mcp
-from security071 import Refused
+from host_setup import mcp_task as mcp
+from host_setup.file_review import Refused
 
 
 class LocalTask(unittest.TestCase):

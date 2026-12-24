@@ -13,7 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import policy
-import security071 as security
+from host_setup import file_review as security
 
 
 MARK = b'Z' * 36

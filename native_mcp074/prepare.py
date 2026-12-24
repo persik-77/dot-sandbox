@@ -1,4 +1,4 @@
-"""Owner terminal only, never on an MCP pipe. Stage only security071-reviewed bytes."""
+"""Owner terminal only, never on an MCP pipe. Stage only file_review-reviewed bytes."""
 import argparse
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import policy
-from security071 import review_snapshot
+from host_setup.file_review import review_snapshot
 from native_mcp074.workspace import TEXT, digest, encode, identifier, path_ok, persist, require
 
 

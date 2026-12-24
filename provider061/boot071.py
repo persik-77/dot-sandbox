@@ -4,7 +4,7 @@ import os
 import re
 import subprocess as sp
 
-from setup071_common import Problem, atomic, consent, private_bytes
+from host_setup.common import Problem, atomic, consent, private_bytes
 from provider061 import binding071, setup071_runtime as runtime
 
 
