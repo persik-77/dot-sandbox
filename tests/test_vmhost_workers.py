@@ -57,6 +57,44 @@ class Consent(unittest.TestCase):
                 workers.autopilot_start(vm, 'demo', root / 'plan.json', 'goal')
             self.assertEqual((caught.exception.code, vm.mock_calls), ('secret', []))
 
+    def test_existing_create_path_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'source'
+            root.mkdir()
+            for name in ('app.py', 'taken.py'):
+                (root / name).write_text('x = 1\n')
+            git = ['git', '-C', str(root), '-c', 'user.name=x', '-c', 'user.email=fixture@example.invalid']
+            for args in (['init', '-q'], ['add', '.'], ['commit', '-qm', 'base']):
+                sp.run(git + args, check=True)
+            plan = Path(folder) / 'plan.json'
+            vm = mock.Mock()
+            for kind, present in (('folder', True), ('git', True), ('git', False)):
+                if not present:
+                    (root / 'taken.py').unlink()
+                plan.write_text(json.dumps(dict(source=str(root), source_kind=kind, files=['app.py'],
+                                                create=['taken.py'])))
+                with self.subTest(kind=kind, present=present), self.assertRaises(VMError) as caught:
+                    workers.autopilot_start(vm, 'demo', plan, 'goal')
+                self.assertEqual((caught.exception.code, vm.mock_calls), ('exists', []))
+
+    def test_selection_is_bounded_while_reading(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch('vmhost.transfer.LIMIT', 10):
+            for name in ('a', 'b'):
+                (Path(folder) / name).write_bytes(b'x' * 6)
+            self.assertEqual(len(workers._folder(folder, ['a'])), 1)
+            with self.assertRaises(VMError):
+                workers._folder(folder, ['a', 'b'])
+
+    def test_mcp_marker_cannot_choose_the_server(self):
+        with tempfile.TemporaryDirectory() as folder:
+            vm = mock.Mock()
+            vm.run.return_value.stdout = b'/home/dot\n'
+            for source in ('/tmp/evil/' + 'a' * 32, guest.STATE + '/src/../' + 'a' * 32):
+                (Path(folder) / workers.MARKER).write_text(json.dumps(dict(schema=1, id='b' * 32, source=source)))
+                with self.assertRaises(VMError):
+                    workers.mcp_serve(vm, folder)
+            vm.attach.assert_not_called()
+
 
 @unittest.skipUnless(can_run_tasks(), 'needs passwordless sudo and dot-sandbox:local')
 class Workers(unittest.TestCase):
@@ -82,25 +120,41 @@ class Workers(unittest.TestCase):
         return result.returncode
 
     def test_autopilot(self):
-        source = self.folder / 'source'
+        for kind in ('folder', 'git'):
+            with self.subTest(kind=kind):
+                self.autopilot(kind)
+
+    def autopilot(self, kind):
+        source = self.folder / kind
         source.mkdir()
         (source / 'app.py').write_text('print("old")\n')
-        plan = dict(source=str(source), source_kind='folder', files=['app.py'], editable=['app.py'],
+        git = ['git', '-C', str(source), '-c', 'user.name=x', '-c', 'user.email=fixture@example.invalid']
+        if kind == 'git':
+            for args in (['init', '-q'], ['add', '.'], ['commit', '-qm', 'base']):
+                sp.run(git + args, check=True)
+        plan = dict(source=str(source), source_kind=kind, files=['app.py'], editable=['app.py'],
                     executor=['python', '-c', 'from pathlib import Path; p=Path("app.py"); '
                                               'p.write_text(p.read_text().replace("old","new"))'],
                     regression=True, checks=[dict(id='greeting', argv=['python', 'app.py'], stdout='new\n')])
         config = self.folder / 'plan.json'
         config.write_text(json.dumps(plan))
-        code, text = self.output('autopilot', 'start', 'demo', '--config', str(config), '--goal', 'Change greeting')
+        exports = Path(workers._home(self.vm, 'autopilot/autopilot/exports'))
+        before = set(os.listdir(exports)) if exports.exists() else set()
+        code, text = self.output('autopilot', 'start', 'demo-' + kind, '--config', str(config), '--goal', 'Change it')
         self.assertEqual(code, 0, text)
         code, text = self.output('autopilot', 'run', '--all', '--json')
         self.assertEqual(code, 0, text)
         self.assertIn('COMPLETED', text)
-        exports = Path(workers._home(self.vm, 'autopilot/autopilot/exports'))
-        key, = os.listdir(exports)
-        workers.autopilot_export(self.vm, key, self.folder / 'out')
-        self.assertIn('+print("new")', (self.folder / 'out/changes.patch').read_text())
+        key, = set(os.listdir(exports)) - before
+        out = self.folder / ('out-' + kind)
+        workers.autopilot_export(self.vm, key, out)
+        self.assertIn('+print("new")', (out / 'changes.patch').read_text())
         self.assertEqual((source / 'app.py').read_text(), 'print("old")\n')
+        if kind == 'git':
+            head = sp.run(git + ['rev-parse', 'HEAD'], capture_output=True, check=True).stdout.decode().strip()
+            self.assertEqual(json.loads((out / 'source.json').read_text()), dict(source_commit=head))
+        else:
+            self.assertFalse((out / 'source.json').exists())
 
     def test_mcp(self):
         source, target = self.folder / 'source', self.folder / 'mcp'
