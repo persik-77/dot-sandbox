@@ -14,7 +14,7 @@ from .guest import STATE, task_id
 MARKER = 'vm-task.json'
 
 
-def selected(repo, revision, names):
+def selected(repo, revision, names, *, absent=()):
     """Read only the named committed files, so nothing else reaches the VM."""
     repo = Path(repo).resolve(strict=True)
     # As in dot.py: a partial clone must not contact its remote or run its helpers.
@@ -30,6 +30,9 @@ def selected(repo, revision, names):
             raise VMError('git', 'Cannot read the requested revision or file: ' + ascii(args[-1]))
         return result.stdout
     commit = git('rev-parse', '--verify', '--end-of-options', revision + '^{commit}').decode().strip()
+    for name in absent:
+        if git('ls-tree', '-z', '--full-tree', commit, '--', ':(literal)' + name):
+            raise VMError('exists', 'A file to create already exists: ' + ascii(name))
     files = []
     for name in names:
         transfer.relative(name)

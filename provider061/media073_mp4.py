@@ -172,14 +172,37 @@ def _probe(raw, sound):
     return w, h, times
 
 
+def _guest(raw, sound, extract):
+    """Decode in the owner's Linux VM, under the same limits, if one is set up."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root not in sys.path:
+        sys.path.append(root)
+    try:
+        from vmhost import VMError, cli, guest, workers
+    except ImportError:
+        return None
+    try:
+        vm = guest.Guest(cli.backend(cli.host()))
+        vm.backend.check()
+    except VMError:
+        return None
+    try:
+        return workers.mp4(vm, raw, sound, extract)
+    except (VMError, ValueError, KeyError, TypeError) as exc:
+        raise VisionError(str(exc) if getattr(exc, 'code', '') == 'media'
+                          else 'MP4 processing unavailable or rejected') from None
+
+
 def prepare(raw, sound, *, extract=False):
     """Return (MP4 bytes, ()) or (ordered PNG data URIs, source presentation ms)."""
     _container(raw)
+    _require(type(sound) is bool)
+    if sys.platform in ('darwin', 'win32') and (decoded := _guest(raw, sound, extract)) is not None:
+        return decoded
     if sys.platform == 'darwin':
         raise VisionError('Darwin 512 MiB memory ceiling unavailable')
     if sys.platform != 'linux':
         raise VisionError('MP4 requires a bounded Linux decoder')
-    _require(type(sound) is bool)
     try:
         w, h, times = _probe(raw, sound)
         if not extract:
