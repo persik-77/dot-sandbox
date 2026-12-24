@@ -1,6 +1,7 @@
 """Autopilot, native MCP and MP4 decoding through the guest."""
 import base64
 import json
+import os
 from pathlib import Path
 import secrets
 import stat
@@ -65,7 +66,13 @@ def autopilot_start(guest, name, config, goal):
     if plan.get('executor') == 'direct':
         raise VMError('unsupported', 'The direct executor needs a Linux desktop and does not run in the VM')
     folder = plan.get('source_kind', 'git') == 'folder'
-    files = _folder(plan['source'], plan['files']) if folder else selected(plan['source'], 'HEAD', plan['files'])[1]
+    # The VM sees only the selected files, so check here that new files are really new.
+    root, create = Path(plan['source']).resolve(strict=True), plan.get('create', [])
+    for path in create:
+        transfer.relative(path)
+        if os.path.lexists(root / path) or (root / path).resolve() != root / path:
+            raise VMError('exists', 'A file to create already exists or is behind a link: ' + ascii(path))
+    files = _folder(root, plan['files']) if folder else selected(root, 'HEAD', plan['files'], absent=create)[1]
     for path, data, _ in files if folder else ():
         try:
             policy.scan_file(path, data)
