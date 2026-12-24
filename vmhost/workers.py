@@ -188,7 +188,8 @@ def mp4(guest, raw, sound, extract, *, python=PYTHON):
 def document(guest, ext, data, language, *, python=PYTHON, cancel=None):
     """Return the parser's JSON, with images still in base64."""
     source = guest.install()
-    argv = guest.argv([python, '-IBc', _DOCUMENT, source + '/provider061', ext, language, str(len(data))])
+    argv = guest.argv([*LOCKED, python, '-IBc', _DOCUMENT, source + '/provider061', ext, language,
+                       str(len(data))], **PARSER)
     deadline = time.monotonic() + 60
     with tempfile.TemporaryFile() as out, sp.Popen(argv, stdin=sp.PIPE, stdout=out, stderr=sp.DEVNULL,
                                                     bufsize=0) as proc:
