@@ -331,6 +331,11 @@ def cmd_mcp():
     return 0
 
 
+def cmd_vm(argv):
+    from vmhost.cli import main as vm_main
+    return vm_main(argv)
+
+
 def cmd_demo():
     root = win_root()
     contract = sandbox.try_wsl_isolation()
@@ -403,13 +408,14 @@ def cmd_reinstall():
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
-        print("dot-sandbox [--version] preflight setup doctor provider clients sandbox autopilot autostart update uninstall watcher documents vision mcp demo reinstall")
+        print("dot-sandbox [--version] preflight setup doctor provider clients sandbox autopilot autostart update uninstall watcher documents vision mcp demo reinstall vm")
         return 0
     if argv[0] == "--version":
         return cmd_version()
     op = argv[0]
     rest = argv[1:]
     dispatch = {
+        "vm": lambda: cmd_vm(rest),
         "preflight": lambda: cmd_preflight(),
         "setup": lambda: cmd_setup(rest),
         "doctor": cmd_doctor,
