@@ -34,6 +34,16 @@ if p.get("source_kind","git")=="git":
 '''
 
 
+_DOCUMENT = '''import base64,json,sys
+sys.path.insert(0,sys.argv[1])
+import documents070
+try: r=documents070._run(sys.argv[2],sys.stdin.buffer.read(),None,sys.argv[3])
+except ValueError as e: r=dict(error=str(e))
+else: r['images']=[base64.b64encode(x).decode() for x in r['images']]
+print(json.dumps(r))
+'''
+
+
 def _home(guest, *parts):
     """Files here belong to the guest user. Autopilot and MCP refuse to trust anyone else's."""
     home = guest.run(['sh', '-c', 'umask 077; mkdir -p "$HOME/.dot-sandbox-vm"; cd "$HOME" && pwd -P'],
@@ -164,3 +174,11 @@ def mp4(guest, raw, sound, extract, *, python=PYTHON):
     if 'mp4' in result:
         return base64.b64decode(result['mp4'], validate=True), ()
     return result['urls'], tuple(result['times'])
+
+
+def document(guest, ext, data, language, *, python=PYTHON):
+    """Return the parser's JSON, with images still in base64."""
+    source = guest.install()
+    out = guest.run([python, '-IBc', _DOCUMENT, source + '/provider061', ext, language],
+                    data=data, timeout=60).stdout
+    return json.loads(out)

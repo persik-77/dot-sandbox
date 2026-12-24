@@ -48,7 +48,40 @@ def _cancelled(cancel):
         raise InterruptedError('document extraction cancelled')
 
 
+def _guest(ext, data, language):
+    """macOS cannot cap parser memory, so use the owner's Linux VM if one is set up."""
+    root = str(Path(__file__).resolve().parents[1])
+    if root not in sys.path:
+        sys.path.append(root)
+    try:
+        from vmhost import VMError, cli, guest, workers
+    except ImportError:
+        return None
+    try:
+        vm = guest.Guest(cli.backend(cli.host()))
+        vm.backend.check()
+    except VMError:
+        return None
+    try:
+        return workers.document(vm, ext, data, language)
+    except (VMError, OSError):
+        raise ValueError('document parser failed or resource limit exceeded') from None
+
+
+def _finish(result):
+    if 'error' in result:
+        raise ValueError(result['error'])
+    result['images'] = [base64.b64decode(image, validate=True) for image in result['images']]
+    return result
+
+
 def _run(ext, data, cancel=None, language='auto'):
+    if sys.platform == 'darwin' and (ext not in ('csv', 'tsv', 'txt', 'md') or len(data) > 65536):
+        _cancelled(cancel)
+        result = _guest(ext, data, language)
+        _cancelled(cancel)
+        if result is not None:
+            return _finish(result)
     # No user paths, environment secrets or in-process native parsers. Isolate PDFium
     # (not thread-safe) and bound the whole parser + OCR process group on Linux.
     args = [sys.executable, '-IB', str(Path(__file__).with_name('doc070_worker.py').resolve()),
@@ -110,11 +143,7 @@ def _run(ext, data, cancel=None, language='auto'):
     finally:
         _SLOTS.release()
     _cancelled(cancel)
-    result = json.loads(out)
-    if 'error' in result:
-        raise ValueError(result['error'])
-    result['images'] = [base64.b64decode(image, validate=True) for image in result['images']]
-    return result
+    return _finish(json.loads(out))
 
 
 def _render(filename, result, query='', limit=4, max_bytes=24 << 20):
