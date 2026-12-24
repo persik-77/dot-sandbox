@@ -69,7 +69,7 @@ def prepare(guest, repo, target, *, include, check_include=(), task, check, revi
         command = ['python3', '-IB', source + '/dot.py', 'prepare', base + '/input', base + '/task']
         for flag, names in (('--include', include), ('--check-include', check_include)):
             for name in names:
-                command += [flag, name]
+                command.append(f'{flag}={name}')
         command += ['--source-commit=' + commit, '--task=' + task, '--check=' + check, *extra]
         if gid:
             command.append(f'--operator-gid={gid}')
