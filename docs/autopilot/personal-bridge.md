@@ -85,7 +85,7 @@ deadlines and cancellation at the point of action.
 From an isolated writable copy of the merged candidate, Python 3.11+:
 
 ```sh
-python3 -B -S -m unittest -v tests.test_y9_3_personal tests.test_personal_bridge tests.test_g3_3_personal_bridge tests.review46_3_personal tests.test_g3_6_chain.DeliveryBoundary tests.test_a039 tests.test_a041
+python3 -B -S -m unittest -v tests.test_y9_3_personal tests.test_personal_bridge tests.test_g3_3_personal_bridge tests.test_review46_3_personal tests.test_g3_6_chain.DeliveryBoundary tests.test_a039 tests.test_a041
 ```
 
 The tests use temporary SQLite files, two independent connections and synthetic

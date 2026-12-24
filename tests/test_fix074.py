@@ -11,7 +11,7 @@ class Repairs(unittest.TestCase):
         kernel=Mock()
         kernel.AssignProcessToJobObject.return_value=0
         with patch.object(ctypes,'WinDLL',return_value=kernel,create=True), patch.object(ctypes,'get_last_error',return_value=5,create=True), patch.object(os,'name','nt'), patch.object(sys,'platform','win32'):
-            with self.assertRaisesRegex(OSError,'assignment refused'):d._limits()
+            with self.assertRaisesRegex(OSError,'assignment refused'):d._limits('txt')
 
     def test_taskkill(self):
         import ntboot

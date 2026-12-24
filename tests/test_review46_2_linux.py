@@ -1,7 +1,7 @@
 """A092: offline Linux launcher review. No execution of candidate code.
 
 Copy this file under tests/ in a disposable tree of the candidate. Run:
-    python3 -IB -m unittest discover -s tests -p 'review46_2*.py' -v
+    python3 -IB -m unittest discover -s tests -p 'test_review46_2*.py' -v
 
 These white-box checks cover the documented v0.4 checkout and managed
 launcher routes. If the interface changes, inspect the new contract; do
@@ -114,7 +114,8 @@ class LinuxLauncherContract(unittest.TestCase):
         self.assertIn("dot-sandbox", strings(self.checkout))
         self.assertTrue(calls(self.checkout, "shlex.quote"))
         self.assertTrue(any('"$@"' in s for s in strings(self.checkout)))
-        self.assertRegex(self.launch, r'(?m)^\s*exec .*"\$here/dot\.py" "\$@"\s*$')
+        self.assertRegex(self.launch, r'(?m)^entry=\$here/dot\.py$')
+        self.assertRegex(self.launch, r'(?m)^\s*exec .*"\$entry" "\$@"\s*$')
         updater = ast.parse(source("updater.py"))
         self.assertIn("dot.py", strings(updater))
         self.assertTrue(calls(updater, "os.execv"))

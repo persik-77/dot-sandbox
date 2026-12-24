@@ -1,7 +1,7 @@
 """A095: independent, OFFLINE contracts. No live Hermes, files, tools or network.
 
 Run in a disposable project copy, from its root:
-python3 -B -S -m unittest discover -s tests -p 'review46_4*.py' -v
+python3 -B -S -m unittest discover -s tests -p 'test_review46_4*.py' -v
 
 These tests use the product's actual schema, assembly, dialogue and policy gates.
 All external ports are narrow in-memory doubles. Passing is NOT live acceptance.

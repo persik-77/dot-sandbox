@@ -1,7 +1,7 @@
 """A095: exercise the shipped example against real offline parsing and defaults.
 
 No installed Hermes, accounts, host operations, grants or mock adapters.
-Run in a disposable copy using unittest discovery with review46_4*.py.
+Run in a disposable copy using unittest discovery with test_review46_4*.py.
 """
 import json
 from pathlib import Path

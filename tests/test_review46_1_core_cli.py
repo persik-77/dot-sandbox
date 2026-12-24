@@ -1,7 +1,7 @@
 """A091: offline legacy Core/CLI contract, independent of production command lists.
 
 Run only in an isolated disposable copy with no network or optional integrations:
-python3 -IB -S -m unittest discover -s tests -p 'review46_1*.py' -v
+python3 -IB -S -m unittest discover -s tests -p 'test_review46_1*.py' -v
 The work tree must be writable for scratch directories. No live-service verdict.
 """
 import importlib.util

@@ -2,15 +2,15 @@
 
 No listener, real credential, browser, installation, SDK or live client. The
 backend is a recording fixture; this file never authorizes or sends a reply.
-Run from an isolated project copy with the two original review46_3_*.py files:
-    python3 -B -S -m unittest discover -s tests -p 'review46_3*.py' -v
+Run from an isolated project copy with the two original test_review46_3_*.py files:
+    python3 -B -S -m unittest discover -s tests -p 'test_review46_3*.py' -v
 """
 import hashlib
 import json
 import unittest
 
 from bridge import Reply, Session, create_bridge
-import review46_3_public as consumer
+import test_review46_3_public as consumer
 
 
 CHAT = "/v1/chat/completions"

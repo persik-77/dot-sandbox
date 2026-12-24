@@ -16,7 +16,7 @@ class PackPrivacy(unittest.TestCase):
     def setUp(self):
         self.rev = "a" * 40
         self.blobs = {name: b"# benign\n" for name in pack.FILES}
-        self.blobs["dot.py"] += f"# Dot Sandbox {pack.VERSION}\n".encode()
+        self.blobs["dot.py"] += f"# version='Dot Sandbox {pack.VERSION}'\n".encode()
         self.tree = sorted(self.blobs)
         self.enterContext(patch.object(pack, "git", side_effect=self.git))
 
