@@ -9,6 +9,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -85,6 +86,51 @@ class Command(unittest.TestCase):
         self.assertEqual(result.stdout, json.dumps(values).encode() + b'\0\r\n\xff')
 
 
+class Selected(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.repo = Path(folder.name) / 'repo'
+        self.repo.mkdir()
+        self.git('init', '-q')
+
+    def git(self, *args):
+        sp.run(['git', '-C', str(self.repo), '-c', 'user.name=x', '-c', 'user.email=fixture@example.invalid',
+                *args], check=True, capture_output=True)
+
+    def test_secrets_stop_before_the_vm(self):
+        (self.repo / 'app.py').write_text('key = "' + 'ghp_' + 'a1B2' * 9 + '"\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'base')
+        vm = mock.Mock()
+        with self.assertRaises(VMError) as caught:
+            tasks.prepare(vm, self.repo, self.repo / 'task', include=['app.py'], task='x', check='true')
+        self.assertEqual(caught.exception.code, 'secret')
+        self.assertEqual(vm.mock_calls, [])
+
+    def test_partial_clone_does_not_fetch(self):
+        (self.repo / 'app.py').write_text('x = 1\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'base')
+        self.git('config', 'uploadpack.allowFilter', 'true')
+        clone = self.repo.with_name('clone')
+        sp.run(['git', 'clone', '-q', '--no-checkout', '--filter=blob:none', self.repo.as_uri(), str(clone)],
+               check=True, capture_output=True)
+        with self.assertRaises(VMError):
+            tasks.selected(clone, 'HEAD', ['app.py'])
+        sp.run(['git', '-C', str(clone), 'show', 'HEAD:app.py'], check=True, capture_output=True)
+        self.assertEqual(tasks.selected(clone, 'HEAD', ['app.py'])[1], [('app.py', b'x = 1\n', False)])
+
+
+@unittest.skipUnless(os.name == 'nt', 'needs cmd.exe')
+class Launcher(unittest.TestCase):
+    def test_exit_code(self):
+        env = {k: v for k, v in os.environ.items() if k.upper() != 'ERRORLEVEL'}
+        code = sp.run(['cmd', '/d', '/c', str(ROOT / 'dot-sandbox.cmd'), 'vm', 'no-such-command'],
+                      capture_output=True, env=env).returncode
+        self.assertEqual(code, 2)
+
+
 def can_run_tasks():
     try:
         return (sys.platform == 'linux' and shutil.which('docker') is not None
@@ -100,12 +146,13 @@ class Task(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             repo, target = Path(folder) / 'repo', Path(folder) / 'task'
             shutil.copytree(ROOT / 'examples/demo', repo)
+            (repo / '-notes.md').write_text('notes')
             (repo / 'private.txt').write_text('not selected')
             git = ['git', '-C', str(repo), '-c', 'user.name=x', '-c', 'user.email=fixture@example.invalid']
             for args in (['init', '-q'], ['add', '.'], ['commit', '-qm', 'base']):
                 sp.run(git + args, check=True)
             vm = guest.Guest(Local())
-            self.assertEqual(cli.main(['prepare', str(repo), str(target), '--include', 'sums.py',
+            self.assertEqual(cli.main(['prepare', str(repo), str(target), '--include', 'sums.py', '--include=-notes.md',
                                        '--check-include', 'test_sums.py', '--task', 'Fix "sums" $now',
                                        '--check', 'PYTHONPATH=. python -B -m unittest discover -s /checks -v'],
                                       name='macos', guest=vm), 0)
@@ -118,7 +165,9 @@ class Task(unittest.TestCase):
             out, code, text = tasks.export(vm, target)
             self.assertEqual(code, 0, text)
             sp.run(git + ['apply', '--check', str(out / 'changes.patch')], check=True)
-            self.assertEqual(json.loads((out / 'result.json').read_text())['test_exit'], 0)
+            receipt = json.loads((out / 'result.json').read_text())
+            head = sp.run(git + ['rev-parse', 'HEAD'], capture_output=True, check=True).stdout.decode().strip()
+            self.assertEqual((receipt['test_exit'], receipt['source_commit']), (0, head))
             tasks.remove(vm, target)
             self.assertTrue((out / 'changes.patch').is_file())
 
