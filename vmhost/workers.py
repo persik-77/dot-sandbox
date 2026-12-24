@@ -32,7 +32,7 @@ def _home(guest, *parts):
 
 
 def _folder(root, names):
-    root, files = Path(root).resolve(strict=True), []
+    root, files, left = Path(root).resolve(strict=True), [], transfer.LIMIT
     for name in names:
         transfer.relative(name)
         path = root
@@ -43,7 +43,12 @@ def _folder(root, names):
                 raise VMError('link', 'Links are not copied: ' + ascii(name))
         if not stat.S_ISREG(info.st_mode):
             raise VMError('file', 'Select regular files only: ' + ascii(name))
-        files.append((name, path.read_bytes(), False))
+        with path.open('rb') as f:
+            data = f.read(left + 1)
+        left -= len(data)
+        if left < 0:
+            raise VMError('transfer', 'The selected files exceed 64 MiB')
+        files.append((name, data, False))
     return files
 
 
