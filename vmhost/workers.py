@@ -5,6 +5,10 @@ import os
 from pathlib import Path
 import secrets
 import stat
+import subprocess as sp
+import tempfile
+import threading
+import time
 
 import policy
 
@@ -31,6 +35,21 @@ _COMMIT = '''import json,subprocess,sys
 p=json.load(open(sys.argv[1]))
 if p.get("source_kind","git")=="git":
     subprocess.run(["git","-C",p["source"],"log","-1","--format=%s",p["commit"]],check=True)
+'''
+
+
+# The host keeps stdin open while it waits. End of input means it gave up, so stop the parser.
+_DOCUMENT = '''import base64,json,os,sys,threading
+sys.path.insert(0,sys.argv[1])
+import documents070
+data=sys.stdin.buffer.read(int(sys.argv[4]))
+gone=threading.Event()
+threading.Thread(target=lambda:(os.read(0,1),gone.set()),daemon=True).start()
+try: r=documents070._run(sys.argv[2],data,gone,sys.argv[3])
+except InterruptedError: sys.exit(1)
+except ValueError as e: r=dict(error=str(e))
+else: r['images']=[base64.b64encode(x).decode() for x in r['images']]
+print(json.dumps(r))
 '''
 
 
@@ -164,3 +183,43 @@ def mp4(guest, raw, sound, extract, *, python=PYTHON):
     if 'mp4' in result:
         return base64.b64decode(result['mp4'], validate=True), ()
     return result['urls'], tuple(result['times'])
+
+
+def document(guest, ext, data, language, *, python=PYTHON, cancel=None):
+    """Return the parser's JSON, with images still in base64."""
+    source = guest.install()
+    argv = guest.argv([*LOCKED, python, '-IBc', _DOCUMENT, source + '/provider061', ext, language,
+                       str(len(data))], **PARSER)
+    deadline = time.monotonic() + 60
+    with tempfile.TemporaryFile() as out, sp.Popen(argv, stdin=sp.PIPE, stdout=out, stderr=sp.DEVNULL,
+                                                    bufsize=0) as proc:
+        def send():
+            try:
+                left = memoryview(data)
+                while left:
+                    left = left[proc.stdin.write(left):]
+            except OSError:
+                pass  # The exit code reports the failure.
+        sender = threading.Thread(target=send, daemon=True)
+        sender.start()
+        try:
+            while proc.poll() is None:
+                if cancel is not None and cancel.is_set():
+                    raise InterruptedError('document extraction cancelled')
+                if time.monotonic() > deadline:
+                    raise VMError('timeout', 'The VM did not answer in time')
+                time.sleep(.05)
+        finally:
+            if proc.poll() is None and not sender.is_alive():
+                proc.stdin.close()  # Killing the client alone would leave the parser running in the VM.
+                try:
+                    proc.wait(3)
+                except sp.TimeoutExpired:
+                    pass
+            if proc.poll() is None:
+                proc.kill()
+            sender.join()
+        if proc.returncode:
+            raise VMError('guest_failed', 'The document parser failed in the VM')
+        out.seek(0)
+        return json.loads(out.read())

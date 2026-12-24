@@ -8,13 +8,15 @@ import shutil
 import subprocess as sp
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tests.test_vmhost import Local, can_run_tasks
-from vmhost import VMError, cli, guest, setup, workers, wsl
+from vmhost import VMError, cli, guest, lima, setup, workers, wsl
 
 
 class Wsl(unittest.TestCase):
@@ -38,6 +40,30 @@ class Wsl(unittest.TestCase):
             self.assertEqual(setup.run(guest.Guest(wsl.Backend()), yes=False, wsl=True), 2)
         call.assert_not_called()
         run.assert_not_called()
+
+
+class Lima(unittest.TestCase):
+    def test_failed_creation_explains_how_to_start_over(self):
+        box = guest.Guest(lima.Backend())
+        with mock.patch('vmhost.setup.sp.call', return_value=1), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(box.backend, 'version', side_effect=[None, 1]), \
+                self.assertRaisesRegex(VMError, 'limactl delete -f dot-sandbox'):
+            setup.run(box, yes=True, wsl=False)
+
+    def check(self, *rows):
+        out = '\n'.join(map(json.dumps, rows)).encode()
+        with mock.patch('vmhost.lima.sp.run', return_value=sp.CompletedProcess([], 0, out, b'')):
+            lima.Backend().check()
+
+    def test_only_a_running_unshared_vm_is_accepted(self):
+        good = dict(name='dot-sandbox', status='Running', config=dict(mounts=[]))
+        self.check(dict(name='default', status='Running'), good)
+        for bad, code in ((dict(good, status='Stopped'), 'stopped'), (dict(good, name='default'), 'missing_vm'),
+                          (dict(good, config=dict(mounts=[dict(location='~')])), 'mounts'),
+                          (dict(name='dot-sandbox', status='Running'), 'mounts')):
+            with self.subTest(code=code), self.assertRaises(VMError) as caught:
+                self.check(bad)
+            self.assertEqual(caught.exception.code, code)
 
 
 class Consent(unittest.TestCase):
@@ -187,6 +213,32 @@ class Workers(unittest.TestCase):
         self.assertEqual((len(urls), len(times)), (6, 6))
         with self.assertRaises(VMError):
             workers.mp4(self.vm, raw[:-10], False, False, python=sys.executable)
+
+    def test_document(self):
+        result = workers.document(self.vm, 'json', b'{"a": "' + b'x' * 70000 + b'"}', 'auto', python=sys.executable)
+        self.assertIn('x' * 1000, json.dumps(result['parts']))
+        self.assertIn('error', workers.document(self.vm, 'docx', b'broken', 'auto', python=sys.executable))
+
+    def test_cancelled_document_stops_in_the_vm(self):
+        fake, began, stopped = self.folder / 'provider061', self.folder / 'began', self.folder / 'stopped'
+        fake.mkdir()
+        (fake / 'documents070.py').write_text(
+            f'def _run(ext, data, cancel, language):\n    open({str(began)!r}, "w").close()\n'
+            f'    if cancel.wait(20): open({str(stopped)!r}, "w").close()\n    raise InterruptedError\n')
+        cancel = threading.Event()
+
+        def stop():
+            while not began.exists():
+                time.sleep(.05)
+            cancel.set()
+        threading.Thread(target=stop, daemon=True).start()
+        with mock.patch.object(self.vm, 'install', return_value=str(self.folder)), \
+                self.assertRaises(InterruptedError):
+            workers.document(self.vm, 'json', b'{}', 'auto', python=sys.executable, cancel=cancel)
+        deadline = time.monotonic() + 5
+        while not stopped.exists() and time.monotonic() < deadline:
+            time.sleep(.05)
+        self.assertTrue(stopped.exists())
 
 
 class Locked(unittest.TestCase):

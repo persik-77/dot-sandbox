@@ -22,6 +22,9 @@ def backend(name):
     if name == 'windows':
         from vmhost.wsl import Backend
         return Backend()
+    if name == 'macos':
+        from vmhost.lima import Backend
+        return Backend()
     raise VMError('missing_vm', f'No Linux VM backend is available for {name} yet')
 
 
