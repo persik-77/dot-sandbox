@@ -138,7 +138,6 @@ def start(home, port, page_url=None, chrome_exe=None):
             require_unique_loopback(bound, pid=os.getpid())
             atomic_write(state.home / "instance.json", json.dumps({
                 "nonce": nonce,
-                "home": str(home.resolve()),
                 "launcher": str(Path(sys.argv[0]).resolve()),
                 "start": process_start_token(os.getpid()),
                 "pid": os.getpid(),

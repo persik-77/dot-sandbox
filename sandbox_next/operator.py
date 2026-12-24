@@ -2,7 +2,7 @@
 # A flat candidate PYTHONPATH may be examined during Python's own bootstrap.
 # In that case export primitive operators only; never initialize the candidate there.
 if __name__ == "operator":
-    from _operator import *
+    from _operator import *  # noqa: F403
 else:
     from contextlib import contextmanager
     from dataclasses import dataclass

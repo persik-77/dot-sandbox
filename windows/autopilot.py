@@ -1,7 +1,6 @@
 """Local Autopilot queue with Windows locks. CREATED is not execution."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import secrets
 import sqlite3

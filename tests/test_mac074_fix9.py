@@ -1,7 +1,7 @@
 """Darwin regressions for the memory ceiling refusal and owned foreground stop."""
 import sys
 if sys.platform == "darwin":
-    import fcntl
+    pass
 import os
 import signal
 import subprocess
@@ -86,7 +86,7 @@ class ForegroundStop(unittest.TestCase):
                 serve.wait(timeout=10)
 
     def test_foreign_lock_holder_is_not_signalled(self):
-        from darwin074.runtime import ownership, stop_foreground
+        from darwin074.runtime import stop_foreground
         home = Path(tempfile.mkdtemp(prefix='fix9-foreign-', dir='/tmp')).resolve()
         os.chmod(home, 0o700)
         child = subprocess.Popen([sys.executable, '-c',

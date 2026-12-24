@@ -12,7 +12,7 @@ from autopilot import a014, a015, a016
 from autopilot.a009 import CheckStatus, ConflictError, PolicyError, State, canonical_json, digest
 from autopilot.a021 import parse_goal
 from autopilot.a036 import ScenarioError, run_sequential
-from autopilot.runtime46 import Meter, Supervisor, control
+from autopilot.runtime46 import Meter, control
 from autopilot.verify46 import Applied, Run, validate_export
 import test_a036 as engine
 import test_runtime46 as runtime

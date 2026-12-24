@@ -24,7 +24,7 @@ class Repairs(unittest.TestCase):
 
     def test_windows_lease(self):
         import attach073
-        import windows
+        import windows  # noqa: F401 - parent of the patched module
         fake=Mock()
         with patch.dict(sys.modules,{'windows.attach':fake}),patch.object(sys,'platform','win32'):
             self.assertIs(attach073.Lease('/stub'),fake.Lease.return_value)
@@ -65,7 +65,7 @@ class Repairs(unittest.TestCase):
             with self.assertRaises(RuntimeError):ensure_login(d)
 
     def test_darwin_unenforced_limit(self):
-        import media073_mp4 as m, resource, mmap, runpy
+        import media073_mp4 as m, resource, mmap
         with patch.object(sys,'platform','darwin'),patch.object(subprocess,'run') as run:
             def check(cmd,**kw):
                 with patch.object(sys,'argv',['-c','256','/test/tool']), patch.object(resource,'setrlimit'), patch.object(mmap,'mmap') as alloc, patch.object(os,'execv') as start:

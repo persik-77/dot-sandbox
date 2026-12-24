@@ -1,0 +1,42 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove API keys, cookies, login or viewer links, private endpoints and private code before you submit.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options: [Sandbox, Provider, Autopilot, Native MCP, Linux VM on Windows or macOS, Installer or updater, Documentation, Other]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `./dot-sandbox --version`
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host system
+      placeholder: Ubuntu 24.04 amd64, Python 3.12
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use a small example that contains no private data.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual result
+      description: Include the exact error message.
+    validations:
+      required: true

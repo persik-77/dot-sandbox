@@ -98,7 +98,6 @@ class Win074Tests(unittest.TestCase):
         env = os.environ.get("DOT_WIN_CHROME")
         if env and Path(env).is_file():
             return env
-        meta = Path(__file__).resolve().parents[3] / "cft" / "cft-meta.json"
         # tests live in <scratch>/work/windows/tests; chrome is <scratch>/cft
         scratch = Path(__file__).resolve().parents[3]
         for candidate in (

@@ -1,4 +1,4 @@
-import contextlib,tempfile,unittest,json,asyncio
+import contextlib,tempfile,unittest,asyncio
 from aiohttp.test_utils import AioHTTPTestCase
 from server import app,MODELS
 

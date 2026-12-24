@@ -1,5 +1,4 @@
 """Operator entry points."""
-import argparse
 import importlib
 from pathlib import Path
 

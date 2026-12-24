@@ -1,7 +1,6 @@
 """Opt-in systemd user boot. No interactive setup or model call in ExecStart."""
 import hashlib
 import os
-from pathlib import Path
 import re
 import subprocess as sp
 

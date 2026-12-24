@@ -2796,7 +2796,6 @@ class StorageTests(PrivateHome):
         return version + 1
 
     def test_r7_saved_resume_without_original_opening_or_with_a_late_opening_is_rejected(self):
-        state = self.v.State
         for late in (False, True):
             with self.subTest(late_opening=late):
                 db, observer = self.r6_connections(f"c3-invalid-{late}")

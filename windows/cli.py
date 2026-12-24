@@ -225,7 +225,7 @@ def cmd_clients(argv):
 
 
 def cmd_sandbox(argv):
-    root = win_root()
+    win_root()
     if not argv or argv[0] == "contract":
         print(json.dumps(sandbox.try_wsl_isolation(), indent=2, default=str))
         return 0
@@ -337,7 +337,7 @@ def cmd_vm(argv):
 
 
 def cmd_demo():
-    root = win_root()
+    win_root()
     contract = sandbox.try_wsl_isolation()
     print(json.dumps({
         "demo": "offline-docker-smoke",
