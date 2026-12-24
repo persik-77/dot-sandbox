@@ -36,9 +36,14 @@ def links(root, name, text):
             continue
         rel, _, anchor = unquote(url).partition('#')
         target = (base / rel if rel else root / name).resolve()
-        require(target.is_relative_to(root) and target.is_file(), f'{name}: missing {url}')
+        require(target.is_relative_to(root) and target.exists(), f'{name}: missing {url}')
         if anchor:
             require(anchor in headings(target.read_text(encoding='utf8')), f'{name}: unknown #{anchor} in {rel}')
+
+
+def tracked_docs(root):
+    return subprocess.check_output(['git', 'ls-files', '-z', '*.md'], cwd=root, timeout=20,
+                                   text=True).rstrip('\0').split('\0')
 
 
 def help_text(*args):
@@ -63,6 +68,9 @@ def check(root=ROOT, overrides=None):
             require(not re.search(r'\b[vV]?\d+\.\d+\.\d+\b', text), name+': use latest stable, not a version pin')
         if name != 'docs/compatibility.md':
             require(all(x == version for x in pins), name+': stale release reference')
+    for path in tracked_docs(root):
+        if path not in docs:
+            links(root, path, (root/path).read_text(encoding='utf8'))
     require(set(matrix)=={'linux','windows','macos'}, 'Unexpected platform set')
     for key, label in [('linux','Linux'),('windows','Windows'),('macos','macOS')]:
         entry = matrix[key]
@@ -91,7 +99,7 @@ def check(root=ROOT, overrides=None):
                             f'{name}: unknown CLI command {group} {word}')
     if '--attach-existing' in docs['docs/agent-install.md']:
         require('--attach-existing' in (root/'provider061/manage.py').read_text(), 'Missing attach flag')
-    print(f'Checked {len(docs)} installation guides, platform matrix and CLI for {version}')
+    print(f'Checked {len(docs)} installation guides, all Markdown links, platform matrix and CLI for {version}')
 
 
 if __name__ == '__main__':

@@ -113,7 +113,7 @@ For reconnecting, replacing a key, or troubleshooting, see the [remote guide](..
 <details>
 <summary>Optional: ask six agents to investigate one bug</summary>
 
-1. Follow [Quick start](../README.md#quick-start) and [Connect ChatGPT Dot](../README.md#connect-chatgpt-dot). The offline demo alone does not connect Dot.
+1. Follow [Quick start](../README.md#quick-install) and [Connect ChatGPT Dot](../README.md#connect-chatgpt-dot). The offline demo alone does not connect Dot.
 2. [Prepare a task](../README.md#prepare-a-task-from-your-own-repo) with the relevant source and tests. In `TASK.md`, include the failing input, expected result and actual result. Allow the six `START-N.txt` and six `REPORT-N.md` files in the task copy only.
 3. [Start the tunnel](../README.md#connect-dot-and-run-the-task), select your plugin with `@` in Dot and confirm it can read `TASK.md`. Leave the tunnel running. Paste this **in Dot**, not your terminal:
 

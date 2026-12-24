@@ -2,7 +2,7 @@
 
 Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
 
-These notes describe the 0.7.0 files, not proof of publication. See the [README](README.md#quick-start) for a fresh installation. Unsigned candidates are for isolated tests only.
+These notes describe the 0.7.0 files, not proof of publication. See the [README](README.md#quick-install) for a fresh installation. Unsigned candidates are for isolated tests only.
 
 ## Upgrade from 0.6.0
 

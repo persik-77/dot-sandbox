@@ -2,7 +2,7 @@
 
 **Offline candidate.** Record a goal, follow its state and review its history on one machine. `start` saves a local task. It does **not** send a message to Dot, copy your project, start a background worker, run a test suite or export a fix. You can close the terminal and reopen the saved record. Nothing continues working on it merely because it was queued.
 
-Use the [launcher guide](install.md) for requirements, installation and removal. The pinned v0.6.0 [Core quick start](../../README.md#quick-start) is a separate workflow. Neither the old demo nor a local CLI test establishes a live connection.
+Use the [launcher guide](install.md) for requirements, installation and removal. The pinned v0.6.0 [Core quick start](../../README.md#try-a-local-demo) is a separate workflow. Neither the old demo nor a local CLI test establishes a live connection.
 
 ## Try a local task
 

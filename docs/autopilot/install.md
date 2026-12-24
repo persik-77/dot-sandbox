@@ -10,7 +10,7 @@ Keep the checkout at its original path. The launcher calls the existing `dot-san
 
 Use a local filesystem with hard links, directory locking and directory sync. The installer and required files must be nonempty, readable, regular files with one link. Files and directories must belong to you or root and not allow group or other writes. The only exception for shared writes is a trusted sticky **ancestor** such as `/tmp`. Keep the checkout and prefix out of other users' and agents' control. Do not edit or move them during use. The installer takes an advisory prefix lock, which coordinates other copies of this installer only.
 
-No package manager, network, Docker, browser, tunnel, account or model is needed for launcher setup or local task management. The separate [Core demo](../../README.md#quick-start) has its own prerequisites. The launcher does not install Bridge, enable Hermes, change shell profiles or edit PATH.
+No package manager, network, Docker, browser, tunnel, account or model is needed for launcher setup or local task management. The separate [Core demo](../../README.md#try-a-local-demo) has its own prerequisites. The launcher does not install Bridge, enable Hermes, change shell profiles or edit PATH.
 
 ## Preview, then choose
 
