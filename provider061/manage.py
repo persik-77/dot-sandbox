@@ -4,7 +4,7 @@ if sys.platform == 'win32':
     sys.path.insert(0,str(_BootPath(__file__).resolve().parent))
     from ntboot import boot as _ntboot
     _ntboot()
-import os,sys,stat,secrets,asyncio,fcntl,json,subprocess,shutil,tempfile
+import os,sys,stat,secrets,fcntl,json,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 LEGACY=('setup','pair','serve','hermes','opencode','autopilot','doctor','remove')

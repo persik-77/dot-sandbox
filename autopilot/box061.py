@@ -1,7 +1,6 @@
 """One disposable container per executor or protected command. No writable binds."""
 import json
 import math
-import os
 from pathlib import Path
 import re
 import resource

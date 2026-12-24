@@ -1,7 +1,7 @@
-import os,sys,secrets,json
+import os,sys,json
 from pathlib import Path
 sys.path.insert(0,'/usr/local/lib/hermes-agent')
-import hermes_bootstrap
+import hermes_bootstrap  # noqa: F401 - import has side effects
 key=Path('/etc/dot-return/access').read_text().strip()
 root=Path(__file__).resolve().parent/'dot-sandbox-profile';root.mkdir(mode=0o700,exist_ok=True);os.chdir(root)
 os.environ.clear();os.environ.update(PATH='/usr/bin:/bin',HOME=str(root),HERMES_HOME=str(root),LANG='C.UTF-8',DOT_LOOPBACK_KEY=key)
@@ -11,7 +11,6 @@ from hermes_cli.providers import resolve_custom_provider
 cfg=json.loads((root/'config.yaml').read_text());ep=resolve_custom_provider('custom:dot',cfg['custom_providers']);assert ep.base_url=='http://127.0.0.1:18832/v1'
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from return_channel import snapshot
-import hashlib
 payload=json.loads(sys.stdin.buffer.read(131073))
 if set(payload)!={'files','question','id'} or not isinstance(payload['question'],str) or not 1<=len(payload['question'])<=8000 or not isinstance(payload['files'],dict):raise ValueError('input')
 import re

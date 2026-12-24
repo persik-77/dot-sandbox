@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-import sys
 
 # Reuse the verified 0.7.3 CAPTURE text when the fixture is on sys.path / рядом.
 CAPTURE = None

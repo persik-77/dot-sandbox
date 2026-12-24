@@ -1,0 +1,94 @@
+# Changelog
+
+Dates and downloads are on the [releases page](https://github.com/persik-77/dot-sandbox/releases). To verify a download, follow [Verify the source archive](README.md#verify-the-source-archive). Each tag from 0.7.0 on keeps its original `RELEASE-*.md` notes, with the upgrade steps for that version.
+
+Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
+
+## Unreleased
+
+- Run Sandbox, Autopilot, Native MCP and MP4 on Windows through WSL2 and on macOS through Lima (Preview). See the [Linux VM guide](docs/vm-hosts.md).
+- Update aiohttp, PyJWT, pytest and Pygments to versions without known advisories.
+- Accept patches for file paths that contain ` b/`.
+- `install46.sh` refuses a checkout that lacks the Autopilot project modules.
+
+## 0.8.0 (2026-12-22)
+
+- **The release signing key changed.** Confirm the new fingerprint independently before updating. See [the key change](README.md#signing-key-change-for-080).
+- Register a local Git checkout or folder, check a proposed Python change against its original revision and review the diff without running it.
+- `run-copy` (Linux, owner only) checks original and proposed Python code in separate restricted containers. The opt-in `autopilot trusted-copy` queue checks replacements in sequence. See [owner commands](sandbox_next/README.md).
+- `projects STATE doctor` reports host prerequisites separately from runtime enforcement.
+- Linux VPS login uses a temporary Cloudflare Quick Tunnel with a paired noVNC screen, or SSH forwarding.
+- An opt-in fast route recognizes the default Hermes introduction.
+- Windows and macOS remain Preview. Trusted execution is not enabled.
+
+## 0.7.5 (candidate, not published)
+
+- Check a task against the current files, actor and expiry before handing off a copy.
+
+## 0.7.4 (2026-12-21)
+
+- Adaptive Auto, CSV routing and desktop paste checks.
+- Optional [Native MCP](docs/native-mcp074.md) with a single-owner [local relay](docs/private-relay.md) and persistent queue. Existing connectors are not migrated.
+- macOS arm64 Preview: small plain documents, no MP4. Windows Preview: private profile checks, setup and locking.
+
+## 0.7.3 (2026-12-21)
+
+- Attach to a dedicated Dot chat on Linux without restarting Chrome.
+- Auto answers greetings and short numeric questions directly. Explicit Astra requests stay on the helper route. Replace old Sol IDs with `dot-auto`.
+- Ask about an earlier image without uploading it again while the conversation and helper still match.
+- The Provider blocks automatic replay of ambiguous sends.
+
+## 0.7.2 (2026-12-19)
+
+- **Behavior change:** the OpenCode JSON wrapper treats an incomplete final step as an error. Set `DOT_OPENCODE_RECOVER=export` to check a public CLI export instead.
+- Separate Hermes Thinking catalog on `/hermes/v1`.
+- Structured history no longer loses lines based on keywords. Oversize messages fail before dispatch.
+- A silent OpenCode JSON client stops after 300 seconds.
+- `provider connect --cline` and `provider disconnect --cline` guide a separate IDE profile.
+- See [compatibility and migration](docs/provider072.md).
+
+## 0.7.1 (2026-12-19)
+
+- Provider setup, profile management, local Chrome and temporary remote login.
+- Fresh Dot pairing recognizes the standard English welcome.
+- Long structured prompts keep repeated spaces and protect link-like text.
+- Local file review before sharing, plus scoped MCP checks.
+
+## 0.7.0 (2026-12-19)
+
+- Optional loopback [Dot Provider](provider061/README.md) with streaming, local document extraction and browser-only image delivery.
+- [Configured Autopilot projects](docs/autopilot/project061.md): offline queue, pinned files and images, disposable builds, output checks and clean patch replay.
+- Separate client configurations for Hermes and OpenCode.
+- Private profiles, API keys and pending turns from 0.6.0 are not migrated.
+
+## 0.6.0 (2026-12-18)
+
+- Experimental Dot Provider for file-based replies over MCP.
+- Experimental Autopilot v2: text jobs across configured slots, with up to two corrections.
+- Experimental Hermes snapshot tools.
+
+## 0.5.0 (2026-12-16)
+
+- Local Autopilot, as a source distribution.
+
+## 0.4.0 (2026-12-12)
+
+- Preview the files an agent will see before sharing them.
+- Track tasks in the dashboard and recover work from checkpoints.
+- Check proposed changes on a fresh copy. `export --resume` reuses a passing run only when inputs and results still match.
+
+## 0.3.0 (2026-12-12)
+
+- Register projects, move Review findings into Fix and restore checkpoints.
+- Review supports Python, JavaScript, TypeScript, Go and Rust.
+- Offline dependency builds from pinned Python wheels.
+- Linux arm64 images.
+
+## 0.2.0 (2026-12-10)
+
+- Start with a prepared copy of your own project through `connect --task`.
+- Clean up a session's containers if the tunnel client stops. A saved patch stays available for `export --resume`.
+
+## 0.1.0 (2026-12-10)
+
+- First Linux x86-64 release: `base`, `python-tests` and `pdf-ocr` images, disposable demo, doctor, and patch and test export.

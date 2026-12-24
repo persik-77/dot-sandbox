@@ -2,7 +2,6 @@
 import os,stat,time,secrets,hashlib,hmac,sqlite3,json,re
 from pathlib import Path
 """Capabilities address a bounded in-memory snapshot, never host paths."""
-import hashlib,re,json
 NAMES=('dot_echo_probe','dot_list','dot_read','dot_sha256','dot_find','dot_stats','dot_json_keys')
 
 def check(name,args):

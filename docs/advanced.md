@@ -17,7 +17,7 @@ The agent cannot modify the original checkout through these mounts. Writable tas
 
 If `python3` is 3.10, the launcher selects an available newer Python (for example `python3.11`). On Debian/Ubuntu, `sh ./dot-sandbox setup --install` explicitly opts in to installing prerequisites. To build and check separately, run `sh ./dot-sandbox setup --build`, then `sh ./dot-sandbox setup --check`. Run `sudo python3 -I -B smoke.py` to repeat the demo.
 
-For signed upgrades and rollback, read the [release notes](../RELEASE_NOTES.md). Never trust a signing key just because it came with a download.
+For signed upgrades and rollback, read [Verify the source archive](../README.md#verify-the-source-archive). Never trust a signing key just because it came with a download.
 
 For new tasks, export applies the patch to a fresh copy of the prepared baseline and runs the saved check in an offline, read-only snapshot. The snapshot contains source files, not project Git metadata or task notes. If a test needs to write temporary files, use `/tmp`.
 

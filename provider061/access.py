@@ -1,5 +1,5 @@
 """Opt-in Linux Chrome accessibility driver. Run as the desktop owner."""
-import hashlib,json,os,subprocess,sys,time,warnings
+import hashlib,json,subprocess,sys,time,warnings
 import gi
 gi.require_version('Atspi','2.0')
 from gi.repository import Atspi as A, GLib

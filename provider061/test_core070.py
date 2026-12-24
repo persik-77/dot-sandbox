@@ -2,14 +2,12 @@
 import asyncio
 import contextlib
 import base64
-import json
 from pathlib import Path
 import sqlite3
 import sys
 import tempfile
 import threading
 import types
-import unittest
 from unittest.mock import patch
 
 from aiohttp.test_utils import AioHTTPTestCase, TestClient, TestServer

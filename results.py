@@ -10,7 +10,7 @@ import stat
 import subprocess as sp
 import tempfile
 
-from core import atomic_json, bounded_read
+from core import bounded_read
 from policy import scope_patch
 
 MAX = 9 * 1024 * 1024

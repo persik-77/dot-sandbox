@@ -15,7 +15,7 @@ import tempfile
 import time
 import warnings
 
-from core import ARCHES, private
+from core import ARCHES
 import policy
 import sessions
 
@@ -299,7 +299,7 @@ def connect(root, image, local_doctor, reconfigure, *, work=None, session_name=N
             sessions.recover(state, lambda label: remove_session_containers(label, subprocess_env_without_key()))
             if sp.run(['docker', 'image', 'inspect', image], stdin=sp.DEVNULL, stdout=sp.DEVNULL,
                       stderr=sp.DEVNULL, timeout=10).returncode:
-                raise ConnectError(f'Image is not loaded. Build it from this source checkout or load an independently verified matching bundle.')
+                raise ConnectError('Image is not loaded. Build it from this source checkout or load an independently verified matching bundle.')
             demo = work is None and not review_profile
             print('[1/5] Linux Docker and local image available.',flush=True)
             if demo:

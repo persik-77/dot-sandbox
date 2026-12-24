@@ -292,8 +292,8 @@ class ApprovalTest(unittest.TestCase):
         self.denied(self.use, v)
 
     def test_expiry_rechecked_after_verifier(self):
+        v = self.ticket()
         for cutoff in (145, 150):
-            v = self.ticket() if cutoff == 145 else v
             self.clock.value = 100
             self.identity.after = lambda: setattr(self.clock, "value", cutoff)
             self.denied(self.click, v)

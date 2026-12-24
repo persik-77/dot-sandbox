@@ -1,4 +1,4 @@
-import subprocess,sys,tempfile,json,unittest,os
+import subprocess,sys,tempfile,json,unittest
 from pathlib import Path
 class Commands(unittest.TestCase):
  def cli(self,*args,rc=0,raw=None):

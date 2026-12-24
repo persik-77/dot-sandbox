@@ -1,4 +1,4 @@
-import sys,os,io,subprocess,re,time,json,hashlib,hmac,sqlite3,shutil
+import sys,os,io,subprocess,re,time,hashlib,hmac
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,HTTPServer
 from PIL import ImageGrab

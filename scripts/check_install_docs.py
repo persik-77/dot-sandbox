@@ -58,7 +58,7 @@ def check(root=ROOT, overrides=None):
     docs.update(overrides or {})
     matrix = json.loads((root/'docs/platforms.json').read_text())['platforms']
     readme = docs['README.md']
-    for marker in ('--branch v'+version+' ', 'Dot Sandbox '+version+'`', 'RELEASE-'+version+'.md'):
+    for marker in ('--branch v'+version+' ', 'Dot Sandbox '+version+'`', 'CHANGELOG.md'):
         require(marker in readme, 'README: expected '+marker)
     for name, text in docs.items():
         links(root, name, text)

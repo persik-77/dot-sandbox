@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import sqlite3
 import tempfile
-import unittest
 from aiohttp import ClientPayloadError
 from aiohttp.test_utils import AioHTTPTestCase
 from server import app, MODELS

@@ -286,7 +286,7 @@ Already built it? `sh ./dot-sandbox setup --check` checks the existing installat
 
 ## What's new in 0.8.0
 
-On Linux, [queue isolated Python checks](sandbox_next/README.md#linux-autopilot-queue-a-single-file-fix) and export the patch without changing the original. Register a local Git checkout or folder, check a proposed Python change against its original revision and review a syntax-checked diff without running the proposal. Supplied test digests are not approval. [Owner commands](sandbox_next/README.md) · [Candidate notes](RELEASE-0.8.0.md)
+On Linux, [queue isolated Python checks](sandbox_next/README.md#linux-autopilot-queue-a-single-file-fix) and export the patch without changing the original. Register a local Git checkout or folder, check a proposed Python change against its original revision and review a syntax-checked diff without running the proposal. Supplied test digests are not approval. [Owner commands](sandbox_next/README.md) · [Changelog](CHANGELOG.md)
 
 ### Also available since 0.7.4
 
@@ -299,7 +299,7 @@ On Linux, [queue isolated Python checks](sandbox_next/README.md#linux-autopilot-
 - **Let a failing test guide the next fix.** [Experimental Python repair](#experimental-single-file-repair) can ask for up to two corrections.
 - **Try Windows or Apple Silicon.** [Compare preview features with Linux](#requirements).
 
-[Models and live timings](#provider-models) · [Release notes](RELEASE-0.8.0.md)
+[Models and live timings](#provider-models) · [Changelog](CHANGELOG.md)
 
 ## Supported AI agents
 

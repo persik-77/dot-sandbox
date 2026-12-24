@@ -3,9 +3,7 @@ import os
 from pathlib import Path
 import subprocess as sp
 import sys
-import tempfile
 import unittest
-from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))

@@ -1,4 +1,4 @@
-import unittest,json
+import json
 import test_core070 as base
 class TestHermes(base.Local):
  async def test_list(self):

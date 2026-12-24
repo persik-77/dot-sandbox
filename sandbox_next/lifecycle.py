@@ -178,7 +178,7 @@ class Disposable:
 
     @staticmethod
     def _build(c, grant, request, op, bundle, suite, now):
-        g, r = json.loads(grant), json.loads(request)
+        g = json.loads(grant)
         id_, owner, project, epoch, settings, cur, prev, reversible = Disposable._row(c)
         need(g["owner"] == owner and g["project"] == project and utc(now) and now < g["expires"],
              "scope or expiry mismatch")

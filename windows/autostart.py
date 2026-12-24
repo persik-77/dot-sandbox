@@ -45,8 +45,7 @@ def write_task(state, command, arguments, workdir):
 
 
 def validate(path):
-    tree = ET.parse(path)
-    root = tree.getroot()
+    ET.parse(path)
     text = Path(path).read_text(encoding="utf-8")
     if "LogonTrigger" not in text:
         raise ValueError("missing logon trigger")

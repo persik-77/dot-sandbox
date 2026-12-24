@@ -3,7 +3,6 @@ import argparse
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess as sp
 import tempfile
 

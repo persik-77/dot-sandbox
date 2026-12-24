@@ -1,0 +1,11 @@
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+# Syntax errors and likely bugs only. Style rules would rewrite most of the code.
+select = ["E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# These imports are the check: they fail when a package is missing.
+"examples/profile-smoke.py" = ["F401"]
+"watcher/runner.py" = ["F401", "F811"]
