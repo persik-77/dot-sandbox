@@ -18,11 +18,13 @@ NAME = "dot-sandbox"
 # Allowlisted checkout preflight; this is not a package or a signature check.
 REQUIRED = (
     "dot-sandbox", "dot.py", "cli040.py", "core.py", "policy.py",
+    "connect_guide.py", "security071.py",
     "autopilot/a009.py", "autopilot/a010.py", "autopilot/a011.py",
     "autopilot/a012.py", "autopilot/a013.py", "autopilot/a014.py",
     "autopilot/a015.py", "autopilot/a016.py", "autopilot/a017.py",
     "autopilot/a018.py", "autopilot/a019.py", "autopilot/a020.py",
     "autopilot/a021.py", "autopilot/a025.py", "autopilot/a032.py",
+    "autopilot/box061.py", "autopilot/direct061.py", "autopilot/project061.py",
     "autopilot/release.py", "autopilot/cli46.py",
     "autopilot/runtime46/__init__.py", "autopilot/runtime46/controls.py",
     "autopilot/runtime46/ledger.py", "autopilot/runtime46/supervisor.py",

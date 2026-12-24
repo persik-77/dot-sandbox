@@ -1,7 +1,7 @@
 """A096/A097: offline acceptance probes, independent of the product's tests.
 
 Run in a disposable, offline checkout:
-    python3 -B -S -m unittest discover -s tests -p review46_5_queue.py -v
+    python3 -B -S -m unittest discover -s tests -p test_review46_5_queue.py -v
 
 Uses the real queue, workspace preparation, journal, reservations, owners and
 SQLite implementation. In-memory database copies are not process-crash tests.

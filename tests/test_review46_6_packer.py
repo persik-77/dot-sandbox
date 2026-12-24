@@ -46,7 +46,7 @@ class PackerContract(unittest.TestCase):
         self.assertTrue({"dot", "dot.py", "dot-sandbox", "install.sh",
                          "run.sh", "LICENSE", "NOTICE", "core.py"} <= set(self.names))
         self.objects = {name: b"# benign fixture\n" for name in self.names}
-        self.objects["dot.py"] += f"# Dot Sandbox {self.pack.VERSION}\n".encode()
+        self.objects["dot.py"] += f"# version='Dot Sandbox {self.pack.VERSION}'\n".encode()
         self.modes = {n: ("100755" if n in {"dot", "dot-sandbox", "run.sh"}
                           else "100644") for n in self.names}
         self.order = list(self.names)

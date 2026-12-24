@@ -133,10 +133,12 @@ def patch_scan(patch):
             raise ValueError("Unsupported patch content")
         if line.startswith(b'diff --git '):
             in_hunk = False
-            left, sep, right = line[11:].partition(b' b/')
-            if not sep or not left.startswith(b'a/') or left[2:] != right:
+            # A name can contain ' b/', so compare equal halves instead of splitting on it.
+            pair = line[13:]
+            name = pair[:max(0, len(pair) - 3) // 2]
+            if line[11:] != b'a/' + name + b' b/' + name:
                 raise ValueError("Unsafe patch paths")
-            _patch_path(right)
+            _patch_path(name)
         elif line.startswith(b'@@ '):
             in_hunk = True
         elif line.startswith((b'--- ', b'+++ ')) and (not in_hunk or line[4:6] in (b'a/', b'b/')):

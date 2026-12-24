@@ -32,7 +32,7 @@ class CoreBoundary(unittest.TestCase):
         self.rev = "b" * 40
         self.names = sorted(CORE)
         self.data = {name: b"# benign\n" for name in CORE}
-        self.data["dot.py"] += b"# Dot Sandbox 0.4.0\n"
+        self.data["dot.py"] += f"# version='Dot Sandbox {pack.VERSION}'\n".encode()
         self.reads = []
         self.enterContext(patch.object(pack, "git", side_effect=self.git))
 

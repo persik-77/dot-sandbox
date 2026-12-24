@@ -25,7 +25,46 @@ jobs:
           google-chrome --version
           "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: -r provider061/requirements.txt
           DOT_TEST_LOCAL_CHROME=1 "$RUNNER_TEMP/venv/bin/python" -B -m unittest discover -s provider061 -v
-          "$RUNNER_TEMP/venv/bin/python" -IB -m unittest discover -s tests -p test_integration070.py -v
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: -r provider061/requirements.txt pytest==9.0.3 uv==0.9.18
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      # -B keeps bytecode out of the checkout; the installer tests refuse a tree that has any.
+      - run: python -B -m unittest discover -s tests -v
+      - if: always()
+        run: python -B -m unittest discover -s watcher -v
+      - if: always()
+        run: python -B -m unittest discover -s watcher/tests -v
+      - if: always()
+        run: python -B -m pytest -q -p no:cacheprovider experimental/workspace
+  windows-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: "python -m pip install -q --only-binary=:all: -r provider061/requirements.txt"
+      - run: python -B windows/tests/run.py
+        env:
+          # The default TEMP is a short 8.3 path, which the no-follow checks refuse.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
   isolation:
     strategy:
       matrix:

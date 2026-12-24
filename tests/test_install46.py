@@ -77,8 +77,9 @@ class LauncherPreview(unittest.TestCase):
         shutil.copyfile(SCRIPT, fixture)
         required = (
             "dot-sandbox", "dot.py", "cli040.py", "core.py", "policy.py",
+            "connect_guide.py", "security071.py",
             *(f"autopilot/{name}.py" for name in (
-                "a009 a010 a011 a012 a013 a014 a015 a016 a017 a018 a019 a020 a021 a025 a032 release cli46"
+                "a009 a010 a011 a012 a013 a014 a015 a016 a017 a018 a019 a020 a021 a025 a032 box061 direct061 project061 release cli46"
             ).split()),
             "autopilot/runtime46/__init__.py", "autopilot/runtime46/controls.py",
             "autopilot/runtime46/ledger.py", "autopilot/runtime46/supervisor.py",

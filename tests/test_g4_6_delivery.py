@@ -86,11 +86,11 @@ class SourceDelivery(unittest.TestCase):
 
     def test_launcher_is_not_a_standalone_distribution(self):
         names = launcher_names()
-        shared = {"dot-sandbox", "dot.py", "cli040.py", "core.py", "policy.py"}
+        shared = {"dot-sandbox", "dot.py", "cli040.py", "connect_guide.py", "core.py", "policy.py"}
         self.assertEqual(set(names) & set(core_names()), shared)
-        expected = shared | {f"autopilot/a{i:03}.py" for i in (*range(9, 22), 25, 32)}
+        expected = shared | {"security071.py"} | {f"autopilot/a{i:03}.py" for i in (*range(9, 22), 25, 32)}
         expected.update(f"autopilot/{module}.py" for module in """
-            release cli46 runtime46/__init__ runtime46/controls runtime46/ledger
+            box061 direct061 project061 release cli46 runtime46/__init__ runtime46/controls runtime46/ledger
             runtime46/supervisor verify46/__init__ verify46/_export verify46/_flow
             verify46/_patch verify46/_schema
         """.split())

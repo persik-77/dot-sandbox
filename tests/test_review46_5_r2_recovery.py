@@ -1,7 +1,7 @@
 """R2: independent, offline queue and restart checks for the supplied candidate.
 
 Run from a disposable checkout only, with Python 3.11+:
-python3 -B -S -m unittest discover -s tests -p 'review46_5_r2_recovery.py' -v
+python3 -B -S -m unittest discover -s tests -p 'test_review46_5_r2_recovery.py' -v
 
 These cases open real local SQLite files, but no external dispatcher or sender.
 Reopening a connection and passing fixed facts are not a system crash or live ACK.
