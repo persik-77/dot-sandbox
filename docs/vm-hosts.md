@@ -35,6 +35,8 @@ The first command only prints the plan. The second creates the VM, installs pack
 
 Your folders are not shared with the VM. Only the files you select are copied in, after a check for secrets. Results come back as a patch, which is never applied for you.
 
+On Windows this is not a barrier against root inside the VM. WSL2 always lets root mount your Windows drives, and the VM's default user can become root through Docker. Do not run untrusted programs in the VM yourself. Task code runs in containers without root or added privileges.
+
 ## Sandbox
 
 ```sh
