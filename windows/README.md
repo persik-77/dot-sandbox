@@ -1,6 +1,6 @@
 # Windows Preview — Dot Sandbox 0.8.0
 
-Use the Windows Provider preview from the [full 0.8.0 source](https://github.com/persik-77/dot-sandbox/releases/tag/v0.8.0), not the Linux Core updater ZIP. The preview covers Provider setup and profile handling. Windows Server 2022 testing does not certify Windows 11 Home or Pro. Native MCP workers and MP4 decoding require Linux.
+Use the Windows Provider preview from the [full 0.8.0 source](https://github.com/persik-77/dot-sandbox/releases/tag/v0.8.0), not the Linux Core updater ZIP. The preview covers Provider setup and profile handling. Windows Server 2022 testing does not certify Windows 11 Home or Pro. Native MCP workers and MP4 decoding require Linux, or a [WSL2 VM](../docs/vm-hosts.md).
 
 ## Install
 
@@ -42,6 +42,8 @@ A first reply needs your own signed-in Dot at `https://chatgpt.com/dots/...`. Lo
 - MCP/tunnel prerequisite probe without starting a tunnel
 
 ## What stays on WSL2
+
+To create a dedicated WSL2 VM and run these features in it, follow [VM setup](../docs/vm-hosts.md).
 
 Docker sandbox execution, MCP tunnel-client, and Autopilot `run` require a usable WSL2 Linux environment. Approved files are staged as bytes and planned for an ext4 task directory. The executor must not bind `/mnt/c`. Host execution is refused.
 

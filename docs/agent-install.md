@@ -13,6 +13,8 @@ Read [AGENTS.md](../AGENTS.md) for permissions and verification rules. Ask “Wh
 | Windows | Preview | No | No |
 | macOS | Preview | No | No |
 
+On Windows and macOS, MCP workers, MP4, Sandbox and Autopilot can run in a [separate Linux VM](vm-hosts.md) (Preview). Ask before creating it.
+
 These are platform capabilities, not a promise that every client or codec works. [Machine-readable matrix](platforms.json).
 
 ## Check the target
@@ -29,8 +31,8 @@ Use the [Linux quick install](../README.md#quick-install) on the target machine 
 
 ## Windows and Mac
 
-- **Windows:** use [PowerShell preflight](../windows/README.md#install) first. Use a fresh private directory and the actual launcher path printed by the installer. Do not assume WSL, admin access or Windows 11 certification.
-- **Apple Silicon:** follow [macOS setup](darwin074.md#clean-setup). Check the supported Python range and Chrome. No MP4; without the memory ceiling only small supported documents up to 64 KiB are accepted.
+- **Windows:** use [PowerShell preflight](../windows/README.md#install) first. Use a fresh private directory and the actual launcher path printed by the installer. For Linux-only features, see [VM setup](vm-hosts.md). Do not assume WSL, admin access or Windows 11 certification.
+- **Apple Silicon:** follow [macOS setup](darwin074.md#clean-setup). Check the supported Python range and Chrome. Without the [Linux VM](vm-hosts.md), there is no MP4 and only small text documents up to 64 KiB are accepted.
 - If a requested worker needs Linux, offer a compatible Linux host for that component. Do not silently switch hosts or install a different product.
 
 ## Verify what was requested

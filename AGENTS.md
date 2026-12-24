@@ -18,7 +18,7 @@ Get consent before sudo, installing packages, changing permissions or profiles, 
 
 ## Install and verify
 
-Use [Linux](docs/agent-install.md#linux), [Windows Preview](windows/README.md) or [macOS Preview](docs/darwin074.md) instructions for the target host. Do not run Linux commands in PowerShell. Use Linux for isolated Native MCP workers and MP4 decoding.
+Use [Linux](docs/agent-install.md#linux), [Windows Preview](windows/README.md) or [macOS Preview](docs/darwin074.md) instructions for the target host. Do not run Linux commands in PowerShell. Use Linux for isolated Native MCP workers and MP4 decoding, or a [separate Linux VM](docs/vm-hosts.md) on Windows and macOS. Get consent before `vm setup --yes`.
 
 ## Provider
 
