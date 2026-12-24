@@ -66,10 +66,10 @@ class OfflineUpdate(unittest.TestCase):
     def test_core_boundary(self):
         self.assertEqual(len(updater.core_files()), 49)
         self.assertEqual(release_pack.FILES, updater.core_files() | {"install.sh"})
-        self.assertNotIn("verify_repair15z_1.py", release_pack.FILES)
+        self.assertNotIn("foreign_module.py", release_pack.FILES)
 
     def test_reject_foreign_files_before_extraction(self):
-        for name in ("extra.py", "notes.txt", "verify_repair15z_1.py", *SOURCE_ONLY):
+        for name in ("extra.py", "notes.txt", "foreign_module.py", *SOURCE_ONLY):
             with self.subTest(name=name):
                 with self.assertRaisesRegex(ValueError, "^Unexpected release entry$"):
                     updater.extract(archive(release_pack.FILES, name), self.root)
