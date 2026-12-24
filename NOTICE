@@ -17,3 +17,9 @@ packages carry their respective licenses in their installed metadata directories
 
 This project is not affiliated with or endorsed by OpenAI. ChatGPT, Codex and
 Dot are products of their respective owners.
+
+Provider automates a user's own signed-in ChatGPT web session in a browser the
+user controls. It grants no rights to OpenAI services, and using browser
+automation with ChatGPT may violate OpenAI's terms of service; accounts may be
+limited or restricted. Use at your own risk. The Provider does not bypass
+anti-bot or Cloudflare checks.

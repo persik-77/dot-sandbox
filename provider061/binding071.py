@@ -198,13 +198,6 @@ async def discover(driver, root, *, timeout=300, notify=None):
         driver.boundary=None
         pin=expected
     driver.fresh = not pin
-    guard = None
-    if test_origin() is None:
-        if __package__:
-            from . import cfguard as guard
-        else:
-            import cfguard as guard
-    checked = start - 2
     candidate = None
     while time.monotonic() - start < timeout:
         if not driver.context.pages:
@@ -221,12 +214,6 @@ async def discover(driver, root, *, timeout=300, notify=None):
             except Error:
                 pass  # navigation during login, never mutate the page
         now = time.monotonic()
-        if guard is not None and now >= checked:
-            try:
-                solved = await guard.recover(driver.context, wait=20.0, attempts=2)
-            except Exception:
-                solved = False
-            checked = time.monotonic() + (2 if solved else 30)
         if current != candidate:
             candidate, since = current, now
         elif current and now - since >= 1:

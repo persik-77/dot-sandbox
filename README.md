@@ -12,6 +12,8 @@ Connect Hermes, OpenCode or Cline to Dot. Or give Dot a copy of selected files, 
 
 Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI.
 
+> **Use your own ChatGPT account.** Provider drives a ChatGPT session in a browser that you sign in to yourself. Automating the ChatGPT web app may conflict with OpenAI's terms of service and can lead to your account being limited or restricted — use it at your own risk. The Provider does not bypass or disable any anti-bot or Cloudflare check; if ChatGPT shows a challenge in the Provider browser, complete it or sign in again there manually.
+
 ![Dot edits a copy of names.py, runs the tests and returns a patch and test log](docs/media/sandbox-workflow.gif)
 
 *Dot works on a copy. You get a patch and a test log to review before changing your project.* [Animated walkthrough · 12s · MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/sandbox-workflow.mp4)

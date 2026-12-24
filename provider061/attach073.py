@@ -110,14 +110,6 @@ async def connect(driver, state, binding):
     driver.peer = peer
     require(driver.lease.endpoint() == endpoint and len(peer.contexts) == 1)
     driver.context = peer.contexts[0]
-    if __package__:
-        from . import cfguard
-    else:
-        import cfguard
-    try:
-        await cfguard.recover(driver.context, wait=20.0, attempts=1)
-    except Exception:
-        pass
     require(binding.unique(driver.context) is not None)
     driver.bound_page = None
     await binding.discover(driver, state, timeout=5)
