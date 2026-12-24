@@ -209,8 +209,8 @@ Without terminal access, guide me one step at a time.
 | Platform | What works in 0.8.0 | Where to start |
 | --- | --- | --- |
 | **Linux** | Main platform. Managed Provider on amd64; Docker Sandbox on amd64 and arm64. Linux isolation is required for Native MCP workers and MP4 decoding. | [Linux setup](#quick-install) |
-| **Windows** | Provider preview: setup and profile checks. Full Windows 11 support is not certified. | [Windows port notes](windows/README.md) or use a Linux VPS |
-| **macOS** | Apple Silicon preview. No MP4. Without a worker memory limit, document processing is restricted to CSV, TSV, TXT and Markdown up to 64 KiB. | [Mac setup](docs/darwin074.md) |
+| **Windows** | Provider preview: setup and profile checks. Full Windows 11 support is not certified. | [Windows port notes](windows/README.md), [Linux VM for Sandbox, Autopilot, MCP and MP4](docs/vm-hosts.md), or a Linux VPS |
+| **macOS** | Apple Silicon preview. Without the Linux VM, there is no MP4 and documents are limited to CSV, TSV, TXT and Markdown up to 64 KiB. | [Mac setup](docs/darwin074.md), [Linux VM for Sandbox, Autopilot, MCP and MP4](docs/vm-hosts.md) |
 
 **Using a phone?** You can sign in to a supported VPS setup from a browser. The server runs the software, not the phone.
 
@@ -235,8 +235,8 @@ Without terminal access, guide me one step at a time.
 In a reviewed **full checkout** use `./dot-sandbox --version` and `./dot-sandbox autopilot --help`. The signed Core updater ZIP does **not** install Provider or Native MCP. Keep your previous checkout and configuration until the new one has passed your own checks.
 
 - Linux: the [private Native MCP relay](docs/private-relay.md) is a one-task local transport, not a remote endpoint or an automatic replacement for your existing plugin. Do not retry an uncertain delivery. Reconcile the claim and result first.
-- macOS arm64: see [Darwin installation](docs/darwin074.md). If the address-space limit is unavailable, the document worker accepts only CSV, TSV, TXT and Markdown up to 64 KiB. MP4 is unavailable.
-- Windows: Provider support is experimental. Use a private, local, user-owned directory. A refused ACL check is not permission to change an existing profile. Native MCP workers require Linux isolation. MP4 decoding is Linux-only.
+- macOS arm64: see [Darwin installation](docs/darwin074.md). If the address-space limit is unavailable, the document worker accepts only CSV, TSV, TXT and Markdown up to 64 KiB. MP4 is unavailable. The [Linux VM](docs/vm-hosts.md) removes both limits.
+- Windows: Provider support is experimental. Use a private, local, user-owned directory. A refused ACL check is not permission to change an existing profile. Native MCP workers and MP4 decoding require Linux or the [WSL2 VM](docs/vm-hosts.md).
 
 </details>
 
