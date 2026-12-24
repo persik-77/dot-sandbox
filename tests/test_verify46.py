@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from autopilot.a009 import CheckStatus as Status
-from autopilot.a032 import prepare_workspace
+from autopilot.contracts import CheckStatus as Status
+from autopilot.workspace_tree import prepare_workspace
 from autopilot.verify46 import (
     Applied, Receipt, Snapshot, VerificationError, Verifier, validate_export,
 )

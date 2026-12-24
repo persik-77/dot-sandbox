@@ -7,11 +7,11 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from autopilot.a009 import ConflictError, ContractError, Fence, State, new_id
-from autopilot.a012 import connect, create_schema
-from autopilot.a014 import append_event, create_task, history, transaction, transition
-from autopilot import a017 as ownership
-from autopilot.a017 import assert_fence, claim, release, release_reconciled, renew
+from autopilot.contracts import ConflictError, ContractError, Fence, State, new_id
+from autopilot.db_schema import connect, create_schema
+from autopilot.task_journal import append_event, create_task, history, transaction, transition
+from autopilot import task_ownership as ownership
+from autopilot.task_ownership import assert_fence, claim, release, release_reconciled, renew
 
 
 class OwnershipTests(unittest.TestCase):

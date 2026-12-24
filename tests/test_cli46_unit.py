@@ -141,7 +141,7 @@ class CLI(unittest.TestCase):
 
     def test_legacy_routes_without_autopilot_modules(self):
         legacy = SimpleNamespace(parser=Mock(return_value=0))
-        with patch.dict(sys.modules, {"autopilot.cli46": None, "autopilot.release": None, "projects": legacy}):
+        with patch.dict(sys.modules, {"autopilot.commands": None, "autopilot.release": None, "projects": legacy}):
             with patch.object(sys, "argv", ["dot.py", "start", "my-bot"]):
                 self.assertEqual(dot.main(), 0)
             legacy.parser.assert_called_once_with("start", ["my-bot"])

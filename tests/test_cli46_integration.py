@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import patch
 
 import dot
-from autopilot.a009 import new_id
-from autopilot.a019 import effective_limits
+from autopilot.contracts import new_id
+from autopilot.direct_config import effective_limits
 
 
 class LocalLifecycle(unittest.TestCase):

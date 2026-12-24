@@ -8,13 +8,13 @@ from hashlib import sha256
 import sqlite3
 import unittest
 
-from autopilot import a014, a015, a016
-from autopilot.a009 import CheckStatus, ConflictError, PolicyError, State, canonical_json, digest
-from autopilot.a021 import parse_goal
-from autopilot.a036 import ScenarioError, run_sequential
+from autopilot import task_journal, stage_attempts, action_reservations
+from autopilot.contracts import CheckStatus, ConflictError, PolicyError, State, canonical_json, digest
+from autopilot.goal_parser import parse_goal
+from autopilot.sequential_run import ScenarioError, run_sequential
 from autopilot.runtime46 import Meter, control
 from autopilot.verify46 import Applied, Run, validate_export
-import test_a036 as engine
+import test_sequential_run as engine
 import test_runtime46 as runtime
 import test_r2_3_runtime as accounting
 import test_r2_1_release as release_fixture
@@ -117,13 +117,13 @@ class DurableBoundary(unittest.TestCase):
 
     def test_prepared_booking_is_atomic_even_when_last_write_fails(self):
         local = self.begin()
-        before = a014.history(local.db, runtime.TASK)
+        before = task_journal.history(local.db, runtime.TASK)
         local.db.execute("""CREATE TEMP TRIGGER fail_booking BEFORE INSERT ON events
             WHEN NEW.kind = 'R46_BOOKED' BEGIN SELECT RAISE(ABORT, 'stop'); END""")
         with self.assertRaises(sqlite3.IntegrityError):
             self.book()
         local.restart()
-        self.assertEqual(a014.history(local.db, runtime.TASK), before)
+        self.assertEqual(task_journal.history(local.db, runtime.TASK), before)
         self.assert_empty("PREPARING")
         local.version = local.runtime.checkpoint("pre_send", now_ms=13)
         local.restart()
@@ -132,7 +132,7 @@ class DurableBoundary(unittest.TestCase):
         local.restart()
         self.assertEqual(ref["attempt_id"], local.binding["attempt_id"])
         self.assertEqual(local.runtime.inspect(now_ms=16)["reference"], ref)
-        self.assertEqual(len(a015.attempt_history(local.db, runtime.TASK, "fix")), 1)
+        self.assertEqual(len(stage_attempts.attempt_history(local.db, runtime.TASK, "fix")), 1)
 
     def test_atomic_booking_rejects_bad_proof_deadline_and_over_budget(self):
         local = self.begin(approval=True, time_s=1, tool_calls=2)
@@ -190,7 +190,7 @@ class DurableBoundary(unittest.TestCase):
         receipt = ref | {"result_digest": runtime.RESULT}
         local.version = local.runtime.reconcile(receipt, runtime.ACTUAL, now_ms=13, **runtime.READY)
         self.assertEqual(local.state, "VERIFYING")
-        self.assertEqual(a016.lookup(local.db, ref["request_id"])["status"], "ACKNOWLEDGED")
+        self.assertEqual(action_reservations.lookup(local.db, ref["request_id"])["status"], "ACKNOWLEDGED")
         self.assertEqual(local.db.execute("SELECT COUNT(*) FROM requests").fetchone()[0], 1)
         self.assertEqual(local.runtime.inspect(now_ms=14)["reserved"]["tool_calls"], 2)
 
@@ -206,7 +206,7 @@ class DurableBoundary(unittest.TestCase):
         local.version = self.close()
         local.restart()
         self.assertEqual(local.state, "CANCELLED")
-        row, = a015.attempt_history(local.db, runtime.TASK, "fix")
+        row, = stage_attempts.attempt_history(local.db, runtime.TASK, "fix")
         self.assertEqual((row["status"], row["ended_ms"]), ("CANCELLED", 10))
         self.assertEqual(row["attempt_id"], local.binding["attempt_id"])
         self.assertEqual(local.db.execute("SELECT COUNT(*) FROM requests").fetchone()[0], 0)
@@ -232,9 +232,9 @@ class DurableBoundary(unittest.TestCase):
         local = self.begin()
         args = (local.db, local.fence, local.version, State.COMPLETED, {}, 5)
         with self.assertRaises(ConflictError):
-            a014.transition_locked(*args)
-        with self.assertRaises(PolicyError), a014.transaction(local.db):
-            a014.transition_locked(*args)
+            task_journal.transition_locked(*args)
+        with self.assertRaises(PolicyError), task_journal.transaction(local.db):
+            task_journal.transition_locked(*args)
         self.assert_empty("PREPARING")
 
     def test_interrupted_cancellation_keeps_hold_and_open_attempt(self):
@@ -246,7 +246,7 @@ class DurableBoundary(unittest.TestCase):
         local.restart()
         self.assert_empty("PAUSED")
         self.assertEqual(local.runtime.inspect(now_ms=11)["last_checkpoint"], "pre_send")
-        self.assertEqual(a015.attempt_history(local.db, runtime.TASK, "fix")[0]["status"], "OPEN")
+        self.assertEqual(stage_attempts.attempt_history(local.db, runtime.TASK, "fix")[0]["status"], "OPEN")
 
 
 class EvidenceBoundary(unittest.TestCase):

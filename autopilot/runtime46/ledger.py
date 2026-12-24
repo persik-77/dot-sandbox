@@ -4,10 +4,10 @@ from dataclasses import dataclass
 import json
 import re
 
-from autopilot.a009 import ConflictError, PolicyError, State, canonical_json, digest
-from autopilot.a016 import lookup
-from autopilot.a019 import effective_limits, validate_config
-from autopilot.a025 import validate_plan
+from autopilot.contracts import ConflictError, PolicyError, State, canonical_json, digest
+from autopilot.action_reservations import lookup
+from autopilot.direct_config import effective_limits, validate_config
+from autopilot.plan_format import validate_plan
 
 
 @dataclass(frozen=True, slots=True)

@@ -54,7 +54,10 @@ def commitment(value):
 def composition():
     """Fingerprint the pilot path, not the entire release or any private state."""
     root = Path(live.__file__).resolve().parents[1]
-    names = [f"autopilot.a{n:03}" for n in (9, 10, 11, 12, 13, 14, 15, 16, 17, 30)]
+    names = [f"autopilot.{name}" for name in """
+            contracts state_guards transitions db_schema db_migrations
+            task_journal stage_attempts action_reservations task_ownership stage_selector
+        """.split()]
     names += ["watcher." + s for s in ("config_live", "controller", "coordinator",
                                        "driver", "launch", "live", "pilot15h",
                                        "receiver_host", "runner", "transport")]

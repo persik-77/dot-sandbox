@@ -12,8 +12,8 @@ import tempfile
 import time
 import unittest
 
-from autopilot import a012, a014, a015, a017, a020, a021, a032, release
-from autopilot.a009 import CheckStatus, State, canonical_json, digest
+from autopilot import db_schema, task_journal, stage_attempts, task_ownership, state_location, goal_parser, workspace_tree, release
+from autopilot.contracts import CheckStatus, State, canonical_json, digest
 from autopilot.runtime46 import Meter, Supervisor, control
 from autopilot.verify46 import Applied, Receipt, Snapshot, Verifier
 
@@ -38,8 +38,8 @@ class ReleaseComposition(unittest.TestCase):
         start = release.command("start", state_root=self.state, project="count", goal=GOAL)
         self.assertEqual(start["state"], "CREATED")
         self.tid = start["task_id"]
-        path = a020.state_path(self.state)
-        self.db = self.enterContext(closing(a012.connect(path)))
+        path = state_location.state_path(self.state)
+        self.db = self.enterContext(closing(db_schema.connect(path)))
         self.saved_goal = path.parent / "goals" / (self.tid + ".txt")
         self.assertEqual(self.saved_goal.read_bytes(), GOAL.encode())
 
@@ -51,24 +51,24 @@ class ReleaseComposition(unittest.TestCase):
         self.assertEqual(before[0]["kind"], "CREATED")
         self.assertIn("LOCAL_GOAL_PINNED", [e["kind"] for e in before])
         kinds = ("LOCAL_GOAL_PINNED_CUSTOM", "DEMO_COLOR", "R46_SHARED_LABEL")
-        with a014.transaction(self.db):
-            saved = [a014.append_event(self.db, self.tid, name,
+        with task_journal.transaction(self.db):
+            saved = [task_journal.append_event(self.db, self.tid, name,
                                        {"annotation": "opaque fixture"}, now()) for name in kinds]
         after = self.call("history")["events"]
         self.assertEqual(after[:len(before)], before)
         self.assertEqual(after[len(before):], [
             {"seq": e.seq, "at_ms": e.at_ms, "kind": "EXTENSION"} for e in saved])
-        self.assertEqual(list(a014.history(self.db, self.tid))[-len(saved):], saved)
+        self.assertEqual(list(task_journal.history(self.db, self.tid))[-len(saved):], saved)
         self.assertNotIn("opaque fixture", json.dumps(after))
 
     def export(self, *, prepared_goal=None):
         db, tid, at = self.db, self.tid, now()
-        with a014.transaction(db):
-            owner = a017.claim(db, tid, "review", "fixture", "copy", at, 60_000)
+        with task_journal.transaction(db):
+            owner = task_ownership.claim(db, tid, "review", "fixture", "copy", at, 60_000)
         version = 0
         for state in (State.ANALYZING, State.PLANNING, State.PREPARING):
             proof = {"approval_required": False} if state == State.PREPARING else {}
-            version = a014.transition(db, owner, version, state, proof, at)
+            version = task_journal.transition(db, owner, version, state, proof, at)
         stage = {"stage_id": "count", "goal": GOAL, "dependencies": [],
                  "allowed_paths": ["count.txt"], "expected_results": ["one patch"],
                  "required_checks": list(CHECKS), "completion_criteria": ["seven"],
@@ -77,12 +77,12 @@ class ReleaseComposition(unittest.TestCase):
         prep = dict(task_id=tid, stage_id="count", chat_key="fixture", workspace_key="copy",
                     plan_digest=plan, stage_digest=digest(stage))
         if prepared_goal is not None:
-            prep["goal_digest"] = a021.parse_goal(prepared_goal).goal_digest
-        with a014.transaction(db):
+            prep["goal_digest"] = goal_parser.parse_goal(prepared_goal).goal_digest
+        with task_journal.transaction(db):
             db.execute("INSERT INTO stages VALUES(?,?,?)", (tid, "count", canonical_json(stage)))
-            self.aid = a015.begin_attempt(db, tid, "count", prep, at)
-            a014.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": self.aid}, at)
-        version = a014.transition(db, owner, version, State.RUNNING, {"approval_required": False}, at)
+            self.aid = stage_attempts.begin_attempt(db, tid, "count", prep, at)
+            task_journal.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": self.aid}, at)
+        version = task_journal.transition(db, owner, version, State.RUNNING, {"approval_required": False}, at)
         supervisor = Supervisor(db, owner, version)
         ref = supervisor.reserve(digest(prep), Meter(5, 4096, 4096), now_ms=at)
         ack = dict(ref, result_digest=sha256(PATCH).hexdigest())
@@ -91,7 +91,7 @@ class ReleaseComposition(unittest.TestCase):
         self.sup = Supervisor(db, owner, version)
         self.assertEqual(self.sup.inspect(now_ms=now())["state"], "VERIFYING")
         source = {"count.txt": (b"6\n", False)}
-        work = a032.prepare_workspace(
+        work = workspace_tree.prepare_workspace(
             task_id=tid, stage_id="count", attempt_id=self.aid, source_commit="a"*40,
             expected_commit="a"*40, blobs=[("count.txt", b"6\n", False)], workspace_bytes=4096,
             baseline_files={"count.txt": {"sha256": sha256(b"6\n").hexdigest(),
@@ -139,13 +139,13 @@ class ReleaseComposition(unittest.TestCase):
         return release.review_attempt(self.sup, self.directory, binding=self.binding, now_ms=now())
 
     def expect_refusal(self):
-        before = a014.history(self.db, self.tid)
+        before = task_journal.history(self.db, self.tid)
         self.assertEqual(self.standalone()["status"], "PASSED")
         with self.assertRaises(release.ReleaseError) as err:
             self.review()
         self.assertIn(err.exception.code, ("conflict", "unavailable"))
         self.assertNotIn(str(self.home), str(err.exception))
-        self.assertEqual(a014.history(self.db, self.tid), before)
+        self.assertEqual(task_journal.history(self.db, self.tid), before)
         self.assertFalse(self.db.in_transaction)
         self.assertNotEqual(self.call("report")["report"]["status"], "PASSED")
 

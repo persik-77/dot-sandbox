@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from autopilot import a049, a050, a051, a052
+from autopilot import tool_schemas, tool_stream, tool_rounds, permission_gate
 from autopilot.hermes_tools import HermesTools
 
 CATALOG = json.dumps([{"type": "function", "function": {
@@ -66,16 +66,16 @@ class MemoryAuthority:
     def review(self, request):
         self.events.append("review")
         self.during_review()
-        return a052.Decision(request.digest, True, self.consent, b"decision")
+        return permission_gate.Decision(request.digest, True, self.consent, b"decision")
 
     def verify_signature(self, request, decision):
         self.events.append("decision")
-        return decision == a052.Decision(request.digest, True, True, b"decision")
+        return decision == permission_gate.Decision(request.digest, True, True, b"decision")
 
     def dispatch_once(self, request, decision):
         self.events.append("dispatch")
         self.recorded.append((request.call_id, request.arguments))
-        return a052.Receipt(request.digest, "OK", "sample data")
+        return permission_gate.Receipt(request.digest, "OK", "sample data")
 
     def attest_round(self, draft, batch, messages):
         self.events.append("attest")
@@ -99,7 +99,7 @@ class Frames:
         }]}) for part, reason in ((first, None), (last, "tool_calls"))]
         if complete:
             data.append("[DONE]")
-        self.items = iter(a050.StreamFrame(i, s, b"offline") for i, s in enumerate(data))
+        self.items = iter(tool_stream.StreamFrame(i, s, b"offline") for i, s in enumerate(data))
         self.reads = 0
 
     def read(self):
@@ -121,16 +121,16 @@ class Composition(unittest.TestCase):
         return HermesTools(**{**self.options, "enabled": True, **changes})
 
     def test_requires_explicit_opt_in_and_verified_current_catalog(self):
-        with self.assertRaises(a049.ToolRefused):
+        with self.assertRaises(tool_schemas.ToolRefused):
             HermesTools(**self.options)
-        with self.assertRaises(a049.ToolRefused):
+        with self.assertRaises(tool_schemas.ToolRefused):
             self.session(enabled=1)
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             self.session(host=None)
-        with self.assertRaises(a049.ToolRefused):
+        with self.assertRaises(tool_schemas.ToolRefused):
             self.session(catalog_draft_id="other")
         self.assertEqual(self.host.events, [])
-        with self.assertRaises(a049.ToolRefused):
+        with self.assertRaises(tool_schemas.ToolRefused):
             self.session(signature=b"wrong")
         self.assertEqual(self.host.events, ["catalog"])
 
@@ -139,14 +139,14 @@ class Composition(unittest.TestCase):
         msg = {"role": "assistant", "content": json.dumps(turn(call("ignored")))}
         self.assertEqual(session.step(msg), [msg])
         stream = Frames()
-        with self.assertRaises(a051.RoundConflict):
+        with self.assertRaises(tool_rounds.RoundConflict):
             session.step_stream(stream, response_id="response")
         self.assertEqual((session.state, stream.reads), ("FINISHED", 0))
         self.assertEqual(self.host.events, ["catalog"])
 
     def test_whole_batch_checked_before_consent_or_dispatch(self):
         session = self.session()
-        with self.assertRaises(a051.RoundError):
+        with self.assertRaises(tool_rounds.RoundError):
             session.step(turn(call("valid"), call("bad", '{"path":"elsewhere"}')))
         self.assertEqual((session.state, session.history), ("NEEDS_INPUT", []))
         self.assertEqual(self.host.events, ["catalog"])
@@ -168,20 +168,20 @@ class Composition(unittest.TestCase):
 
     def test_missing_terminal_closes_stream_without_intent(self):
         session = self.session()
-        with self.assertRaises(a050.StreamError):
+        with self.assertRaises(tool_stream.StreamError):
             session.step_stream(Frames(complete=False), response_id="response")
-        with self.assertRaises(a051.RoundCancelled):
+        with self.assertRaises(tool_rounds.RoundCancelled):
             session.step(turn(call("second")))
         self.assertEqual(self.host.events, ["catalog"])
 
     def test_denial_and_cancellation_stop_before_dispatch(self):
         self.host.consent = False
-        with self.assertRaises(a051.RoundError):
+        with self.assertRaises(tool_rounds.RoundError):
             self.session().step(turn(call("denied")))
         session = self.session(request_id="other")
         self.host.consent = True
         self.host.during_review = session.cancel
-        with self.assertRaises(a051.RoundCancelled):
+        with self.assertRaises(tool_rounds.RoundCancelled):
             session.step(turn(call("cancelled")))
         self.assertNotIn("dispatch", self.host.events)
         self.assertEqual(session.state, "CANCELLED")
@@ -189,19 +189,19 @@ class Composition(unittest.TestCase):
     def test_unverified_receipt_blocks_replay_across_requests(self):
         session = self.session()
         self.host.accept = False
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             session.step(turn(call("once")))
         self.assertEqual((session.state, session.history), ("NEEDS_INPUT", []))
         self.assertEqual(session.pending.calls[0].tool_call_id, "once")
         self.host.accept = True
-        with self.assertRaises(a051.RoundError):
+        with self.assertRaises(tool_rounds.RoundError):
             self.session(request_id="another").step(turn(call("once")))
         self.assertEqual(self.host.events.count("dispatch"), 1)
 
     def test_round_budget_stops_before_new_reservation(self):
         session = self.session(max_rounds=1)
         session.step(turn(call("first")))
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             session.step(turn(call("next")))
         self.assertEqual(self.host.events.count("round"), 1)
 
@@ -218,7 +218,7 @@ class Composition(unittest.TestCase):
         stream.read = read_and_cancel
         verified = []
         stream.verify = lambda *args: verified.append(args) or True
-        with self.assertRaises(a051.RoundCancelled):
+        with self.assertRaises(tool_rounds.RoundCancelled):
             session.step_stream(stream, response_id="response")
         self.assertEqual((session.state, stream.reads, verified), ("CANCELLED", 1, []))
         self.assertEqual(self.host.events, ["catalog"])

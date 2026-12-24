@@ -4,8 +4,8 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
-from autopilot import a012, a014, a015, a016
-from autopilot.a009 import ConflictError, digest
+from autopilot import db_schema, task_journal, stage_attempts, action_reservations
+from autopilot.contracts import ConflictError, digest
 from watcher import controller, coordinator, launch, live
 
 if __package__:
@@ -20,37 +20,37 @@ class Interrupted(BaseException):
 
 class Requests(unittest.TestCase):
     def setUp(self):
-        db = self.db = self.enterContext(closing(a012.connect(":memory:")))
-        with a014.transaction(db):
-            a012.create_schema(db)
-        a014.create_task(db, "test", "synthetic", {}, 1)
-        with a014.transaction(db):
+        db = self.db = self.enterContext(closing(db_schema.connect(":memory:")))
+        with task_journal.transaction(db):
+            db_schema.create_schema(db)
+        task_journal.create_task(db, "test", "synthetic", {}, 1)
+        with task_journal.transaction(db):
             db.execute("INSERT INTO stages VALUES('test','stage','{}')")
-            self.attempt = a015.begin_attempt(db, "test", "stage", {}, 5)
+            self.attempt = stage_attempts.begin_attempt(db, "test", "stage", {}, 5)
         self.data, self.result = digest("input"), digest("receipt")
 
     def book(self):
-        with a014.transaction(self.db):
-            key, fresh = a016.reserve(self.db, self.attempt, "ISSUE", self.data, 10)
+        with task_journal.transaction(self.db):
+            key, fresh = action_reservations.reserve(self.db, self.attempt, "ISSUE", self.data, 10)
             self.assertIs(fresh, True)
         return key
 
     def test_changed_intent_clock_is_not_a_valid_replay_or_first_ack(self):
         key = self.book()
         self.db.execute("UPDATE requests SET updated_ms=11")
-        before = a016.lookup(self.db, key)
-        with self.assertRaises(ConflictError), a014.transaction(self.db):
-            a016.acknowledge(self.db, key, self.data, self.result, 20)
-        with self.assertRaises(ConflictError), a014.transaction(self.db):
-            a016.reserve(self.db, self.attempt, "ISSUE", self.data, 21)
-        self.assertEqual(a016.lookup(self.db, key), before)
+        before = action_reservations.lookup(self.db, key)
+        with self.assertRaises(ConflictError), task_journal.transaction(self.db):
+            action_reservations.acknowledge(self.db, key, self.data, self.result, 20)
+        with self.assertRaises(ConflictError), task_journal.transaction(self.db):
+            action_reservations.reserve(self.db, self.attempt, "ISSUE", self.data, 21)
+        self.assertEqual(action_reservations.lookup(self.db, key), before)
 
     def test_intent_cannot_precede_its_attempt_on_recovery(self):
         key = self.book()
         self.db.execute("UPDATE attempts SET started_ms=11")
-        with self.assertRaises(ConflictError), a014.transaction(self.db):
-            a016.acknowledge(self.db, key, self.data, self.result, 20)
-        self.assertEqual(a016.lookup(self.db, key)["status"], "INTENT")
+        with self.assertRaises(ConflictError), task_journal.transaction(self.db):
+            action_reservations.acknowledge(self.db, key, self.data, self.result, 20)
+        self.assertEqual(action_reservations.lookup(self.db, key)["status"], "INTENT")
 
     def test_changed_insert_cannot_publish_a_fresh_grant(self):
         self.db.execute("CREATE TEMP TRIGGER alter_insert AFTER INSERT ON requests "
@@ -63,22 +63,22 @@ class Requests(unittest.TestCase):
         key = self.book()
         self.db.execute("CREATE TEMP TRIGGER alter_receipt AFTER UPDATE OF status ON requests "
                         "BEGIN UPDATE requests SET result_digest=OLD.input_digest; END")
-        with self.assertRaises(ConflictError), a014.transaction(self.db):
-            a016.acknowledge(self.db, key, self.data, self.result, 20)
-            a014.append_event(self.db, "test", "ISSUE_CONFIRMED", {"request_id": key}, 20)
-        self.assertEqual(a016.lookup(self.db, key)["status"], "INTENT")
-        self.assertEqual([e.kind for e in a014.history(self.db, "test")], ["CREATED"])
+        with self.assertRaises(ConflictError), task_journal.transaction(self.db):
+            action_reservations.acknowledge(self.db, key, self.data, self.result, 20)
+            task_journal.append_event(self.db, "test", "ISSUE_CONFIRMED", {"request_id": key}, 20)
+        self.assertEqual(action_reservations.lookup(self.db, key)["status"], "INTENT")
+        self.assertEqual([e.kind for e in task_journal.history(self.db, "test")], ["CREATED"])
 
     def test_preserve_exact_closed_attempt_replay_without_any_new_grant(self):
         key = self.book()
-        with a014.transaction(self.db):
-            a015.finish_attempt(self.db, self.attempt, "UNKNOWN", 12)
-            a016.acknowledge(self.db, key, self.data, self.result, 13)
+        with task_journal.transaction(self.db):
+            stage_attempts.finish_attempt(self.db, self.attempt, "UNKNOWN", 12)
+            action_reservations.acknowledge(self.db, key, self.data, self.result, 13)
         before = self.db.total_changes
-        with a014.transaction(self.db):
-            self.assertEqual(a016.reserve(self.db, self.attempt, "ISSUE", self.data, 2),
+        with task_journal.transaction(self.db):
+            self.assertEqual(action_reservations.reserve(self.db, self.attempt, "ISSUE", self.data, 2),
                              (key, False))
-            a016.acknowledge(self.db, key, self.data, self.result, 1)
+            action_reservations.acknowledge(self.db, key, self.data, self.result, 1)
         self.assertEqual(self.db.total_changes, before)
 
 
@@ -227,7 +227,7 @@ class PilotCycle(unittest.TestCase):
         self.assertEqual(fixture.rows(self.p.auto, "SELECT COUNT(*) FROM artifacts"), [(1,)])
 
     def test_recover_after_receipt_before_ack_commit_without_new_observation(self):
-        post = a014.append_event
+        post = task_journal.append_event
 
         def interrupted(db, task, kind, payload, now_ms):
             event = post(db, task, kind, payload, now_ms)
@@ -236,7 +236,7 @@ class PilotCycle(unittest.TestCase):
             return event
 
         screen = fixture.Screen(fixture.AFTER)
-        with patch.object(a014, "append_event", interrupted), self.assertRaises(Interrupted):
+        with patch.object(task_journal, "append_event", interrupted), self.assertRaises(Interrupted):
             self.p.tick(screen, 3)
         self.assertEqual(screen.calls, ["observe"])
         self.assert_single(received=True)

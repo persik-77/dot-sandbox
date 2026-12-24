@@ -5,8 +5,8 @@ import hashlib
 import unittest
 from unittest.mock import Mock, call
 
-from autopilot.a009 import ConflictError, ContractError, PolicyError
-from autopilot.a023 import (
+from autopilot.contracts import ConflictError, ContractError, PolicyError
+from autopilot.source_pin import (
     SnapshotConflict, SnapshotDenied, SnapshotError, SnapshotUnavailable,
     SourceSnapshot, snapshot_source,
 )

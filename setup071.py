@@ -40,7 +40,7 @@ def external(root, *locations):
 
 def freeze(root, paths, *, required=(), recipient='ChatGPT-MCP', profile='read-only', editable=(), checks=()):
     """Only the bytes returned by the operator's review can leave this project."""
-    from autopilot.a032 import _names
+    from autopilot.workspace_tree import _names
     if not isinstance(paths, (tuple, list)) or not 1 <= len(paths) <= 256:
         raise Problem('Select 1–256 specific source files.')
     external(root, Path(tempfile.gettempdir()))

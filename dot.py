@@ -580,7 +580,7 @@ def main():
                     # with FROM first. Reject that or a mixed namespace before
                     # importing its initializer or any of its submodules.
                     directory = FROM / 'autopilot'
-                    entry = directory / 'cli46.py'
+                    entry = directory / 'commands.py'
                     package = find_spec('autopilot')
                     if package is None or package.origin is not None:
                         raise ImportError
@@ -588,10 +588,10 @@ def main():
                     if (locations != {directory} or directory.is_symlink()
                             or entry.is_symlink() or not entry.is_file()):
                         raise ImportError
-                    spec = find_spec('autopilot.cli46')
+                    spec = find_spec('autopilot.commands')
                     if spec is None or spec.origin != str(entry):
                         raise ImportError
-                    from autopilot.cli46 import main as autopilot_main
+                    from autopilot.commands import main as autopilot_main
                 except (ImportError, OSError, SyntaxError, ValueError):
                     message = 'Autopilot is missing, incomplete or conflicts with another package.'
                     if '--json' in argv:

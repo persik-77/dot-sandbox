@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 import zipfile
 
-from autopilot import a012, a014, a020, release
+from autopilot import db_schema, task_journal, state_location, release
 import release_pack as pack
 
 
@@ -88,12 +88,12 @@ class HistoryPrivacy(unittest.TestCase):
         goal = "Correct the synthetic demo sum without changing its public API."
         tid = release.command("start", state_root=root, project="demo", goal=goal)["task_id"]
         private_kind = "PRIVATE_CONTACT_5550100"
-        with closing(a012.connect(a020.state_path(root))) as db:
-            with a014.transaction(db):
-                when = a014.history(db, tid)[-1].at_ms
-                saved = a014.append_event(db, tid, private_kind, {"note": "private body"}, when)
+        with closing(db_schema.connect(state_location.state_path(root))) as db:
+            with task_journal.transaction(db):
+                when = task_journal.history(db, tid)[-1].at_ms
+                saved = task_journal.append_event(db, tid, private_kind, {"note": "private body"}, when)
             reply = release.command("history", state_root=root, task_id=tid)
-            self.assertEqual(a014.history(db, tid)[-1], saved)
+            self.assertEqual(task_journal.history(db, tid)[-1], saved)
         for marker in (private_kind, "private body", goal, str(root)):
             self.assertNotIn(marker, json.dumps(reply))
         self.assertEqual(reply["events"][-1],

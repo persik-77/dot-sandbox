@@ -16,7 +16,7 @@ import time
 import unittest
 
 import bridge
-from autopilot import a039, a041, personal_bridge, release
+from autopilot import browser_calibration, reply_correlation, personal_bridge, release
 
 ROOT = Path(__file__).resolve().parents[1]
 GOAL = "Проверить сортировку списка чисел с повторами."
@@ -25,7 +25,7 @@ LABEL = "fixture-v1"
 SESSION = bridge.Session("sample-session", "sample-profile", "sample-chat",
                          "sample-window", "sample-plugin", "https://example.invalid",
                          "https://example.invalid/sample", LABEL)
-TARGET = a039.BrowserTarget(SESSION.profile_id, SESSION.origin, SESSION.window_id,
+TARGET = browser_calibration.BrowserTarget(SESSION.profile_id, SESSION.origin, SESSION.window_id,
                             SESSION.chat_key, SESSION.plugin_id, SESSION.address,
                             "sample-browser", "sample-tab")
 HEADERS = (("Host", "127.0.0.1"), ("Authorization", "Bearer " + "0" * 64))
@@ -61,7 +61,7 @@ class Records:
     def adapter(self):
         return personal_bridge.create_personal_bridge(
             token="0" * 64, session=SESSION, target=TARGET, coordinator=self,
-            observer=self, claim_observation=a039.CalibrationClaims(),
+            observer=self, claim_observation=browser_calibration.CalibrationClaims(),
             verify_observation=self.check_sample, verify_response=self.check_reply)
 
     def reserve(self, request, *, deadline_ms):
@@ -78,7 +78,7 @@ class Records:
 
     def observe(self, *, request_id, input_digest, deadline_ms):
         self.trace.append("sample")
-        sample = a039.BrowserObservation(
+        sample = browser_calibration.BrowserObservation(
             TARGET, request_id, input_digest, time.monotonic_ns() // 1_000_000,
             authenticated=True, window_active=True, tab_active=True,
             plugin_enabled=True, selected_plugin_count=1, draft_empty=True,
@@ -175,7 +175,7 @@ class Composition(unittest.TestCase):
                                          "reply", "check_reply", "commit"])
         self.assertEqual(records.transcript, TRANSCRIPT)
         self.assertIs(type(records.request), bridge.Request)
-        self.assertIs(type(records.receipt), a041.Correlation)
+        self.assertIs(type(records.receipt), reply_correlation.Correlation)
         self.assertEqual((records.receipt.task_id, records.receipt.request_id,
                           records.receipt.input_digest, records.receipt.body_digest,
                           records.receipt.receipt_digest, records.receipt.next_action),

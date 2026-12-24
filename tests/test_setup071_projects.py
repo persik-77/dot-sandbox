@@ -13,7 +13,7 @@ import setup071 as wizard
 import core
 import review
 import security071
-from autopilot import setup071 as pilot, project061, release
+from autopilot import setup071 as pilot, project_runner, release
 from connect_guide import ReadProof
 
 
@@ -37,7 +37,7 @@ class Projects(unittest.TestCase):
                   patch('sys.stdout', self.out), patch('sys.stderr', self.out),
                   patch.object(pilot, 'host'), patch.object(pilot, 'docker'),
                   patch.object(pilot, 'image', return_value='sha256:'+'1'*64),
-                  patch.object(pilot.box061, 'inspect_image')):
+                  patch.object(pilot.job_container, 'inspect_image')):
             p.start()
             self.addCleanup(p.stop)
 
@@ -146,13 +146,13 @@ class Projects(unittest.TestCase):
         answers = ['demo', str(self.source), 'local', 'a.py', 'a.py', '', 'a.py', '1', '2', '',
                    'python a.py', '2', 'Change the printed value to two', '', '1', 'y', '']
         with patch.object(sys.stdin, 'isatty', return_value=True), patch.object(sys.stdout, 'isatty', return_value=True), \
-             patch.object(pilot.box061, 'run', return_value=True), patch('builtins.input', side_effect=answers):
+             patch.object(pilot.job_container, 'run', return_value=True), patch('builtins.input', side_effect=answers):
             self.assertEqual(pilot.setup(), 0)
         self.assertTrue(self.path.is_file())
         self.assertFalse((self.state/'autopilot').exists())
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         with patch.object(sys.stdin, 'isatty', return_value=True), patch.object(sys.stdout, 'isatty', return_value=True), \
-             patch.object(pilot.box061, 'run', return_value=True), patch('builtins.input', side_effect=['demo','yes','1','y','s']):
+             patch.object(pilot.job_container, 'run', return_value=True), patch('builtins.input', side_effect=['demo','yes','1','y','s']):
             self.assertEqual(pilot.setup(), 0)
         self.assertFalse(list(self.path.parent.glob('*.bak.json')))
         config = json.loads(self.path.read_text())
@@ -170,7 +170,7 @@ class Projects(unittest.TestCase):
     def test_missing_executor(self):
         tree = wizard.freeze(self.source, ['a.py'])
         plan = pilot.validated(self.config(), self.path, self.state, tree)
-        with patch.object(pilot.box061, 'run', return_value=False), self.assertRaises(wizard.Problem):
+        with patch.object(pilot.job_container, 'run', return_value=False), self.assertRaises(wizard.Problem):
             pilot.preflight('custom', plan, tree)
         self.assertFalse(self.state.exists())
 
@@ -188,9 +188,9 @@ class Projects(unittest.TestCase):
 
     def run_project(self, filename, kind, passed):
         if kind == 'git':
-            project061._git(self.source, 'init', '-q', '--template=')
-            project061._git(self.source, 'add', '--', filename)
-            project061._git(self.source, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'baseline')
+            project_runner._git(self.source, 'init', '-q', '--template=')
+            project_runner._git(self.source, 'add', '--', filename)
+            project_runner._git(self.source, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'baseline')
         before = (self.source/filename).read_bytes()
         tree = wizard.freeze(self.source, [filename])
         config = self.config(filename, kind)
@@ -203,7 +203,7 @@ class Projects(unittest.TestCase):
                 return {filename: (before.replace(b'1', b'2'), False)}
             self.assertEqual(dict((n,b) for n,b,_ in files)[filename], before.replace(b'1', b'2'))
             return passed
-        with patch.object(pilot.box061, 'run', side_effect=isolated):
+        with patch.object(pilot.job_container, 'run', side_effect=isolated):
             code = pilot.execute(self.state, 'demo', config, plan, tree, self.path)
         self.assertEqual(code, int(not passed), self.out.getvalue())
         self.assertEqual(calls, ['executor','test','test'] if passed else ['executor','test'])

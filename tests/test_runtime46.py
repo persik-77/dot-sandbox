@@ -5,13 +5,13 @@ import sqlite3
 import tempfile
 import unittest
 
-from autopilot import a014, a015, a016, a017
-from autopilot.a009 import (
+from autopilot import task_journal, stage_attempts, action_reservations, task_ownership
+from autopilot.contracts import (
     ConflictError, ContractError, Fence, PolicyError, State, canonical_json, digest,
 )
-from autopilot.a012 import connect
-from autopilot.a013 import migrate
-from autopilot.a019 import effective_limits, validate_config
+from autopilot.db_schema import connect
+from autopilot.db_migrations import migrate
+from autopilot.direct_config import effective_limits, validate_config
 from autopilot.runtime46 import Meter, Supervisor, control
 
 
@@ -31,9 +31,9 @@ class RuntimeTests(unittest.TestCase):
             self.addCleanup(directory.cleanup)
             self.path = Path(directory.name) / "runtime.sqlite"
         self.open_db()
-        a014.create_task(self.db, TASK, "project", validate_config({"limits": limits}), 0)
-        with a014.transaction(self.db):
-            self.fence = a017.claim(self.db, TASK, "test", "chat", "copy", 0, 10_000_000)
+        task_journal.create_task(self.db, TASK, "project", validate_config({"limits": limits}), 0)
+        with task_journal.transaction(self.db):
+            self.fence = task_ownership.claim(self.db, TASK, "test", "chat", "copy", 0, 10_000_000)
         self.version = 0
 
     def open_db(self):
@@ -58,17 +58,17 @@ class RuntimeTests(unittest.TestCase):
         self.version = control(self.db, self.fence, self.version, action, now_ms=at)
 
     def enter(self, state, at, **facts):
-        self.version = a014.transition(self.db, self.fence, self.version, state, facts, at)
+        self.version = task_journal.transition(self.db, self.fence, self.version, state, facts, at)
 
     def open_attempt(self, at):
         self.binding = {
             "task_id": TASK, "stage_id": "fix", "stage_digest": digest(self.spec),
             "plan_digest": digest([self.spec]), "chat_key": "chat", "workspace_key": "copy",
         }
-        with a014.transaction(self.db):
-            aid = a015.begin_attempt(self.db, TASK, "fix", self.binding, at)
+        with task_journal.transaction(self.db):
+            aid = stage_attempts.begin_attempt(self.db, TASK, "fix", self.binding, at)
             self.binding["attempt_id"] = aid
-            a014.append_event(self.db, TASK, "ATTEMPT_OPENED", {"attempt_id": aid}, at)
+            task_journal.append_event(self.db, TASK, "ATTEMPT_OPENED", {"attempt_id": aid}, at)
 
     def active(self, *, preparing=False, approval=False, max_attempts=2, **kwargs):
         self.setup_task(**kwargs)
@@ -96,8 +96,8 @@ class RuntimeTests(unittest.TestCase):
         )
 
     def retry(self):
-        with a014.transaction(self.db):
-            a015.finish_attempt(self.db, self.ref["attempt_id"], "FAILED", 12)
+        with task_journal.transaction(self.db):
+            stage_attempts.finish_attempt(self.db, self.ref["attempt_id"], "FAILED", 12)
         self.enter(State.PREPARING, 13, approval_required=False, retry_authorized=True)
         self.open_attempt(14)
         self.enter(State.RUNNING, 15, approval_required=False)
@@ -115,7 +115,7 @@ class RuntimeTests(unittest.TestCase):
                 self.manage(action, 4)
         for table in ("budgets", "requests", "attempts"):
             self.assertEqual(self.db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
-        self.assertEqual([e.payload["to"] for e in a014.history(self.db, TASK)[1:]],
+        self.assertEqual([e.payload["to"] for e in task_journal.history(self.db, TASK)[1:]],
                          ["PAUSED", "RECOVERING", "ANALYZING", "CANCELLED"])
 
     def test_restart_between_resume_edges(self):
@@ -267,7 +267,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(self.db.in_transaction)
         self.assertEqual(self.db.execute("SELECT count(*) FROM budgets").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT count(*) FROM requests").fetchone()[0], 0)
-        self.assertFalse(any(e.kind == "R46_BOOKED" for e in a014.history(self.db, TASK)))
+        self.assertFalse(any(e.kind == "R46_BOOKED" for e in task_journal.history(self.db, TASK)))
 
     def test_failure_while_preparing_resumes_same_attempt_only(self):
         self.active(preparing=True, disk=True)
@@ -278,7 +278,7 @@ class RuntimeTests(unittest.TestCase):
                 self.runtime.resume_preparation(proof, now_ms=6, available=True)
         self.version = self.runtime.resume_preparation(digest(self.binding), now_ms=6, available=True)
         self.assertEqual(self.state, "PREPARING")
-        self.assertEqual(len(a015.attempt_history(self.db, TASK, "fix")), 1)
+        self.assertEqual(len(stage_attempts.attempt_history(self.db, TASK, "fix")), 1)
         self.assertFalse(self.runtime.inspect(now_ms=6)["reference"])
 
     def test_loss_after_send_reopen_lookup_only_never_resend(self):
@@ -287,7 +287,7 @@ class RuntimeTests(unittest.TestCase):
 
         def fake_send_once(ref):
             self.assertFalse(self.db.in_transaction)
-            self.assertEqual(a016.lookup(self.db, ref["request_id"])["status"], "INTENT")
+            self.assertEqual(action_reservations.lookup(self.db, ref["request_id"])["status"], "INTENT")
             sent.append(dict(ref))
             raise ConnectionError("simulated lost acknowledgement")
 
@@ -317,7 +317,7 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaises(ConflictError):
             self.reconcile(13)
         self.assertEqual(self.state, "CANCELLED")
-        self.assertEqual(a016.lookup(self.db, self.ref["request_id"])["status"], "INTENT")
+        self.assertEqual(action_reservations.lookup(self.db, self.ref["request_id"])["status"], "INTENT")
 
     def test_quota_requires_positive_availability_same_reservation(self):
         self.active()
@@ -385,8 +385,8 @@ class RuntimeTests(unittest.TestCase):
 
     def test_earlier_or_foreign_intent_blocks_new_reservation(self):
         self.active()
-        with a014.transaction(self.db):
-            a016.reserve(self.db, self.binding["attempt_id"], "handoff_stage", INPUT, 8)
+        with task_journal.transaction(self.db):
+            action_reservations.reserve(self.db, self.binding["attempt_id"], "handoff_stage", INPUT, 8)
         with self.assertRaises(ConflictError):
             self.book()
         self.assertEqual(self.db.execute("SELECT count(*) FROM requests").fetchone()[0], 1)
@@ -418,15 +418,15 @@ class RuntimeTests(unittest.TestCase):
         self.active()
         self.book()
         old = self.runtime
-        with a014.transaction(self.db):
-            a017.renew(self.db, self.fence, 11, 1)
-        with a014.transaction(self.db):
-            a017.release_reconciled(
+        with task_journal.transaction(self.db):
+            task_ownership.renew(self.db, self.fence, 11, 1)
+        with task_journal.transaction(self.db):
+            task_ownership.release_reconciled(
                 self.db, self.fence, 12, observed_expiry_ms=12,
                 verify_stopped=lambda f, e: f == self.fence and e == 12,
-                append_event=a014.append_event,
+                append_event=task_journal.append_event,
             )
-            self.fence = a017.claim(self.db, TASK, "successor", "chat", "copy", 12, 1000)
+            self.fence = task_ownership.claim(self.db, TASK, "successor", "chat", "copy", 12, 1000)
         with self.assertRaises(ConflictError):
             old.observe(ACTUAL, now_ms=13)
         with self.assertRaises(ConflictError):
@@ -458,7 +458,7 @@ class RuntimeTests(unittest.TestCase):
             self.book(13)
         self.reconcile(14)
         self.assertEqual(self.state, "VERIFYING")
-        self.assertEqual(sum(e.kind == "R46_RECEIPT" for e in a014.history(self.db, TASK)), 1)
+        self.assertEqual(sum(e.kind == "R46_RECEIPT" for e in task_journal.history(self.db, TASK)), 1)
 
     def test_no_idle_work_required_on_quota_pause_but_wall_clock_continues(self):
         self.active()
@@ -488,7 +488,7 @@ class RuntimeTests(unittest.TestCase):
         self.db.execute("UPDATE events SET payload_json='{}' WHERE kind='R46_SAMPLE'")
         with self.assertRaises(ConflictError):
             self.reconcile(12)
-        self.assertEqual(a016.lookup(self.db, self.ref["request_id"])["status"], "INTENT")
+        self.assertEqual(action_reservations.lookup(self.db, self.ref["request_id"])["status"], "INTENT")
 
     def test_untrusted_failure_text_does_not_enter_history(self):
         self.active()
@@ -497,6 +497,6 @@ class RuntimeTests(unittest.TestCase):
             self.runtime.checkpoint("untrusted text", now_ms=12)
         with self.assertRaises(ContractError):
             self.runtime.observe(ACTUAL, now_ms=13, error_digest="untrusted text")
-        journal = canonical_json([e.payload for e in a014.history(self.db, TASK)])
+        journal = canonical_json([e.payload for e in task_journal.history(self.db, TASK)])
         self.assertNotIn("untrusted text", journal)
         self.assertNotIn(self.spec["goal"], journal)

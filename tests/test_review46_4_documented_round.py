@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import unittest
 
-from autopilot import a049, a051
+from autopilot import tool_schemas, tool_rounds
 
 
 class DocumentedRound(unittest.TestCase):
@@ -28,7 +28,7 @@ class DocumentedRound(unittest.TestCase):
         }}]
 
     def test_published_pair_has_one_schema_checked_correlated_call(self):
-        item, = a049.validate_message(self.message, self.catalog, enabled=True)
+        item, = tool_schemas.validate_message(self.message, self.catalog, enabled=True)
         wire = item.as_dict()
         self.assertEqual(self.reply["tool_call_id"], wire["id"])
         self.assertEqual(wire["function"]["name"], "read_fixture")
@@ -36,26 +36,26 @@ class DocumentedRound(unittest.TestCase):
         self.assertEqual(self.reply["content"], "sample data")
 
     def test_published_call_still_needs_opt_in_and_port(self):
-        with self.assertRaises(a049.ToolRefused):
-            a049.validate_message(self.message, self.catalog)
-        rounds = a051.ToolRounds("doc_session", "doc_request")
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_schemas.ToolRefused):
+            tool_schemas.validate_message(self.message, self.catalog)
+        rounds = tool_rounds.ToolRounds("doc_session", "doc_request")
+        with self.assertRaises(tool_rounds.RoundRefused):
             rounds.step(self.message)
         self.assertEqual((rounds.rounds, rounds.state, rounds.history), (0, "NEEDS_INPUT", []))
         self.assertIsNone(rounds.pending)
-        with self.assertRaises(a051.RoundRefused):
-            a051.ToolRounds("doc_session", "doc_request", enabled=True)
+        with self.assertRaises(tool_rounds.RoundRefused):
+            tool_rounds.ToolRounds("doc_session", "doc_request", enabled=True)
 
     def test_documented_example_as_prose_is_a_final_text_turn(self):
         prose = {"role": "assistant", "content": json.dumps(self.message)}
-        self.assertEqual(a049.validate_message(prose, self.catalog), ())
-        rounds = a051.ToolRounds("doc_session", "doc_request")
+        self.assertEqual(tool_schemas.validate_message(prose, self.catalog), ())
+        rounds = tool_rounds.ToolRounds("doc_session", "doc_request")
         self.assertEqual(rounds.step(prose), [prose])
         self.assertEqual((rounds.rounds, rounds.state), (0, "FINISHED"))
 
     def test_documented_call_is_not_new_if_its_id_is_already_recorded(self):
-        with self.assertRaises(a049.ToolReplay):
-            a049.validate_message(self.message, self.catalog, enabled=True,
+        with self.assertRaises(tool_schemas.ToolReplay):
+            tool_schemas.validate_message(self.message, self.catalog, enabled=True,
                                   seen_ids=(self.reply["tool_call_id"],))
 
 

@@ -7,8 +7,8 @@ import tempfile
 import time
 import unittest
 
-from autopilot import a012, a014, a015, a017, a020, a032, release
-from autopilot.a009 import CheckStatus, State, canonical_json, digest
+from autopilot import db_schema, task_journal, stage_attempts, task_ownership, state_location, workspace_tree, release
+from autopilot.contracts import CheckStatus, State, canonical_json, digest
 from autopilot.runtime46 import Meter, Supervisor
 from autopilot.verify46 import Applied, Receipt, Snapshot, Verifier
 
@@ -24,17 +24,17 @@ class ReleaseMerge(unittest.TestCase):
         self.goal = "Change the synthetic title in title.txt to Sun."
         self.tid = release.command("start", state_root=self.root, project="demo",
                                    goal=self.goal)["task_id"]
-        self.path = a020.state_path(self.root)
-        self.db = self.enterContext(closing(a012.connect(self.path)))
+        self.path = state_location.state_path(self.root)
+        self.db = self.enterContext(closing(db_schema.connect(self.path)))
 
     def test_public_names_are_exact_not_prefix_matches(self):
         kinds = ("LOCAL_GOAL_PINNED_NOTE", "STATE_CHANGED_123", "OWNER_RECONCILED_X")
-        with a014.transaction(self.db):
+        with task_journal.transaction(self.db):
             for kind in kinds:
-                a014.append_event(self.db, self.tid, kind, {"note": "opaque-note"}, now())
-        before = a014.history(self.db, self.tid)
+                task_journal.append_event(self.db, self.tid, kind, {"note": "opaque-note"}, now())
+        before = task_journal.history(self.db, self.tid)
         result = release.command("history", task_id=self.tid, state_root=self.root)
-        self.assertEqual(a014.history(self.db, self.tid), before)
+        self.assertEqual(task_journal.history(self.db, self.tid), before)
         self.assertEqual([e.kind for e in before[-3:]], list(kinds))
         self.assertEqual(result["events"][-3:], [
             {"seq": e.seq, "at_ms": e.at_ms, "kind": "EXTENSION"} for e in before[-3:]])
@@ -44,12 +44,12 @@ class ReleaseMerge(unittest.TestCase):
 
     def test_byte_identical_goal_symlink_revokes_only_local_review(self):
         db, tid, at = self.db, self.tid, now()
-        with a014.transaction(db):
-            fence = a017.claim(db, tid, "fixture", "slot", "copy", at, 60_000)
+        with task_journal.transaction(db):
+            fence = task_ownership.claim(db, tid, "fixture", "slot", "copy", at, 60_000)
         version = 0
         for state in (State.ANALYZING, State.PLANNING, State.PREPARING):
             proof = {"approval_required": False} if state == State.PREPARING else {}
-            version = a014.transition(db, fence, version, state, proof, at)
+            version = task_journal.transition(db, fence, version, state, proof, at)
         stage = dict(stage_id="title", goal=self.goal, dependencies=[],
                      allowed_paths=["title.txt"], expected_results=["a patch"],
                      required_checks=["title"], completion_criteria=["matches"],
@@ -57,10 +57,10 @@ class ReleaseMerge(unittest.TestCase):
         plan = digest(dict(version=1, task_id=tid, stages=[stage]))
         prep = dict(task_id=tid, stage_id="title", chat_key="slot", workspace_key="copy",
                     goal_digest=digest(self.goal), plan_digest=plan, stage_digest=digest(stage))
-        with a014.transaction(db):
+        with task_journal.transaction(db):
             db.execute("INSERT INTO stages VALUES(?,?,?)", (tid, "title", canonical_json(stage)))
-            aid = a015.begin_attempt(db, tid, "title", prep, at)
-            a014.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": aid}, at)
+            aid = stage_attempts.begin_attempt(db, tid, "title", prep, at)
+            task_journal.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": aid}, at)
         version, ref = Supervisor(db, fence, version).reserve_prepared(
             digest(prep), Meter(8, 4096, 4096), binding_digest=digest(dict(prep, attempt_id=aid)),
             now_ms=at, available=True)
@@ -73,7 +73,7 @@ class ReleaseMerge(unittest.TestCase):
         sup = Supervisor(db, fence, version)
         source = {"title.txt": (b"Moon\n", False)}
         protected = {"check.txt": (b"Sun\n", False)}
-        work = a032.prepare_workspace(
+        work = workspace_tree.prepare_workspace(
             task_id=tid, stage_id="title", attempt_id=aid,
             source_commit="a"*40, expected_commit="a"*40,
             blobs=[("title.txt", *source["title.txt"])], workspace_bytes=4096,
@@ -112,7 +112,7 @@ class ReleaseMerge(unittest.TestCase):
             return release.review_attempt(sup, export, binding=result.binding, now_ms=now())
 
         self.assertEqual(review()["status"], "PASSED")
-        before = a014.history(db, tid)
+        before = task_journal.history(db, tid)
         goal = self.path.parent / "goals" / (tid + ".txt")
         original = goal.rename(goal.with_suffix(".original"))
         goal.symlink_to(original.name)
@@ -123,5 +123,5 @@ class ReleaseMerge(unittest.TestCase):
         self.assertEqual(err.exception.code, "conflict")
         self.assertNotIn(str(goal), str(err.exception))
         self.assertFalse(db.in_transaction)
-        self.assertEqual(a014.history(db, tid), before)
+        self.assertEqual(task_journal.history(db, tid), before)
         self.assertEqual(sup.inspect(now_ms=now())["state"], "VERIFYING")

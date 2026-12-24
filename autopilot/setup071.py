@@ -11,11 +11,11 @@ import tomllib
 
 import core
 import policy
-from autopilot import a021, box061, project061, release
+from autopilot import goal_parser, job_container, project_runner, release
 from setup071 import describe, external, freeze, source
 from setup071_common import Problem, confirm, consent, docker, host, image, private_bytes
 
-# All snippets below run ONLY under box061 in a networkless disposable container.
+# All snippets below run ONLY under job_container in a networkless disposable container.
 _REPLACE = '''import sys,pathlib
 path,old,new=sys.argv[1:]
 p=pathlib.Path(path)
@@ -150,7 +150,7 @@ def validated(config, path, state, tree, changes=None) -> dict:
     clean(config)
     if set(config) != {'mode', 'goal', 'plan'} or config['mode'] not in MODES:
         raise Problem('Invalid saved project. Reconfigure it.')
-    parsed = a021.parse_goal(config['goal'])
+    parsed = goal_parser.parse_goal(config['goal'])
     if parsed.question:
         raise Problem('Clarify the goal and its observable result.')
     raw = config['plan'].copy()
@@ -164,14 +164,14 @@ def validated(config, path, state, tree, changes=None) -> dict:
         raise Problem('Unexpected local executor.')
     elif not isinstance(raw['executor'], list):
         raise Problem('Expected offline executor argv.')
-    plan = project061.configure(json.dumps(raw).encode(), path, state, 'Standard', 'Standard')
-    if len(json.dumps(plan, indent=2).encode()) >= 131072 or project061._original(plan) != tree:
+    plan = project_runner.configure(json.dumps(raw).encode(), path, state, 'Standard', 'Standard')
+    if len(json.dumps(plan, indent=2).encode()) >= 131072 or project_runner._original(plan) != tree:
         raise Problem('Snapshot changed or plan too large. Review the project again.')
     return plan
 
 
 def preflight(mode, plan, tree):
-    box061.inspect_image(plan['image'])
+    job_container.inspect_image(plan['image'])
     if mode == 'provider':
         from provider061 import setup071 as provider
         provider.focus()
@@ -181,7 +181,7 @@ def preflight(mode, plan, tree):
     commands = [plan['executor'], check[4:] if check[:4] == ['python', '-IB', '-c', _CHECK] else check, *plan['build']]
     for binary in dict.fromkeys(cmd[0] for cmd in commands):
         probe = dict(argv=['python', '-IB', '-c', _LOOKUP, binary], stdout='found\n')
-        if not box061.run(dict(plan, prepare=[], build=[]), tree, time.monotonic()+15, check=probe):
+        if not job_container.run(dict(plan, prepare=[], build=[]), tree, time.monotonic()+15, check=probe):
             raise Problem('Executor or test binary unavailable in the isolated image. Change the image or command.')
 
 
@@ -202,18 +202,18 @@ def proposal(config, tree):
         response = provider.completion(home, port, provider.DEFAULT, prompt, structured=True)
     except Exception:
         raise Problem('Delivery uncertain. Inspect Dot; no automatic retry.') from None
-    edits = json.loads(response, object_pairs_hook=project061._unique)
+    edits = json.loads(response, object_pairs_hook=project_runner._unique)
     if not isinstance(edits, dict) or not edits or not set(edits) <= set(plan['editable'] + plan['create']):
         raise Problem('Provider proposed changes outside the approved scope.')
     for path, body in edits.items():
         if not isinstance(body, str):
             raise Problem('Expected UTF-8 replacement text.')
-        project061._check_source(body.encode(), path)
+        project_runner._check_source(body.encode(), path)
     return edits
 
 
 def execute(state, project, config, plan, tree, path):
-    if project061._original(plan) != tree:
+    if project_runner._original(plan) != tree:
         raise Problem('Source changed after approval. Reopen setup.')
     if config['mode'] == 'provider':
         edits = proposal(config, tree)
@@ -221,7 +221,7 @@ def execute(state, project, config, plan, tree, path):
     task = release.command('start', state_root=state, project=project, goal=config['goal'], plan=plan)
     tid = task['task_id']
     print('Task:', tid, 'Status: ./dot-sandbox autopilot status')
-    result = project061.run(state, tid)
+    result = project_runner.run(state, tid)
     report = release.command('report', state_root=state, task_id=tid)['report']
     print('State:', result['state'], 'Verification:', report['status'])
     if not result['ok'] or report['status'] != 'PASSED':
@@ -236,7 +236,7 @@ def execute(state, project, config, plan, tree, path):
 def save(path, config):
     clean(config)
     if os.path.lexists(path):
-        previous = json.loads(private_bytes(path, 131072), object_pairs_hook=project061._unique)
+        previous = json.loads(private_bytes(path, 131072), object_pairs_hook=project_runner._unique)
         if previous == config:
             return
         backup = path.with_suffix(f'.{time.time_ns()}.bak.json')
@@ -257,7 +257,7 @@ def setup():
     if path.exists() and confirm('Reopen saved project?'):
         core.private(state)
         core.private(path.parent)
-        config = json.loads(private_bytes(path, 131072), object_pairs_hook=project061._unique)
+        config = json.loads(private_bytes(path, 131072), object_pairs_hook=project_runner._unique)
         root = source(config['plan']['source'])
         docker()
     else:

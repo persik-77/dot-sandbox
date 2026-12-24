@@ -16,9 +16,9 @@ import unittest
 
 from unittest.mock import patch
 
-from autopilot import a012, a013, a014, a015, a016, a017, a020, a025, a032, a034, a039
-from autopilot import cli46, release
-from autopilot.a009 import CheckStatus, ConflictError, State, canonical_json, digest
+from autopilot import db_schema, db_migrations, task_journal, stage_attempts, action_reservations, task_ownership, state_location, plan_format, workspace_tree, stage_results, browser_calibration
+from autopilot import commands, release
+from autopilot.contracts import CheckStatus, ConflictError, State, canonical_json, digest
 from autopilot.runtime46 import Meter, Supervisor, control
 from autopilot.verify46 import Applied, Receipt, Snapshot, VerificationError, Verifier
 from autopilot.personal_bridge import Acceptance, create_personal_bridge
@@ -59,14 +59,14 @@ class Book:
         self.pending = {}
         self.offers = []
         self.commits = {}
-        self.calibrations = a039.CalibrationClaims()
+        self.calibrations = browser_calibration.CalibrationClaims()
 
 
 class Transcript:
     """One prearranged exchange. All evidence, including signatures, is synthetic."""
     def __init__(self, book, session, ref, *, answer=PATCH, changes=None):
         self.book, self.session, self.ref = book, session, ref
-        self.target = a039.BrowserTarget(
+        self.target = browser_calibration.BrowserTarget(
             session.profile_id, session.origin, session.window_id, session.chat_key,
             session.plugin_id, session.address, "browser", "tab-" + session.session_id)
         self.answer = answer
@@ -98,10 +98,10 @@ class Transcript:
         return self.book.claims.get(request.request_id) is request and target == self.target
 
     def observe(self, *, request_id, input_digest, deadline_ms):
-        observation = a039.BrowserObservation(
+        observation = browser_calibration.BrowserObservation(
             self.target, request_id, input_digest, time.monotonic_ns() // 1_000_000,
             True, True, True, True, 1, True, False, b"view")
-        self.view = a039.observation_payload(observation)
+        self.view = browser_calibration.observation_payload(observation)
         return observation
 
     def offer_once(self, request, target, messages, *, deadline_ms, cancelled):
@@ -227,37 +227,37 @@ class OfflineChain(unittest.TestCase):
         out, err = StringIO(), StringIO()
         with patch.dict(os.environ, {"DOT_SANDBOX_AUTOPILOT_ROOT": str(self.state)}):
             with redirect_stdout(out), redirect_stderr(err):
-                code = cli46.main([*args, "--json"])
+                code = commands.main([*args, "--json"])
         self.assertEqual((code, err.getvalue()), (0, ""))
         self.assertNotIn(GOAL, out.getvalue())
         self.assertNotIn(str(self.private), out.getvalue())
         return json.loads(out.getvalue())
 
     def connect(self):
-        self.db = a012.connect(a020.state_path(self.state))
+        self.db = db_schema.connect(state_location.state_path(self.state))
         self.addCleanup(self.db.close)
-        a013.migrate(self.db)
+        db_migrations.migrate(self.db)
 
     def prepare(self):
         db, tid, at = self.db, self.tid, now()
-        with a014.transaction(db):
-            self.owner = a017.claim(db, tid, "test-owner", A.chat_key, "copy", at, 60_000)
+        with task_journal.transaction(db):
+            self.owner = task_ownership.claim(db, tid, "test-owner", A.chat_key, "copy", at, 60_000)
         version = 0
         for state in (State.ANALYZING, State.PLANNING, State.PREPARING):
             proof = {"approval_required": False} if state is State.PREPARING else {}
-            version = a014.transition(db, self.owner, version, state, proof, at)
+            version = task_journal.transition(db, self.owner, version, state, proof, at)
         stage = {"stage_id": "fix", "goal": GOAL, "dependencies": [],
                  "allowed_paths": ["value.txt"], "expected_results": ["a patch"],
                  "required_checks": list(CHECKS), "completion_criteria": ["total is four"],
                  "approval_required": False, "max_attempts": 2}
-        self.plan = a025.plan_digest({"version": 1, "task_id": tid, "stages": [stage]})
+        self.plan = plan_format.plan_digest({"version": 1, "task_id": tid, "stages": [stage]})
         prep = dict(task_id=tid, stage_id="fix", chat_key=A.chat_key, workspace_key="copy",
                     plan_digest=self.plan, stage_digest=digest(stage), route="direct")
-        with a014.transaction(db):
+        with task_journal.transaction(db):
             db.execute("INSERT INTO stages VALUES(?,?,?)", (tid, "fix", canonical_json(stage)))
-            self.aid = a015.begin_attempt(db, tid, "fix", prep, at)
-            a014.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": self.aid}, at)
-        self.workspace = a032.prepare_workspace(
+            self.aid = stage_attempts.begin_attempt(db, tid, "fix", prep, at)
+            task_journal.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": self.aid}, at)
+        self.workspace = workspace_tree.prepare_workspace(
             task_id=tid, stage_id="fix", attempt_id=self.aid, source_commit="a"*40,
             expected_commit="a"*40, blobs=[(k, *v) for k, v in SOURCE.items()],
             baseline_files={k: {"sha256": checksum(v), "executable": x}
@@ -272,7 +272,7 @@ class OfflineChain(unittest.TestCase):
         self.sup = Supervisor(db, self.owner, version)
         self.rid = self.ref["request_id"]
         self.assertEqual(self.sup.inspect(now_ms=now())["reference"], self.ref)
-        self.assertEqual(a016.lookup(db, self.rid)["status"], "INTENT")
+        self.assertEqual(action_reservations.lookup(db, self.rid)["status"], "INTENT")
 
     def exchange(self, answer=PATCH):
         tx = Transcript(self.book, A, self.ref, answer=answer)
@@ -286,16 +286,16 @@ class OfflineChain(unittest.TestCase):
         self.assertEqual((receipt.next_action, receipt.replayed), ("COLLECT", False))
         self.assertEqual(receipt.receipt_digest, checksum(tx.canonical))
         self.assertEqual(receipt.body_digest, checksum(body))
-        self.assertEqual(a016.lookup(self.db, self.rid)["status"], "INTENT")
+        self.assertEqual(action_reservations.lookup(self.db, self.rid)["status"], "INTENT")
         # A041 correlation, A034 manifest and runtime patch digest are distinct.
         evidence = dict(self.ref, status=receipt.status, artifacts=[
             dict(name="patch", path="changes.patch", digest=receipt.body_digest,
                  size_bytes=len(body))])
         args = dict(expected_artifacts={"patch": "changes.patch"}, max_bytes=4096,
                     artifacts={"changes.patch": body}, cancelled=False, writers_stopped=True)
-        with self.assertRaises(a034.ResultRefused):
-            a034.collect_result(self.ref, evidence, frozen=False, **args)
-        result = a034.collect_result(self.ref, evidence, frozen=True, **args)
+        with self.assertRaises(stage_results.ResultRefused):
+            stage_results.collect_result(self.ref, evidence, frozen=False, **args)
+        result = stage_results.collect_result(self.ref, evidence, frozen=True, **args)
         self.assertIs(result.next_state, State.VERIFYING)
         self.assertNotEqual(result.result_digest, result.artifacts[0].digest)
         self.received = body
@@ -306,7 +306,7 @@ class OfflineChain(unittest.TestCase):
                                      now_ms=now(), available=True, writers_stopped=True, frozen=True)
         self.sup = Supervisor(self.db, self.owner, version)
         self.assertEqual(self.cli("inspect", self.tid)["state"], "VERIFYING")
-        self.assertEqual(a016.lookup(self.db, self.rid)["result_digest"], checksum(self.received))
+        self.assertEqual(action_reservations.lookup(self.db, self.rid)["result_digest"], checksum(self.received))
         self.assertEqual(self.cli("report", self.tid)["report"]["status"], "UNAVAILABLE")
 
     def verify(self, candidate):
@@ -395,12 +395,12 @@ class OfflineChain(unittest.TestCase):
         self.sup.checkpoint("ack_lost", now_ms=now())
         second = self.cli("start", "fixture", "--goal", GOAL)["task_id"]
         self.assertNotEqual(second, self.tid)
-        with self.assertRaises(ConflictError), a014.transaction(self.db):
-            a017.claim(self.db, second, "second", A.chat_key, "other-copy", now(), 60_000)
-        with a014.transaction(self.db):
-            other = a017.claim(self.db, second, "second", B.chat_key, "other-copy", now(), 60_000)
+        with self.assertRaises(ConflictError), task_journal.transaction(self.db):
+            task_ownership.claim(self.db, second, "second", A.chat_key, "other-copy", now(), 60_000)
+        with task_journal.transaction(self.db):
+            other = task_ownership.claim(self.db, second, "second", B.chat_key, "other-copy", now(), 60_000)
         self.assertEqual(other.task_id, second)
         self.assertEqual(self.cli("report", second)["report"]["status"], "NOT_RUN")
         self.assertEqual(self.cli("inspect", self.tid)["state"], "NEEDS_INPUT")
-        self.assertEqual(a016.lookup(self.db, self.rid)["status"], "INTENT")
+        self.assertEqual(action_reservations.lookup(self.db, self.rid)["status"], "INTENT")
         self.assertFalse(self.book.offers)

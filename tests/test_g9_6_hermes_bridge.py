@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from autopilot import a049, a051, a052
+from autopilot import tool_schemas, tool_rounds, permission_gate
 from autopilot.hermes_tools import HermesTools
 from bridge import Reply, Session, create_bridge
 
@@ -63,18 +63,18 @@ class FixtureAuthority:
 
     def review(self, request):
         self.events.append("review")
-        return a052.Decision(request.digest, True, self.consent, b"fixture")
+        return permission_gate.Decision(request.digest, True, self.consent, b"fixture")
 
     def verify_signature(self, request, decision):
         self.events.append("verify")
-        return decision == a052.Decision(request.digest, True, True, b"fixture")
+        return decision == permission_gate.Decision(request.digest, True, True, b"fixture")
 
     def dispatch_once(self, request, decision):
         self.events.append("dispatch")
         self.attempts.append(request.call_id)
         if not self.consent or (request.session_id, request.draft_id) != ("s6", "d6"):
             raise PermissionError
-        return a052.Receipt(request.digest, "OK", "label:" + request.call_id)
+        return permission_gate.Receipt(request.digest, "OK", "label:" + request.call_id)
 
     def attest_round(self, draft, batch, messages):
         self.events.append("attest")
@@ -125,7 +125,7 @@ class MemoryBackend:
             text = " / ".join(results) if self.turns else messages[-1][1]
             final, = self.tools.step({"role": "assistant", "content": text})
             return Reply(request, final["content"])
-        except (a049.ToolError, a051.RoundError) as error:
+        except (tool_schemas.ToolError, tool_rounds.RoundError) as error:
             self.failure = error
             raise PermissionError from error
 
@@ -187,21 +187,21 @@ class HermesBridgeContract(unittest.TestCase):
     def test_no_opt_in_stops_before_catalog(self):
         b = MemoryBackend(typed("off"))
         self.assertEqual(post(b)[0], 403)
-        self.assertIsInstance(b.failure, a049.ToolRefused)
+        self.assertIsInstance(b.failure, tool_schemas.ToolRefused)
         self.assertEqual(b.authority.events, [])
 
     def test_consent_required_before_dispatch(self):
         b = MemoryBackend(typed("no"), opt_in=True)
         b.authority.consent = False
         self.assertEqual(post(b)[0], 403)
-        self.assertIsInstance(b.failure, a051.RoundError)
+        self.assertIsInstance(b.failure, tool_rounds.RoundError)
         self.assertIn("review", b.authority.events)
         self.assertEqual(b.authority.attempts, [])
 
     def test_repeat_id_is_not_dispatched_twice(self):
         b = MemoryBackend(typed("once"), typed("once"), opt_in=True)
         self.assertEqual(post(b)[0], 403)
-        self.assertIsInstance(b.failure, a051.RoundConflict)
+        self.assertIsInstance(b.failure, tool_rounds.RoundConflict)
         self.assertEqual(b.authority.attempts, ["once"])
 
     def test_unverified_round_has_no_public_result_or_retry(self):
@@ -209,7 +209,7 @@ class HermesBridgeContract(unittest.TestCase):
         b.authority.accept_receipt = False
         status, _, body = post(b, stream=True)
         self.assertEqual(status, 403)
-        self.assertIsInstance(b.failure, a051.RoundRefused)
+        self.assertIsInstance(b.failure, tool_rounds.RoundRefused)
         self.assertIsNotNone(b.tools.pending)
         self.assertNotIn(b"label:first", body)
         self.assertNotIn(b"data:", body)

@@ -163,7 +163,7 @@ class PrivateLauncher(unittest.TestCase):
                 self.assertEqual(self.mutations, [])
 
     def test_cli_package_shadow_blocks_clean_start(self):
-        package = ROOT / "autopilot/cli46"
+        package = ROOT / "autopilot/commands"
         self.dirs.add(package)
         for suffix in (".py", ".pyc"):
             with self.subTest(suffix=suffix):
@@ -175,14 +175,14 @@ class PrivateLauncher(unittest.TestCase):
     def test_native_cli_shadow_blocks_clean_start(self):
         for suffix in EXTENSION_SUFFIXES:
             with self.subTest(suffix=suffix):
-                entry = ROOT / "autopilot" / ("cli46" + suffix)
+                entry = ROOT / "autopilot" / ("commands" + suffix)
                 with patch.dict(self.files, {entry: b"inert"}):
                     self.run_plan(code=1)
         self.assertEqual(self.mutations, [])
 
     def test_namespace_and_bare_directory_are_distinct(self):
-        self.dirs.add(ROOT / "autopilot/cli46")
-        self.files[ROOT / "autopilot/cli46.pyc"] = b"inert"
+        self.dirs.add(ROOT / "autopilot/commands")
+        self.files[ROOT / "autopilot/commands.pyc"] = b"inert"
         self.run_plan()
         for name in ("autopilot.py", "autopilot/__init__.py"):
             with self.subTest(name=name), patch.dict(self.files, {ROOT / name: b"inert"}):
@@ -190,7 +190,7 @@ class PrivateLauncher(unittest.TestCase):
         self.assertEqual(self.mutations, [])
 
     def test_removal_is_independent_of_missing_app_dependency(self):
-        del self.files[ROOT / "autopilot/cli46.py"]
+        del self.files[ROOT / "autopilot/commands.py"]
         self.run_plan(code=1)
         self.files[TARGET] = self.installer["launcher"](ROOT)
         self.run_plan("uninstall", option="--apply")

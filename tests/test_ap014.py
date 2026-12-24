@@ -18,16 +18,16 @@ from types import MappingProxyType
 import unittest
 from unittest.mock import patch
 
-from autopilot.a009 import (
+from autopilot.contracts import (
     CheckStatus, ConflictError, ContractError, Event, PolicyError, State, canonical_json, new_id,
 )
-from autopilot.a011 import ALLOWED
-from autopilot.a012 import connect
-from autopilot.a013 import migrate
-from autopilot import a014 as journal_module
-from autopilot.a014 import append_event, create_task, history, transaction, transition
-from autopilot.a015 import begin_attempt, finish_attempt
-from autopilot.a017 import assert_fence, claim, release
+from autopilot.transitions import ALLOWED
+from autopilot.db_schema import connect
+from autopilot.db_migrations import migrate
+from autopilot import task_journal as journal_module
+from autopilot.task_journal import append_event, create_task, history, transaction, transition
+from autopilot.stage_attempts import begin_attempt, finish_attempt
+from autopilot.task_ownership import assert_fence, claim, release
 
 
 class ProjectionKey(str):

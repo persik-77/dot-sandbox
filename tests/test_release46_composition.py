@@ -10,8 +10,8 @@ import tempfile
 import time
 import unittest
 
-from autopilot import a012, a013, a014, a015, a017, a019, a020, a032, release
-from autopilot.a009 import State, canonical_json, digest
+from autopilot import db_schema, db_migrations, task_journal, stage_attempts, task_ownership, direct_config, state_location, workspace_tree, release
+from autopilot.contracts import State, canonical_json, digest
 from autopilot.runtime46 import Meter, Supervisor, control
 from autopilot.verify46 import Snapshot, Verifier
 import test_verify46 as fixture
@@ -25,7 +25,7 @@ class Composition(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT)))
         self.state = self.home / "local"
-        self.path = a020.state_path(self.state)
+        self.path = state_location.state_path(self.state)
 
     def call(self, operation, tid=None, **kw):
         result = release.command(operation, state_root=self.state, task_id=tid, **kw)
@@ -69,11 +69,11 @@ class Composition(unittest.TestCase):
     def test_strict_config_goal_pin_and_journal(self):
         tid = self.start()
         self.assertEqual(self.path.stat().st_mode & 0o077, 0)
-        with closing(a012.connect(self.path)) as db:
-            a013.migrate(db)
+        with closing(db_schema.connect(self.path)) as db:
+            db_migrations.migrate(db)
             raw = db.execute("SELECT config_json FROM tasks WHERE task_id=?", (tid,)).fetchone()[0]
-            self.assertEqual(json.loads(raw), a019.validate_config({}))
-            self.assertNotIn(GOAL, repr([e.payload for e in a014.history(db, tid)]))
+            self.assertEqual(json.loads(raw), direct_config.validate_config({}))
+            self.assertNotIn(GOAL, repr([e.payload for e in task_journal.history(db, tid)]))
             for table in ("attempts", "requests", "artifacts", "budgets"):
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0], 0)
         goal = self.path.parent / "goals" / (tid + ".txt")
@@ -113,10 +113,10 @@ class Composition(unittest.TestCase):
 
     def test_wrong_owner_cannot_cancel_or_take_over(self):
         tid = self.start()
-        with closing(a012.connect(self.path)) as db:
-            with a014.transaction(db):
+        with closing(db_schema.connect(self.path)) as db:
+            with task_journal.transaction(db):
                 now = time.time_ns() // 1_000_000
-                a017.claim(db, tid, "coordinator", "channel", "isolated", now, 60_000)
+                task_ownership.claim(db, tid, "coordinator", "channel", "isolated", now, 60_000)
         with self.assertRaises(release.ReleaseError) as error:
             self.call("cancel", tid)
         self.assertEqual(error.exception.code, "conflict")
@@ -148,14 +148,14 @@ class Composition(unittest.TestCase):
         # real A014, A015, A017, runtime46, A032 and verify46 implementations.
         # No executor is present. Every file and receipt below is inert data.
         tid = self.start()
-        db = self.enterContext(closing(a012.connect(self.path)))
-        a013.migrate(db)
+        db = self.enterContext(closing(db_schema.connect(self.path)))
+        db_migrations.migrate(db)
         at = time.time_ns() // 1_000_000
-        with a014.transaction(db):
-            owner = a017.claim(db, tid, "coordinator", "chat", "copy", at, 60_000)
-        version = a014.transition(db, owner, 0, State.ANALYZING, {}, at)
-        version = a014.transition(db, owner, version, State.PLANNING, {}, at)
-        version = a014.transition(db, owner, version, State.PREPARING,
+        with task_journal.transaction(db):
+            owner = task_ownership.claim(db, tid, "coordinator", "chat", "copy", at, 60_000)
+        version = task_journal.transition(db, owner, 0, State.ANALYZING, {}, at)
+        version = task_journal.transition(db, owner, version, State.PLANNING, {}, at)
+        version = task_journal.transition(db, owner, version, State.PREPARING,
                                   {"approval_required": False}, at)
         stage = {"stage_id": "fix", "goal": "Check the selected fixture", "dependencies": [],
                  "allowed_paths": ["src/value.txt"], "expected_results": ["a patch"],
@@ -164,11 +164,11 @@ class Composition(unittest.TestCase):
         plan_hash = digest({"version": 1, "task_id": tid, "stages": [stage]})
         prep = {"task_id": tid, "stage_id": "fix", "chat_key": "chat", "workspace_key": "copy",
                 "plan_digest": plan_hash, "stage_digest": digest(stage)}
-        with a014.transaction(db):
+        with task_journal.transaction(db):
             db.execute("INSERT INTO stages VALUES(?,?,?)", (tid, "fix", canonical_json(stage)))
-            aid = a015.begin_attempt(db, tid, "fix", prep, at)
-            a014.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": aid}, at)
-        version = a014.transition(db, owner, version, State.RUNNING, {"approval_required": False}, at)
+            aid = stage_attempts.begin_attempt(db, tid, "fix", prep, at)
+            task_journal.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": aid}, at)
+        version = task_journal.transition(db, owner, version, State.RUNNING, {"approval_required": False}, at)
         sup = Supervisor(db, owner, version)
         ref = sup.reserve(digest(prep), Meter(4, 4096, 4096), now_ms=at)
         received = {**ref, "result_digest": sha256(fixture.PATCH).hexdigest()}
@@ -177,7 +177,7 @@ class Composition(unittest.TestCase):
         self.assertEqual(self.call("inspect", tid)["state"], "VERIFYING")
         sup = Supervisor(db, owner, version)
         files = fixture.BASE
-        work = a032.prepare_workspace(
+        work = workspace_tree.prepare_workspace(
             task_id=tid, stage_id="fix", attempt_id=aid, source_commit="a"*40, expected_commit="a"*40,
             blobs=[(p, b, x) for p, (b, x) in files.items()],
             baseline_files={p: {"sha256": sha256(b).hexdigest(), "executable": x}

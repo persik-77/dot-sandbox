@@ -7,8 +7,8 @@ not use any of the candidate's existing test helpers.
 
 import unittest
 
-from autopilot.a009 import CheckStatus, State
-from autopilot.a036 import Decision, Ports, Scenario, run_sequential
+from autopilot.contracts import CheckStatus, State
+from autopilot.sequential_run import Decision, Ports, Scenario, run_sequential
 
 
 class StopVerification(BaseException):

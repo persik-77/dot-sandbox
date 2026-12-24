@@ -18,7 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from autopilot import a030
+from autopilot import stage_selector
 from watcher import controller, driver, launch, pilot15h, runner
 from watcher.receiver_host import Lane
 from watcher.transport import Row, Snapshot
@@ -243,17 +243,17 @@ class TestTwoAnswers(unittest.TestCase):
 
     def test_final_scheduler_veto_never_replaces_checks_with_report(self):
         self.ready_second()
-        schedule = a030.next_stage
+        schedule = stage_selector.next_stage
         vetoes = []
 
         def veto(*args, **kwargs):
             result = schedule(*args, **kwargs)
-            if result.action is a030.Action.ALL_VERIFIED:
+            if result.action is stage_selector.Action.ALL_VERIFIED:
                 vetoes.append(True)
-                return a030.Decision(a030.Action.WAIT, "OFFLINE_VETO")
+                return stage_selector.Decision(stage_selector.Action.WAIT, "OFFLINE_VETO")
             return result
 
-        with patch.object(a030, "next_stage", side_effect=veto):
+        with patch.object(stage_selector, "next_stage", side_effect=veto):
             self.tick(2)
         self.assertEqual(vetoes, [True])
         self.stopped()

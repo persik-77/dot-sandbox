@@ -3,9 +3,9 @@
 from dataclasses import FrozenInstanceError, asdict, fields, replace
 import unittest
 
-from autopilot.a009 import Binding, CheckStatus, ContractError, PolicyError, digest
-from autopilot.a010 import completion_allowed
-from autopilot.a026 import (
+from autopilot.contracts import Binding, CheckStatus, ContractError, PolicyError, digest
+from autopilot.state_guards import completion_allowed
+from autopilot.stage_gates import (
     StageCriteriaDenied, StageCriteriaError, StageEvaluation,
     evaluate_stage_criteria, require_stage_criteria, validate_stage_criteria,
 )

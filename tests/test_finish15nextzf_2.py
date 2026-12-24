@@ -8,7 +8,7 @@ from hashlib import sha256
 import json
 import unittest
 
-from autopilot import a050, a051
+from autopilot import tool_stream, tool_rounds
 from bridge import Reply, create_bridge
 from tests.test_y9_6_bridge_tools import (
     Authority, CALL, CHAT, LABEL, MARK, PROMPT, Room, SESSION, TEXT, packet, wire,
@@ -27,7 +27,7 @@ class TypedSample:
                  for part, reason in ((first, None), (second, "tool_calls"))]
         if complete:
             parts.append("[DONE]")
-        self.items = tuple(a050.StreamFrame(n, text, b"example") for n, text in enumerate(parts))
+        self.items = tuple(tool_stream.StreamFrame(n, text, b"example") for n, text in enumerate(parts))
         self.frames = iter(self.items)
 
     def read(self):
@@ -156,7 +156,7 @@ class Chain(unittest.TestCase):
         self.check_one()
 
     def test_incomplete_private_round_stops_before_intent(self):
-        with self.assertRaises(a050.StreamError):
+        with self.assertRaises(tool_stream.StreamError):
             self.local.prepare(complete=False)
         self.assertFalse(self.local.owner.calls)
         self.assertFalse(self.local.room.handoff)
@@ -164,7 +164,7 @@ class Chain(unittest.TestCase):
 
     def test_missing_receipt_not_reoffered(self):
         self.local.owner.attest = False
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             self.local.prepare()
         self.assertEqual(self.local.flow.state, "NEEDS_INPUT")
         self.assertIsNotNone(self.local.flow.pending)

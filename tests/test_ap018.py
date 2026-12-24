@@ -6,8 +6,8 @@ from collections.abc import Mapping
 from copy import deepcopy
 from types import MappingProxyType
 
-from autopilot.a009 import PolicyError
-from autopilot.a018 import authorize
+from autopilot.contracts import PolicyError
+from autopilot.access_rules import authorize
 
 
 def policy(**overrides):

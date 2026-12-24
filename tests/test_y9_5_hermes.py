@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from autopilot import a049, a051
+from autopilot import tool_schemas, tool_rounds
 from autopilot.hermes_tools import HermesTools
 if __package__:
     from .test_hermes_tools import CATALOG, Frames, MemoryAuthority, call, turn
@@ -79,7 +79,7 @@ class Wire(unittest.TestCase):
         self.assertEqual(self.receive(session, wire(text, "resp-3", "stop"), "resp-3", 3), [text])
         self.assertEqual((session.state, session.pending), ("FINISHED", None))
         self.assertEqual(self.host.events.count("receipt"), 2)
-        with self.assertRaises(a051.RoundConflict):
+        with self.assertRaises(tool_rounds.RoundConflict):
             self.encode(session)
 
     def test_arguments_and_history_are_private_copies(self):
@@ -93,7 +93,7 @@ class Wire(unittest.TestCase):
         self.assertEqual(second["tools"], json.loads(CATALOG))
         self.assertEqual(second["messages"][-1]["content"], "sample data")
         for update in (dict(model="other"), dict(user_text="different")):
-            with self.assertRaises(a051.RoundConflict):
+            with self.assertRaises(tool_rounds.RoundConflict):
                 session.encode_request(**{**self.request, **update})
 
     def test_text_containing_json_stays_plain(self):
@@ -109,19 +109,19 @@ class Wire(unittest.TestCase):
             verifier = Proof(raw, **change)
             session = self.start()
             with self.subTest(change=change):
-                with self.assertRaises(a051.RoundRefused):
+                with self.assertRaises(tool_rounds.RoundRefused):
                     self.receive(session, raw, verifier=verifier)
                 self.assertEqual((verifier.checks, session.state), (1, "CANCELLED"))
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             self.receive(self.start(), raw + b" ", verifier=Proof(raw))
         self.assertNotIn("authorize", self.host.events)
 
     def test_unexpected_id_or_repeated_envelope_stops_before_new_reservation(self):
-        with self.assertRaises(a051.RoundConflict):
+        with self.assertRaises(tool_rounds.RoundConflict):
             self.receive(self.start(), wire(turn(call("x")), "wrong"))
         session = self.start()
         original = self.receive(session, wire(turn(call("once"))))
-        with self.assertRaises(a051.RoundConflict):
+        with self.assertRaises(tool_rounds.RoundConflict):
             self.receive(session, wire(turn(call("two"))), number=2)
         self.assertEqual(session.history, original)
         self.assertEqual(self.host.events.count("dispatch"), 1)
@@ -132,7 +132,7 @@ class Wire(unittest.TestCase):
         def timeout(**kw):
             raise TimeoutError("fixture-only")
 
-        for check, error in ((lambda **kw: 1, a051.RoundRefused), (timeout, a051.RoundTimeout)):
+        for check, error in ((lambda **kw: 1, tool_rounds.RoundRefused), (timeout, tool_rounds.RoundTimeout)):
             verifier = Proof(raw)
             verifier.verify_completion = check
             session = self.start()
@@ -149,7 +149,7 @@ class Wire(unittest.TestCase):
         for rows in ([], [choice, choice], [dict(choice, index=True)],
                      [dict(choice, finish_reason="stop")], [dict(choice, finish_reason="length")],
                      [dict(choice, finish_reason=None)], [dict(choice, message={"role": "assistant"})]):
-            with self.subTest(size=len(rows)), self.assertRaises(a051.RoundError):
+            with self.subTest(size=len(rows)), self.assertRaises(tool_rounds.RoundError):
                 self.receive(self.start(), json.dumps(dict(body, choices=rows)).encode())
         self.assertNotIn("round", self.host.events)
 
@@ -158,7 +158,7 @@ class Wire(unittest.TestCase):
         longest = "chatcmpl-" + "x" * 128
         self.assertEqual(self.receive(self.start(), wire(message, longest, "stop"), longest), [message])
         for bad in ("x" * 129, longest + "x"):
-            with self.assertRaises(a051.RoundError):
+            with self.assertRaises(tool_rounds.RoundError):
                 self.receive(self.start(), wire(message, bad, "stop"), bad)
 
     def test_strict_envelope_and_refusal(self):
@@ -169,20 +169,20 @@ class Wire(unittest.TestCase):
                       wire({**turn(call("a")), "function_call": {"name": "legacy"}}),
                       wire({**turn(call("a")), "custom": True}),
                       raw.replace(b"chat.completion", b"chat.completion.chunk")):
-            with self.assertRaises(a051.RoundError):
+            with self.assertRaises(tool_rounds.RoundError):
                 self.receive(self.start(), value)
         self.assertNotIn("authorize", self.host.events)
 
     def test_batch_schema_and_duplicate_gates_remain_mandatory(self):
         for other in (call("a"), call("b", '{"path":"not-in-menu"}')):
-            with self.assertRaises(a051.RoundError):
+            with self.assertRaises(tool_rounds.RoundError):
                 self.receive(self.start(), wire(turn(call("a"), other)))
         self.assertNotIn("authorize", self.host.events)
 
     def test_failed_consent_does_not_dispatch(self):
         self.host.consent = False
         session = self.start()
-        with self.assertRaises(a051.RoundError):
+        with self.assertRaises(tool_rounds.RoundError):
             self.receive(session, wire(turn(call("a"))))
         self.assertEqual((session.state, session.history), ("NEEDS_INPUT", []))
         self.assertEqual(self.host.recorded, [])
@@ -191,10 +191,10 @@ class Wire(unittest.TestCase):
         self.host.accept = False
         session = self.start()
         self.encode(session)
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             self.receive(session, wire(turn(call("a"))))
         self.assertEqual(session.pending.calls[0].tool_call_id, "a")
-        with self.assertRaises(a051.RoundConflict):
+        with self.assertRaises(tool_rounds.RoundConflict):
             self.encode(session)
         self.assertEqual(len(self.host.recorded), 1)
 
@@ -205,7 +205,7 @@ class Wire(unittest.TestCase):
         follow = self.encode(session)
         self.assertEqual(follow["messages"][1:], block)
         self.assertEqual(follow["tool_choice"], "none")
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             self.receive(session, wire(turn(call("more"))), number=2)
         self.assertEqual(self.host.events.count("dispatch"), 1)
 
@@ -219,19 +219,19 @@ class Wire(unittest.TestCase):
             return True
 
         verifier.verify_completion = cancel
-        with self.assertRaises(a051.RoundCancelled):
+        with self.assertRaises(tool_rounds.RoundCancelled):
             self.receive(session, raw, verifier=verifier)
         self.assertNotIn("authorize", self.host.events)
 
     def test_no_implicit_enablement_or_oversized_input(self):
-        with self.assertRaises(a049.ToolRefused):
+        with self.assertRaises(tool_schemas.ToolRefused):
             HermesTools(**self.options)
         session = self.start()
         self.encode(session)
-        with self.assertRaises(a051.RoundError):
+        with self.assertRaises(tool_rounds.RoundError):
             self.start().encode_request(model="label", user_text="🙂" * 17000)
         verifier = Proof(b"x")
-        with self.assertRaises(a051.RoundError):
+        with self.assertRaises(tool_rounds.RoundError):
             self.receive(session, b"x" * (2 * 1024 * 1024 + 1), verifier=verifier)
         self.assertEqual(verifier.checks, 0)
         self.assertNotIn("authorize", self.host.events)

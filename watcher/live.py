@@ -19,9 +19,9 @@ from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from autopilot import a013, a014, a015, a016, a017, a030
-from autopilot.a016 import audit_request
-from autopilot.a009 import CheckStatus, State, canonical_json, digest, new_id
+from autopilot import db_migrations, task_journal, stage_attempts, action_reservations, task_ownership, stage_selector
+from autopilot.action_reservations import audit_request
+from autopilot.contracts import CheckStatus, State, canonical_json, digest, new_id
 
 from . import config_live, controller, coordinator, receiver_host, runner
 from .transport import Transport
@@ -36,8 +36,8 @@ _PROJECT = "pilot15h"
 _DB = "pilot15h.sqlite3"
 _RESULT = "watcher/result.txt"
 _PLAN = (
-    a030.Stage("first", (), ("first.sha256",), 1, True),
-    a030.Stage("second", ("first",), ("second.sha256",), 1, True),
+    stage_selector.Stage("first", (), ("first.sha256",), 1, True),
+    stage_selector.Stage("second", ("first",), ("second.sha256",), 1, True),
 )
 
 
@@ -121,7 +121,7 @@ def _connect(cfg):
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA synchronous=FULL")
         _require(db.execute("PRAGMA trusted_schema").fetchone() == (0,))
-        a013._require_safe_connection(db)
+        db_migrations._require_safe_connection(db)
         _require(receiver_host._identity(path) == identity)
         yield db
         _require(receiver_host._identity(path) == identity)
@@ -137,7 +137,7 @@ def _audit_cycle(db, cfg, task_id):
     state, created, updated = db.execute(
         "SELECT state,created_ms,updated_ms FROM tasks WHERE task_id=?", (task_id,)
     ).fetchone()
-    history = a014.history(db, task_id)
+    history = task_journal.history(db, task_id)
     _require(history and history[-1].at_ms <= _millis()
              and all(a.at_ms <= b.at_ms for a, b in zip(history, history[1:])))
     events = iter(history)
@@ -220,7 +220,7 @@ def _audit_cycle(db, cfg, task_id):
 
 
 def _validate(db, cfg):
-    a013._validate_v1(db)
+    db_migrations._validate_v1(db)
     binding = _binding(cfg)
     task_id = digest(binding)
     _require(db.execute("SELECT task_id,project,config_json FROM tasks").fetchall()
@@ -288,11 +288,11 @@ def provision(cfg) -> None:
         controller._create(folder, _DB, b"")
         os.fsync(folder)
         with _connect(cfg) as db:
-            a013.migrate(db)
+            db_migrations.migrate(db)
             binding = _binding(cfg)
             task_id = digest(binding)
-            a014.create_task(db, task_id, _PROJECT, binding, _millis())
-            with a014.transaction(db):
+            task_journal.create_task(db, task_id, _PROJECT, binding, _millis())
+            with task_journal.transaction(db):
                 db.executemany("INSERT INTO stages VALUES(?,?,?)",
                                [(task_id, s.stage_id, canonical_json(asdict(s))) for s in _PLAN])
             _validate(db, cfg)
@@ -306,7 +306,7 @@ def _pristine(cfg):
         db.execute("BEGIN")
         task_id = _validate(db, cfg)
         _require(db.execute("SELECT state,version FROM tasks").fetchall()
-                 == [(State.CREATED.value, 0)] and len(a014.history(db, task_id)) == 1)
+                 == [(State.CREATED.value, 0)] and len(task_journal.history(db, task_id)) == 1)
         for table in ("attempts", "requests", "artifacts", "decisions", "owners"):
             _require(not db.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone())
 
@@ -339,18 +339,18 @@ def preflight(path: Path) -> bool:
 def _mutation(cfg):
     # Fencing here covers local state changes only. The distinct, process-wide
     # lane lease remains held across external operations, including timeouts.
-    with _connect(cfg) as db, a014.transaction(db):
+    with _connect(cfg) as db, task_journal.transaction(db):
         task_id = _validate(db, cfg)
-        fence = a017.claim(db, task_id, new_id(), "dot3", _PROJECT, _millis(), 30000)
+        fence = task_ownership.claim(db, task_id, new_id(), "dot3", _PROJECT, _millis(), 30000)
         yield db, fence
         _audit_cycle(db, cfg, task_id)
         _require(digest(_binding(cfg)) == task_id)
-        a017.release(db, fence, _millis())
+        task_ownership.release(db, fence, _millis())
 
 
 def _move(db, fence, target, **facts):
     version, = db.execute("SELECT version FROM tasks WHERE task_id=?", (fence.task_id,)).fetchone()
-    a014.transition_locked(db, fence, version, target, facts, _millis())
+    task_journal.transition_locked(db, fence, version, target, facts, _millis())
 
 
 def _sealed(body):
@@ -409,24 +409,24 @@ def _evidence(cfg, task):
 
 def _start(db, fence, stage, previous, allowed):
     task_id = fence.task_id
-    _require(allowed is True and not a015.attempt_history(db, task_id, stage.stage_id))
+    _require(allowed is True and not stage_attempts.attempt_history(db, task_id, stage.stage_id))
     state = State(db.execute("SELECT state FROM tasks").fetchone()[0])
-    decision = a030.next_stage(_PLAN, {"first": previous, "second": None},
+    decision = stage_selector.next_stage(_PLAN, {"first": previous, "second": None},
                                 state=state, approved_for=stage.stage_id)
-    _require(decision.action is a030.Action.START and decision.stage_id == stage.stage_id
+    _require(decision.action is stage_selector.Action.START and decision.stage_id == stage.stage_id
              and decision.number == 1)
     approval = dict(approval_required=stage.approval_required, approved=allowed)
-    _move(db, fence, State.PREPARING, next_stage_ready=decision.action is a030.Action.START,
+    _move(db, fence, State.PREPARING, next_stage_ready=decision.action is stage_selector.Action.START,
           **approval)
     binding = {"task_id": task_id, "stage_id": stage.stage_id}
-    attempt = a015.begin_attempt(db, task_id, stage.stage_id, binding, _millis())
-    a014.append_event(db, task_id, "ATTEMPT_OPENED", {"attempt_id": attempt}, _millis())
+    attempt = stage_attempts.begin_attempt(db, task_id, stage.stage_id, binding, _millis())
+    task_journal.append_event(db, task_id, "ATTEMPT_OPENED", {"attempt_id": attempt}, _millis())
     _move(db, fence, State.RUNNING, **approval)
     return attempt
 
 
 def _attempt(db, task_id, stage, status):
-    row, = a015.attempt_history(db, task_id, stage.stage_id)
+    row, = stage_attempts.attempt_history(db, task_id, stage.stage_id)
     attempt = row["attempt_id"]
     _require(row["number"] == 1 and row["status"] == status
              and row["binding_json"] == canonical_json({
@@ -439,10 +439,10 @@ def _finish(db, fence, stage, evidence):
     task_id = fence.task_id
     attempt = _attempt(db, task_id, stage, "OPEN")
     _move(db, fence, State.VERIFYING, writers_stopped=evidence.stopped, frozen=evidence.frozen)
-    a015.finish_attempt(db, attempt, "SUCCEEDED", _millis())
+    stage_attempts.finish_attempt(db, attempt, "SUCCEEDED", _millis())
     db.execute("INSERT INTO artifacts VALUES(?,?,?,?)",
                (attempt, "answer", evidence.artifact, _RESULT))
-    a014.append_event(db, task_id, "CHECKED", {
+    task_journal.append_event(db, task_id, "CHECKED", {
         "attempt_id": attempt, "evidence_digest": digest(asdict(evidence)),
         "check_id": stage.required_checks[0],
     }, _millis())
@@ -452,13 +452,13 @@ def _verified(db, task_id, stage, evidence):
     attempt = _attempt(db, task_id, stage, "SUCCEEDED")
     artifact = db.execute("SELECT name,digest,path FROM artifacts WHERE attempt_id=?",
                           (attempt,)).fetchall()
-    checked = [e.payload for e in a014.history(db, task_id)
+    checked = [e.payload for e in task_journal.history(db, task_id)
                if e.kind == "CHECKED" and e.payload.get("attempt_id") == attempt]
     current = (artifact == [("answer", evidence.artifact, _RESULT)] and
                checked == [{"attempt_id": attempt, "evidence_digest": digest(asdict(evidence)),
                             "check_id": stage.required_checks[0]}])
     _require(current)
-    return a030.Attempt(stage.stage_id, attempt, 1, "SUCCEEDED", current,
+    return stage_selector.Attempt(stage.stage_id, attempt, 1, "SUCCEEDED", current,
                         ((stage.required_checks[0], CheckStatus.PASSED),))
 
 
@@ -472,10 +472,10 @@ def _request(db, task_id, first, *, completed=False):
     attempt = _attempt(db, task_id, _PLAN[1], "SUCCEEDED" if completed else "OPEN")
     request_id, = db.execute("SELECT request_id FROM requests").fetchone()
     _require(db.execute("SELECT COUNT(*) FROM requests").fetchone() == (1,))
-    row = a016.lookup(db, request_id)
+    row = action_reservations.lookup(db, request_id)
     _require(row["action"] == "ISSUE" and row["attempt_id"] == attempt
              and row["input_digest"] == _intent(task_id, first, attempt))
-    journal = a014.history(db, task_id)
+    journal = task_journal.history(db, task_id)
     reserved = [event.payload for event in journal if event.kind == "ISSUE_RESERVED"]
     confirmed = [event.payload for event in journal if event.kind == "ISSUE_CONFIRMED"]
     _require(reserved == [{"request_id": request_id, "input_digest": row["input_digest"]}])
@@ -543,9 +543,9 @@ class _Pilot:
         previous = _verified(db, self.task_id, _PLAN[0], evidence)
         attempt = _start(db, fence, _PLAN[1], previous, self.bridge.admitted(second))
         commitment = _intent(self.task_id, evidence, attempt)
-        request_id, fresh = a016.reserve(db, attempt, "ISSUE", commitment, _millis())
+        request_id, fresh = action_reservations.reserve(db, attempt, "ISSUE", commitment, _millis())
         _require(fresh is True)
-        a014.append_event(db, self.task_id, "ISSUE_RESERVED", {
+        task_journal.append_event(db, self.task_id, "ISSUE_RESERVED", {
             "request_id": request_id, "input_digest": commitment,
         }, _millis())
         return request_id
@@ -588,8 +588,8 @@ class _Pilot:
                          and self.bridge._approval(queue, second, token) is not None
                          and _accepted_locked(queue, self.bridge, self.bridge._receiver,
                                               task, key, first.snapshot) == receipt)
-                a016.acknowledge(db, row["request_id"], row["input_digest"], receipt, _millis())
-                a014.append_event(db, self.task_id, "ISSUE_CONFIRMED", {
+                action_reservations.acknowledge(db, row["request_id"], row["input_digest"], receipt, _millis())
+                task_journal.append_event(db, self.task_id, "ISSUE_CONFIRMED", {
                     "request_id": row["request_id"], "receipt_digest": receipt,
                 }, _millis())
                 _require(not self.callbacks._paused()
@@ -614,8 +614,8 @@ class _Pilot:
         replay = tuple(_evidence(self.cfg, t) for t in (first, second))
         verified = {s.stage_id: _verified(db, self.task_id, s, e)
                     for s, e in zip(_PLAN, replay, strict=True)}
-        decision = a030.next_stage(_PLAN, verified, state=State.VERIFYING)
-        _require(decision.action is a030.Action.ALL_VERIFIED)
+        decision = stage_selector.next_stage(_PLAN, verified, state=State.VERIFYING)
+        _require(decision.action is stage_selector.Action.ALL_VERIFIED)
         checks = tuple(c for stage in _PLAN for c in stage.required_checks)
         results = dict(pair for a in verified.values() for pair in a.results)
         current = digest(_binding(self.cfg)) == self.task_id
@@ -630,7 +630,7 @@ class _Pilot:
               scope_valid=all(t.expected == (_RESULT,) and not t.cards for t in (first, second)),
               suite_valid=set(results) == set(checks), replay_passed=replay == (previous, evidence),
               artifacts_valid=db.execute("SELECT COUNT(*) FROM artifacts").fetchone() == (2,),
-              all_stages_done=decision.action is a030.Action.ALL_VERIFIED,
+              all_stages_done=decision.action is stage_selector.Action.ALL_VERIFIED,
               required_checks=checks, results=results)
 
     def complete(self):
@@ -677,7 +677,7 @@ class _Pilot:
                      and db.execute("SELECT state FROM tasks").fetchone() == (state,))
             if state == "RUNNING":
                 attempt = _attempt(db, self.task_id, _PLAN[1], "OPEN")
-                a015.finish_attempt(db, attempt, "UNKNOWN", _millis())
+                stage_attempts.finish_attempt(db, attempt, "UNKNOWN", _millis())
                 _move(db, fence, State.NEEDS_INPUT)
             elif state == "CREATED":
                 _move(db, fence, State.FAILED)

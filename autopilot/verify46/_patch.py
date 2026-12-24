@@ -11,8 +11,8 @@ from hashlib import sha1, sha256
 from io import BytesIO
 import re
 
-from autopilot.a009 import digest
-from autopilot.a032 import Workspace, _File, _check_tree, _names, _path
+from autopilot.contracts import digest
+from autopilot.workspace_tree import Workspace, _File, _check_tree, _names, _path
 from policy import MAX_FILE, MAX_TREE, patch_scan, scan
 
 from ._schema import count, raw_hash, require

@@ -3,8 +3,8 @@
 import hashlib
 import unittest
 
-from autopilot.a009 import ConflictError, ContractError, PolicyError, canonical_json, digest
-from autopilot.a024 import (
+from autopilot.contracts import ConflictError, ContractError, PolicyError, canonical_json, digest
+from autopilot.project_dependencies import (
     DependencyDrift, DependencyError, DependencyRefused, analyze_dependencies,
 )
 

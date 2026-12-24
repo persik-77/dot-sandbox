@@ -5,8 +5,8 @@ from collections import UserDict
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from autopilot.a009 import ContractError, PolicyError, canonical_json
-from autopilot.a019 import effective_limits, validate_config
+from autopilot.contracts import ContractError, PolicyError, canonical_json
+from autopilot.direct_config import effective_limits, validate_config
 
 
 # Byte counts are literal here so a mistake in the implementation's conversion

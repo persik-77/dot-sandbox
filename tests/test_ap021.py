@@ -3,9 +3,9 @@
 from dataclasses import FrozenInstanceError, asdict
 import unittest
 
-from autopilot.a009 import ContractError, PolicyError, State, canonical_json, digest
-from autopilot.a011 import validate_transition
-from autopilot.a021 import GoalError, GoalRefused, ParsedGoal, parse_goal
+from autopilot.contracts import ContractError, PolicyError, State, canonical_json, digest
+from autopilot.transitions import validate_transition
+from autopilot.goal_parser import GoalError, GoalRefused, ParsedGoal, parse_goal
 
 
 class ParseGoalTests(unittest.TestCase):

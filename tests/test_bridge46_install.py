@@ -9,7 +9,7 @@ import tomllib
 import unittest
 from zipfile import ZipFile, ZipInfo
 
-from autopilot.a048 import (
+from autopilot.bridge_acceptance import (
     InstallConflict, InstallRefused, Models, Release, Snapshot, check_clean_install,
 )
 from bridge import Session, create_bridge

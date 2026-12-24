@@ -402,8 +402,8 @@ class Boundary(unittest.TestCase):
         self.assertEqual(c.send('ping', {}), {})
 
     def test_existing_adapter(self):
-        from autopilot.a037 import MCPAdapter, MCPConflict
-        from tests.test_a037 import Guard, prepare, SOURCE as name
+        from autopilot.mcp_adapter import MCPAdapter, MCPConflict
+        from tests.test_mcp_adapter import Guard, prepare, SOURCE as name
         work, rules = prepare()
         file = self.work / name
         file.parent.mkdir(parents=True)

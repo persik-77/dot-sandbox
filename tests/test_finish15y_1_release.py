@@ -9,8 +9,8 @@ import stat
 import unittest
 from unittest.mock import patch
 
-from autopilot import a012, a014, release
-from autopilot.a009 import ConflictError, canonical_json, digest
+from autopilot import db_schema, task_journal, release
+from autopilot.contracts import ConflictError, canonical_json, digest
 import release_pack
 import test_g3_1_cycle as cycle
 import test_j3_1_imports as pilot
@@ -65,7 +65,7 @@ class FinalReview(unittest.TestCase):
 
     def rejected(self):
         case = self.case
-        before = a014.history(case.db, case.tid)
+        before = task_journal.history(case.db, case.tid)
         changes = case.db.total_changes
         with self.assertRaises(release.ReleaseError) as err:
             case.review()
@@ -73,13 +73,13 @@ class FinalReview(unittest.TestCase):
         self.assertNotIn(str(case.home), str(err.exception))
         self.assertFalse(case.db.in_transaction)
         self.assertEqual(case.db.total_changes, changes)
-        self.assertEqual(a014.history(case.db, case.tid), before)
-        self.assertIsNone(cycle.a035.select_next(case.queue))
+        self.assertEqual(task_journal.history(case.db, case.tid), before)
+        self.assertIsNone(cycle.task_queue.select_next(case.queue))
 
     def before_final_lock(self, mutation):
         # A concurrent writer makes one change just before BEGIN IMMEDIATE.
         # Neither the audit nor the writer runs inside the other transaction.
-        original = a014.transaction
+        original = task_journal.transaction
         calls = []
 
         @contextmanager
@@ -90,7 +90,7 @@ class FinalReview(unittest.TestCase):
             with original(db) as locked:
                 yield locked
 
-        with patch.object(a014, "transaction", interpose):
+        with patch.object(task_journal, "transaction", interpose):
             self.rejected()
         self.assertEqual(calls, [1])
 
@@ -100,7 +100,7 @@ class FinalReview(unittest.TestCase):
 
     def test_revoked_budget_at_final_lock_is_not_a_pass(self):
         def revoke():
-            with closing(a012.connect(self.case.path)) as writer:
+            with closing(db_schema.connect(self.case.path)) as writer:
                 changed = writer.execute("UPDATE budgets SET used_value=NULL "
                                          "WHERE task_id=? AND metric='tool_calls'",
                                          (self.case.tid,))
@@ -117,8 +117,8 @@ class FinalReview(unittest.TestCase):
             report = validate(directory, binding)
             goal = "Set the synthetic color in color.txt to violet."
             case.goal_file.write_text(goal, encoding="utf-8")
-            with closing(a012.connect(case.path)) as writer:
-                pin = next(e for e in a014.history(writer, case.tid)
+            with closing(db_schema.connect(case.path)) as writer:
+                pin = next(e for e in task_journal.history(writer, case.tid)
                            if e.kind == "LOCAL_GOAL_PINNED")
                 body = canonical_json(dict(pin.payload, goal_digest=digest(goal)))
                 updated = writer.execute("UPDATE events SET payload_json=? "
@@ -132,7 +132,7 @@ class FinalReview(unittest.TestCase):
         self.assertEqual(err.exception.code, "conflict")
         self.assertEqual(changed, [1])
         self.assertFalse(case.db.in_transaction)
-        self.assertIsNone(cycle.a035.select_next(case.queue))
+        self.assertIsNone(cycle.task_queue.select_next(case.queue))
 
     def test_lost_local_markers_do_not_convert_a_task_to_a_nonlocal_one(self):
         changed = self.case.db.execute(
@@ -158,7 +158,7 @@ class FinalReview(unittest.TestCase):
                 self.case.review()
         self.assertEqual(err.exception.code, "unavailable")
         self.assertFalse(self.case.db.in_transaction)
-        self.assertIsNone(cycle.a035.select_next(self.case.queue))
+        self.assertIsNone(cycle.task_queue.select_next(self.case.queue))
 
     def test_locked_inspection_neither_starts_nor_ends_a_transaction(self):
         sup = self.case.sup
@@ -167,7 +167,7 @@ class FinalReview(unittest.TestCase):
         with self.assertRaises(ConflictError):
             sup.inspect_locked(now_ms=now)
         detached = sup.inspect(now_ms=now)
-        with a014.transaction(sup.db):
+        with task_journal.transaction(sup.db):
             self.assertEqual(sup.inspect_locked(now_ms=now), detached)
             self.assertTrue(sup.db.in_transaction)
         self.assertFalse(sup.db.in_transaction)

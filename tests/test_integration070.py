@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class Integration(unittest.TestCase):
     def test_isolated_direct_loader(self):
         subprocess.run([sys.executable,'-IB','-c',
-            'import sys; sys.path.insert(0,sys.argv[1]); from autopilot.project061 import _driver; '
+            'import sys; sys.path.insert(0,sys.argv[1]); from autopilot.project_runner import _driver; '
             'driver=_driver("e"*64); assert driver.url_hash=="e"*64 and driver.proc is None; '
             'assert not {"playwright", "PIL", "aiohttp"}.intersection(sys.modules)', str(ROOT)],check=True)
 

@@ -5,9 +5,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
-from autopilot.a009 import ConflictError, ContractError, digest, new_id
-from autopilot.a012 import connect, create_schema
-from autopilot.a016 import acknowledge, lookup, reserve
+from autopilot.contracts import ConflictError, ContractError, digest, new_id
+from autopilot.db_schema import connect, create_schema
+from autopilot.action_reservations import acknowledge, lookup, reserve
 
 
 class _DigestText(str):
@@ -327,7 +327,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(lookup(self.db, key), saved)
 
     def _journal_attempt(self):
-        from autopilot.a014 import create_task, transaction
+        from autopilot.task_journal import create_task, transaction
 
         task, stage, attempt = new_id(), new_id(), new_id()
         create_task(self.db, task, "journal-test", {}, 0)
@@ -346,7 +346,7 @@ class RequestTests(unittest.TestCase):
 
     def test_rollback_keeps_request_and_journal_in_sync(self):
         # The production helpers are needed only for these integration controls.
-        from autopilot.a014 import append_event, history, transaction
+        from autopilot.task_journal import append_event, history, transaction
 
         class AbortTransaction(Exception):
             pass
@@ -392,7 +392,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(history(self.db, task), committed_history)
 
     def test_only_consistent_open_attempt_can_commit_new_intent(self):
-        from autopilot.a014 import append_event, history, transaction
+        from autopilot.task_journal import append_event, history, transaction
 
         task, attempt = self._journal_attempt()
         observer = self.connection()
@@ -647,7 +647,7 @@ class RequestTests(unittest.TestCase):
         return row[0]
 
     def test_count_changes_modes_commit_one_request_and_one_receipt_event(self):
-        from autopilot.a014 import append_event, history, transaction
+        from autopilot.task_journal import append_event, history, transaction
 
         original_mode = self._count_changes_mode()
         for mode in (0, 1):

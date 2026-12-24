@@ -17,7 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from autopilot import a030
+from autopilot import stage_selector
 from watcher import launch, pilot15h
 from watcher.receiver_host import Lane
 from watcher.transport import Row, Snapshot
@@ -254,19 +254,19 @@ class TestPilotTransition(unittest.TestCase):
 
     def test_scheduler_veto_of_second_stage_cannot_fall_back_to_watcher(self):
         self.submit(1)
-        schedule = a030.next_stage
+        schedule = stage_selector.next_stage
         stages = []
 
         def veto(*args, **kwargs):
             proposal = schedule(*args, **kwargs)
             stages.append((proposal.action, proposal.stage_id))
             if proposal.stage_id == "second":
-                return a030.Decision(a030.Action.WAIT, "OFFLINE_NEGATIVE_CONTROL")
+                return stage_selector.Decision(stage_selector.Action.WAIT, "OFFLINE_NEGATIVE_CONTROL")
             return proposal
 
-        with patch.object(a030, "next_stage", side_effect=veto):
+        with patch.object(stage_selector, "next_stage", side_effect=veto):
             self.tick(2)
-        self.assertEqual(stages, [(a030.Action.START, "first"), (a030.Action.START, "second")])
+        self.assertEqual(stages, [(stage_selector.Action.START, "first"), (stage_selector.Action.START, "second")])
         self.assertFalse(self.driver.effects)
         self.assertFalse(rows(self.auto, "SELECT 1 FROM requests"))
         self.assertFalse(rows(self.queue, "SELECT 1 FROM outbox WHERE kind='ISSUE'"))

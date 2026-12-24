@@ -13,14 +13,14 @@ from hashlib import sha256
 from pathlib import Path
 import unittest
 
-from autopilot.a009 import CheckStatus, ConflictError, PolicyError, State
-from autopilot.a012 import connect, create_schema
-from autopilot.a014 import append_event, create_task, history, transaction, transition
-from autopilot.a015 import begin_attempt
-from autopilot.a016 import acknowledge, lookup, reserve
-from autopilot.a017 import assert_fence, claim, release, release_reconciled
-from autopilot.a032 import WorkspaceConflict, WorkspaceDenied, prepare_workspace
-from autopilot.a035 import (
+from autopilot.contracts import CheckStatus, ConflictError, PolicyError, State
+from autopilot.db_schema import connect, create_schema
+from autopilot.task_journal import append_event, create_task, history, transaction, transition
+from autopilot.stage_attempts import begin_attempt
+from autopilot.action_reservations import acknowledge, lookup, reserve
+from autopilot.task_ownership import assert_fence, claim, release, release_reconciled
+from autopilot.workspace_tree import WorkspaceConflict, WorkspaceDenied, prepare_workspace
+from autopilot.task_queue import (
     QueueConflict, QueueDenied, TaskQueue, advance_task, enqueue,
     reserve_next, select_next,
 )

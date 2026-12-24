@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import time
 
-from autopilot.a009 import Binding, CheckStatus, digest, new_id
-from autopilot.a032 import Workspace
+from autopilot.contracts import Binding, CheckStatus, digest, new_id
+from autopilot.workspace_tree import Workspace
 
 from ._export import publish
 from ._patch import baseline, changes, fingerprint, freeze, verify_patch

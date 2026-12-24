@@ -4,7 +4,7 @@ from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-from autopilot.a009 import CheckStatus
+from autopilot.contracts import CheckStatus
 from autopilot.verify46 import VerificationError, _flow, validate_export
 import test_r2_1_release as integration
 import test_verify46 as fixture

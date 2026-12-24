@@ -79,7 +79,7 @@ class LauncherPreview(unittest.TestCase):
             "dot-sandbox", "dot.py", "cli040.py", "core.py", "policy.py",
             "connect_guide.py", "security071.py",
             *(f"autopilot/{name}.py" for name in (
-                "a009 a010 a011 a012 a013 a014 a015 a016 a017 a018 a019 a020 a021 a025 a032 box061 direct061 project061 release cli46"
+                "contracts state_guards transitions db_schema db_migrations task_journal stage_attempts action_reservations task_ownership access_rules direct_config state_location goal_parser plan_format workspace_tree job_container direct_share project_runner release commands"
             ).split()),
             "autopilot/runtime46/__init__.py", "autopilot/runtime46/controls.py",
             "autopilot/runtime46/ledger.py", "autopilot/runtime46/supervisor.py",
