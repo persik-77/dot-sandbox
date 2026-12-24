@@ -16,8 +16,16 @@ MARKER = 'vm-task.json'
 
 def selected(repo, revision, names):
     """Read only the named committed files, so nothing else reaches the VM."""
+    repo = Path(repo).resolve(strict=True)
+    # As in dot.py: a partial clone must not contact its remote or run its helpers.
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith('GIT_')},
+           'GIT_ALLOW_PROTOCOL': '', 'GIT_CONFIG_NOSYSTEM': '1',
+           'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_NO_LAZY_FETCH': '1'}
+
     def git(*args):
-        result = sp.run(['git', '--no-replace-objects', '-C', str(repo), *args], capture_output=True)
+        result = sp.run(['git', '--no-replace-objects', '-c', 'safe.directory=' + repo.as_posix(),
+                         '-c', 'core.hooksPath=' + os.devnull, '-C', str(repo), *args],
+                        capture_output=True, env=env)
         if result.returncode:
             raise VMError('git', 'Cannot read the requested revision or file: ' + ascii(args[-1]))
         return result.stdout
@@ -43,7 +51,7 @@ def prepare(guest, repo, target, *, include, check_include=(), task, check, revi
     target = Path(target).absolute()
     if target.exists():
         raise VMError('exists', 'Choose a new task folder')
-    commit, files = selected(Path(repo).resolve(strict=True), revision, [*include, *check_include])
+    commit, files = selected(repo, revision, [*include, *check_include])
     facts = guest.probe()
     if not facts['ready']:
         raise VMError('not_ready', 'The VM is not ready: ' + '; '.join(facts['problems']))
