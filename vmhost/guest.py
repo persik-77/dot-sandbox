@@ -90,7 +90,8 @@ class Guest:
             problems.append('the guest is not Linux')
         if facts['python'] < [3, 11]:
             problems.append('Python 3.11 or newer is missing')
-        problems += [f'{name} is missing' for name in ('git', 'docker', 'image') if not facts[name]]
+        problems += [text for name, text in (('git', 'Git is missing'), ('docker', 'Docker is not ready'),
+                                           ('image', 'the dot-sandbox:local image is missing')) if not facts[name]]
         return {**facts, 'problems': problems, 'ready': not problems}
 
     def write(self, files, target, *, root=False):
