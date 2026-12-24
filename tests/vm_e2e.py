@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'provider061')]
-from vmhost import VMError, cli, guest, tasks
+from vmhost import VMError, cli, guest, tasks, workers
 
 CLI = [sys.executable, '-B', str(ROOT / 'vmhost/cli.py')]
 
@@ -121,6 +121,9 @@ def media(box):
     box.run(['sh', '-c', 'ffmpeg -y -v error -f lavfi -i testsrc=size=160x120:rate=10:duration=1 '
                          '-c:v libx264 -pix_fmt yuv420p /tmp/clip.mp4'])
     raw = box.run(['cat', '/tmp/clip.mp4']).stdout
+    locked = box.run([*workers.LOCKED, 'sh', '-c', 'id -u; id -G; test -w /var/run/docker.sock || echo refused'],
+                     **workers.PARSER).stdout.decode().split()
+    need(locked == ['65534', '65534', 'refused'], 'file parsers cannot use Docker')
     data, _ = media073_mp4.prepare(raw, False)
     need(data[4:8] == b'ftyp', 'MP4 cleanup')
     urls, _ = media073_mp4.prepare(raw, False, extract=True)
