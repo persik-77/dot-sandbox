@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import secrets
 import subprocess as sp
 
 from . import VMError, transfer
@@ -100,11 +101,12 @@ class Guest:
         files = checkout()
         digest = hashlib.sha256(transfer.pack(files)).hexdigest()
         target = f'{STATE}/src/{digest[:32]}'
-        done = target + '.done'
-        if self.run(['test', '-f', done], check=False, root=True).returncode:
-            self.run(['rm', '-rf', '--', target], root=True)
-            self.write(files, target, root=True)
-            self.run(['touch', '--', done], root=True)
+        if self.run(['test', '-d', target], check=False, root=True).returncode:
+            # Rename last: an interrupted or parallel copy never looks complete.
+            partial = f'{target}.{secrets.token_hex(8)}'
+            self.write(files, partial, root=True)
+            self.run(['sh', '-c', 'mv -T -- "$1" "$2" 2>/dev/null || { rm -rf -- "$1"; test -d "$2"; }',
+                      'sh', partial, target], root=True)
         return target
 
 

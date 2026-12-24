@@ -8,7 +8,7 @@ MATRIX = {
     'autopilot': {'windows': GUEST, 'macos': GUEST},
     'mcp': {'windows': GUEST, 'macos': GUEST},
     'mp4': {'windows': GUEST, 'macos': GUEST},
-    'documents': {'windows': GUEST, 'macos': GUEST},
+    'documents': {'windows': NATIVE, 'macos': GUEST},
     # The watcher needs Linux x86-64, X11 and AT-SPI. Unproven inside WSLg.
     'watcher': {'windows': NONE, 'macos': NONE},
 }
