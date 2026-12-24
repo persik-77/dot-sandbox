@@ -14,6 +14,10 @@ from .setup import PYTHON
 from .tasks import selected
 
 MARKER = 'vm-mcp.json'
+# Parsers read untrusted files, so they must not run as the VM user: its docker group amounts to root.
+LOCKED = ['setpriv', '--reuid=65534', '--regid=65534', '--clear-groups', '--no-new-privs',
+          '--inh-caps=-all', '--bounding-set=-all']
+PARSER = dict(root=True, cwd='/', env={'HOME': '/nonexistent'})  # Root only to start setpriv.
 _MEDIA = '''import base64,json,sys
 sys.path.insert(0,sys.argv[1])
 from media073_mp4 import prepare
@@ -152,8 +156,8 @@ def mcp_serve(guest, target):
 
 def mp4(guest, raw, sound, extract, *, python=PYTHON):
     source = guest.install()
-    out = guest.run([python, '-IBc', _MEDIA, source + '/provider061', str(int(sound)), str(int(extract))],
-                    data=raw, timeout=90).stdout
+    out = guest.run([*LOCKED, python, '-IBc', _MEDIA, source + '/provider061', str(int(sound)), str(int(extract))],
+                    data=raw, timeout=90, **PARSER).stdout
     result = json.loads(out)
     if 'error' in result:
         raise VMError('media', result['error'])

@@ -106,6 +106,11 @@ class Workers(unittest.TestCase):
         home.start()
         self.addCleanup(home.stop)
         self.vm = guest.Guest(Local())
+        # The test Python can be in a private home, which the locked user cannot read.
+        for name, value in (('LOCKED', []), ('PARSER', {})):
+            patch = mock.patch.object(workers, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.stdin = b''
 
     def output(self, *args):
@@ -182,6 +187,22 @@ class Workers(unittest.TestCase):
         self.assertEqual((len(urls), len(times)), (6, 6))
         with self.assertRaises(VMError):
             workers.mp4(self.vm, raw[:-10], False, False, python=sys.executable)
+
+
+class Locked(unittest.TestCase):
+    @unittest.skipUnless(can_run_tasks(), 'needs passwordless sudo and dot-sandbox:local')
+    def test_parsers_have_no_groups_or_privileges(self):
+        out = guest.Guest(Local()).run([*workers.LOCKED, '/usr/bin/python3', '-IBc', """
+import socket
+print(open('/proc/self/status').read())
+try: socket.socket(socket.AF_UNIX).connect('/var/run/docker.sock')
+except PermissionError: print('docker refused')
+"""], **workers.PARSER).stdout.decode()
+        status = dict(line.split(':', 1) for line in out.splitlines() if ':' in line)
+        self.assertEqual((status['Uid'].split(), status['Groups'].split()), (['65534'] * 4, []))
+        self.assertEqual({int(status[k], 16) for k in ('CapInh', 'CapPrm', 'CapEff', 'CapBnd', 'CapAmb')}, {0})
+        self.assertEqual(status['NoNewPrivs'].strip(), '1')
+        self.assertIn('docker refused', out)
 
 
 if __name__ == '__main__':
