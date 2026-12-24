@@ -19,7 +19,7 @@ Watcher needs Linux x86-64 with X11 and AT-SPI. The Autopilot `direct` executor 
 - The full source, not the Core updater ZIP, and Python 3.11 or newer.
 - About 10 GB of free disk space and a network connection for setup.
 - **Windows:** WSL 2.4.4 or newer with virtualization turned on. If `wsl --version` fails, run `wsl --install --no-distribution` as administrator and restart. WSL1 is refused.
-- **macOS:** [Lima](https://lima-vm.io/docs/installation/), for example `brew install lima`.
+- **macOS:** [Lima](https://lima-vm.io/docs/installation/), for example `brew install lima`. `sysctl kern.hv_support` must print 1; a Mac that is itself a VM often prints 0.
 
 ## Set up
 
