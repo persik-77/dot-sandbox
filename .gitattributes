@@ -1,0 +1,2 @@
+# Keep committed bytes on Windows: the Linux VM runs these files, and CRLF breaks shell scripts.
+* -text

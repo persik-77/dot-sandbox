@@ -3,7 +3,14 @@ set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 entry=$here/dot.py
 client=''
-if [ "${1:-}" = provider ]; then
+if [ "${1:-}" = vm ]; then
+    entry=$here/vmhost/cli.py
+    if [ ! -f "$entry" ]; then
+        printf '%s\n' 'The VM adapter requires the full source archive, not the Core updater ZIP.' >&2
+        exit 5
+    fi
+    shift
+elif [ "${1:-}" = provider ]; then
     if [ ! -f "$here/provider061/manage.py" ]; then
         printf '%s\n' 'Provider requires the full source archive, not the Core updater ZIP.' >&2
         exit 5
