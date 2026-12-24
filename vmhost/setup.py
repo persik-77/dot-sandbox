@@ -8,7 +8,8 @@ USER = 'dot'
 PYTHON = '/opt/dot-sandbox-vm/bin/python'
 BASE_IMAGE = ('docker.io/library/python:3.12-slim-bookworm@sha256:'
               '44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64')
-# Host drives and Windows programs are switched off inside the VM: only copied files are reachable.
+# Host drives are not mounted and Windows programs do not start. This is not a barrier against root in the VM:
+# WSL2 always lets root mount Windows drives.
 WSL_CONF = f'''[boot]
 systemd=true
 [automount]
@@ -24,7 +25,7 @@ PACKAGES = ['docker.io', 'docker-buildx', 'git', 'python3', 'python3-venv', 'ffm
             'util-linux', 'tesseract-ocr', 'tesseract-ocr-eng', 'tesseract-ocr-rus']
 PLAN = '''This will:
   1. Create a dedicated Linux VM named {name} (Ubuntu 24.04, several GB of disk).
-  2. Turn off access from the VM to your files and programs.
+  2. Share none of your folders with the VM.{warning}
   3. Install in the VM only: {packages}.
   4. Build the dot-sandbox:local image in the VM. This needs network access.
 Your other Linux VMs and distributions are not changed.
@@ -66,7 +67,9 @@ def provision(guest, *, wsl):
 
 def run(guest, *, yes, wsl):
     from .wsl import NAME
-    print(PLAN.format(name=NAME if wsl else guest.backend.name, packages=', '.join(PACKAGES)))
+    warning = (' WSL2 still lets an administrator inside the VM\n     open your Windows drives, so do not run untrusted '
+               'programs in the VM yourself.') if wsl else ''
+    print(PLAN.format(warning=warning, name=NAME if wsl else guest.backend.name, packages=', '.join(PACKAGES)))
     if not yes:
         print('Nothing was changed. Run again with --yes to continue.')
         return 2
