@@ -5,6 +5,8 @@ from pathlib import Path
 import secrets
 import stat
 
+import policy
+
 from . import VMError, transfer
 from .guest import task_id
 from .setup import PYTHON
@@ -59,6 +61,11 @@ def autopilot_start(guest, name, config, goal):
         raise VMError('unsupported', 'The direct executor needs a Linux desktop and does not run in the VM')
     folder = plan.get('source_kind', 'git') == 'folder'
     files = _folder(plan['source'], plan['files']) if folder else selected(plan['source'], 'HEAD', plan['files'])[1]
+    for path, data, _ in files if folder else ():
+        try:
+            policy.scan_file(path, data)
+        except ValueError as exc:
+            raise VMError('secret', f'Not copied to the VM: {ascii(path)}: {exc}') from None
     if 'image' not in plan:
         plan['image'] = guest.run(['docker', 'image', 'inspect', '--format', '{{.Id}}',
                                    'dot-sandbox:local']).stdout.decode().strip()
@@ -93,7 +100,7 @@ def mcp_prepare(guest, source, target, files, options):
     command = ['python3', '-ISB', trusted + '/native_mcp074/prepare.py', '--source', base + '/source',
                '--destination', base + '/copy', '--task', 'case1', '--recipient', 'offline-local']
     for name in files:
-        command += ['--file', name]
+        command.append('--file=' + name)
     code = guest.attach([*command, *options], tty=True, umask=0o077,
                         env={'DOT_HOME': _home(guest, 'mcp-review')})
     if code:

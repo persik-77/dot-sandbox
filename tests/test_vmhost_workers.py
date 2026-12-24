@@ -47,6 +47,16 @@ class Consent(unittest.TestCase):
             with self.assertRaises(VMError):
                 workers._folder(folder, ['x'])
 
+    def test_autopilot_secrets_stop_before_the_vm(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'app.py').write_text('key = "' + 'ghp_' + 'a1B2' * 9 + '"\n')
+            (root / 'plan.json').write_text(json.dumps(dict(source=folder, source_kind='folder', files=['app.py'])))
+            vm = mock.Mock()
+            with self.assertRaises(VMError) as caught:
+                workers.autopilot_start(vm, 'demo', root / 'plan.json', 'goal')
+            self.assertEqual((caught.exception.code, vm.mock_calls), ('secret', []))
+
 
 @unittest.skipUnless(can_run_tasks(), 'needs passwordless sudo and dot-sandbox:local')
 class Workers(unittest.TestCase):

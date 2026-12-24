@@ -107,8 +107,8 @@ def main(argv=None, *, name=None, guest=None):
         if a.operation == 'autopilot':
             return autopilot(guest, a.args)
         if a.operation == 'mcp-prepare':
-            options = [x for flag, values in (('--edit', a.edit), ('--check', a.check))
-                       for v in values for x in (flag, v)] + ['--with-task'] * a.with_task
+            options = [f'{flag}={v}' for flag, values in (('--edit', a.edit), ('--check', a.check))
+                       for v in values] + ['--with-task'] * a.with_task
             return workers.mcp_prepare(guest, a.source, a.target, a.file, options)
         if a.operation == 'mcp-serve':
             return workers.mcp_serve(guest, a.target)
