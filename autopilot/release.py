@@ -17,8 +17,8 @@ import time
 
 import core
 import policy
-from autopilot import a011, a012, a013, a014, a016, a017, a019, a020, a021
-from autopilot.a009 import (
+from autopilot import transitions, db_schema, db_migrations, task_journal, action_reservations, task_ownership, direct_config, state_location, goal_parser
+from autopilot.contracts import (
     Binding, CheckStatus, ConflictError, ContractError, State, canonical_json, digest, new_id,
 )
 
@@ -83,10 +83,10 @@ def validated_report(directory: Path, *, binding: Binding) -> dict:
 def _review_local_pin(db, tid, events=None):
     """Match the current goal to its registration, never to an export-supplied path."""
     if events is None:
-        events = a014.history(db, tid)
+        events = task_journal.history(db, tid)
     path = next(Path(file) for _, name, file in db.execute("PRAGMA database_list")
                 if name == "main")
-    local = path.is_absolute() and path == a020.state_path(path.parent.parent)
+    local = path.is_absolute() and path == state_location.state_path(path.parent.parent)
     if not any(e.kind in (_PIN, "LOCAL_CONTROL_CLAIMED", "LOCAL_CONTROL_RELEASED") for e in events):
         # A local task interrupted before its first claim is not a generic
         # runtime task. A missing registration must not waive its own check.
@@ -108,7 +108,7 @@ def _review_local_pin(db, tid, events=None):
 def _review_scope(row, binding, record, job, events, pin):
     prepared = json.loads(row["binding_json"])
     stage = json.loads(row["spec_json"])
-    config = a019.validate_config(json.loads(row["config_json"]))
+    config = direct_config.validate_config(json.loads(row["config_json"]))
     # Recheck the same local registration under the final writer lock.
     local = [e.payload for e in events if e.kind == _PIN]
     if pin is not None or local or any(e.kind == "LOCAL_CONTROL_CLAIMED" for e in events):
@@ -140,7 +140,7 @@ def _review_scope(row, binding, record, job, events, pin):
 
 
 def _review_receipt(db, ref, binding, metadata, events):
-    receipt = a016.lookup(db, ref["request_id"])
+    receipt = action_reservations.lookup(db, ref["request_id"])
     if (not receipt or receipt["action"] != "execute" or receipt["status"] != "ACKNOWLEDGED"
             or receipt["attempt_id"] != binding.attempt_id
             or receipt["input_digest"] != ref["input_digest"]
@@ -192,10 +192,10 @@ def review_attempt(supervisor, directory: Path, *, binding: Binding, now_ms: int
         # scope and bounded (16 KiB) private goal check.
         report, record = _report_evidence(directory, binding)
         verified = record["metadata"]["verified_at_ms"]
-        with a014.transaction(db):
+        with task_journal.transaction(db):
             if verified >= job["deadline_ms"] or supervisor.inspect_locked(now_ms=now_ms) != job:
                 raise ConflictError("reservation changed or expired")
-            a017.assert_fence(db, fence, max(now_ms, verified))
+            task_ownership.assert_fence(db, fence, max(now_ms, verified))
             row = db.execute(
                 "SELECT t.project, t.config_json, a.number, a.binding_json, s.spec_json "
                 "FROM tasks t JOIN attempts a USING(task_id) "
@@ -207,7 +207,7 @@ def review_attempt(supervisor, directory: Path, *, binding: Binding, now_ms: int
             ).fetchone()
             if not row:
                 raise ConflictError("stale attempt")
-            events = a014.history(db, binding.task_id)
+            events = task_journal.history(db, binding.task_id)
             _review_scope(row, binding, record, job, events, pin)
             _review_receipt(db, ref, binding, record["metadata"], events)
             if _review_local_pin(db, binding.task_id, events) != pin:
@@ -240,7 +240,7 @@ def _private_file(path: Path):
 @contextmanager
 def _database(root: Path):
     """Trust only a private owner-controlled root, never a project path."""
-    path = a020.state_path(root)
+    path = state_location.state_path(root)
     if any(p.is_symlink() for p in path.parents):
         raise ValueError("aliased state")
     core.private(root)
@@ -258,31 +258,31 @@ def _database(root: Path):
     else:
         os.close(fd)
     _private_file(path)
-    with closing(a012.connect(path)) as db:
+    with closing(db_schema.connect(path)) as db:
         db.execute("PRAGMA trusted_schema = OFF")
-        a013.migrate(db)
+        db_migrations.migrate(db)
         yield db, path.parent
 
 
 @contextmanager
 def _owner(db, tid):
     """One generation per local operation; never evict a running coordinator."""
-    with a014.transaction(db):
+    with task_journal.transaction(db):
         now = _clock()
-        fence = a017.claim(db, tid, new_id(), "local:" + tid, "queue:" + tid, now, 60_000)
-        a014.append_event(db, tid, "LOCAL_CONTROL_CLAIMED", {"generation": fence.generation}, now)
+        fence = task_ownership.claim(db, tid, new_id(), "local:" + tid, "queue:" + tid, now, 60_000)
+        task_journal.append_event(db, tid, "LOCAL_CONTROL_CLAIMED", {"generation": fence.generation}, now)
     try:
         yield fence
     finally:
-        with a014.transaction(db):
+        with task_journal.transaction(db):
             now = _clock()
-            a017.release(db, fence, now)
-            a014.append_event(db, tid, "LOCAL_CONTROL_RELEASED", {"generation": fence.generation}, now)
+            task_ownership.release(db, fence, now)
+            task_journal.append_event(db, tid, "LOCAL_CONTROL_RELEASED", {"generation": fence.generation}, now)
 
 
 def _start(db, directory, project, parsed, config, plan=None):
     tid = new_id()
-    # a033 consumes strict a019 config. Keep text OUT of config and journal.
+    # stage_handoff consumes strict direct_config config. Keep text OUT of config and journal.
     # An interrupted registration without its pin cannot be dispatched.
     goals = core.private(directory / "goals")
     goal = goals / (tid + ".txt")
@@ -291,25 +291,25 @@ def _start(db, directory, project, parsed, config, plan=None):
         stream.write(parsed.text.encode("utf-8"))
         stream.flush()
         os.fsync(stream.fileno())
-    a014.create_task(db, tid, project, config, _clock())
+    task_journal.create_task(db, tid, project, config, _clock())
     with _owner(db, tid) as fence:
         if parsed.question is not None:
-            a014.transition(db, fence, 0, State.NEEDS_INPUT, {}, _clock())
-        with a014.transaction(db):
+            task_journal.transition(db, fence, 0, State.NEEDS_INPUT, {}, _clock())
+        with task_journal.transaction(db):
             now = _clock()
-            a017.assert_fence(db, fence, now)
-            a014.append_event(db, tid, _PIN, {
+            task_ownership.assert_fence(db, fence, now)
+            task_journal.append_event(db, tid, _PIN, {
                 "goal_digest": parsed.goal_digest,
                 "settings_digest": digest({"project": project, "config": config}),
             }, now)
         if plan is not None:
-            from autopilot.project061 import pin
+            from autopilot.project_runner import pin
             pin(db, directory, tid, plan, fence)
     return tid
 
 
 def _metadata(directory, row, events):
-    config = a019.validate_config(json.loads(row["config_json"]))
+    config = direct_config.validate_config(json.loads(row["config_json"]))
     if canonical_json(config) != row["config_json"]:
         raise ValueError("unexpected configuration")
     pins = [e.payload for e in events if e.kind == _PIN]
@@ -319,7 +319,7 @@ def _metadata(directory, row, events):
     _private_directory(goals)
     goal = core.bounded_read(goals / (row["task_id"] + ".txt"), 16_384,
                              owner=os.getuid(), private_file=True)
-    parsed = a021.parse_goal(goal.decode("utf-8"))
+    parsed = goal_parser.parse_goal(goal.decode("utf-8"))
     if (parsed.text.encode("utf-8") != goal or pins[0] != {
             "goal_digest": parsed.goal_digest,
             "settings_digest": digest({"project": row["project"], "config": config}),
@@ -355,12 +355,12 @@ def _control(db, directory, tid, action):
             raise ConflictError("task is not paused")
     else:
         try:
-            a011.validate_transition(current, State.PAUSED if action == "pause" else State.CANCELLED, {})
+            transitions.validate_transition(current, State.PAUSED if action == "pause" else State.CANCELLED, {})
         except ContractError:
             raise ConflictError("control refused") from None
     with _owner(db, tid) as fence:
         if action == "resume":
-            _, question = _metadata(directory, row, a014.history(db, tid))
+            _, question = _metadata(directory, row, task_journal.history(db, tid))
             if question is not None:
                 raise ConflictError("unanswered question")
         try:
@@ -372,7 +372,7 @@ def _control(db, directory, tid, action):
 def _read(db, directory, tid, action, version):
     row = _row(db, tid)
     summary: dict = _summary(row)
-    events = a014.history(db, tid)
+    events = task_journal.history(db, tid)
     if version is not None and (type(version) is not int or row["version"] != version):
         raise ConflictError("version changed")
     if action in ("start", "inspect"):
@@ -389,7 +389,7 @@ def _read(db, directory, tid, action, version):
             reason = {'image': 'Check the pinned local image and Docker access before creating a new task.',
                       'source': 'Check the selected paths and Git commit for drift.'}.get(holds[-1],
                       'Inspect the last attempt and export before retrying. Do not resend an uncertain turn.')
-        limits = a019.effective_limits(config["profile"], config["limits"])
+        limits = direct_config.effective_limits(config["profile"], config["limits"])
         summary.update(config, limits=limits, reason=reason)
     elif action == "history":
         summary["events"] = [
@@ -407,7 +407,7 @@ def _read(db, directory, tid, action, version):
         summary["report"] = {"status": status.value,
                              "reason": "No independently verified export is attached."}
         if row['state'] == 'COMPLETED' and any(e.kind == 'PROJECT_PIN' for e in events):
-            from autopilot.project061 import verified
+            from autopilot.project_runner import verified
             if verified(directory, tid, events):
                 summary['report'] = {'status': 'PASSED', 'reason': 'Verified local project export.'}
         if row['state'] == 'FAILED' and any(e.kind == 'PROJECT_FAILED' for e in events):
@@ -422,9 +422,9 @@ def _arguments(action, root, tid, project, goal, profile, mode):
     if action == "start":
         if tid is not None or type(project) is not str or not core.NAME.fullmatch(project):
             raise ValueError
-        parsed = a021.parse_goal(goal)
+        parsed = goal_parser.parse_goal(goal)
         policy.scan(parsed.text.encode("utf-8"))
-        return parsed, a019.validate_config({"profile": profile, "mode": mode})
+        return parsed, direct_config.validate_config({"profile": profile, "mode": mode})
     if (goal is not None or project is not None or type(profile) is not str
             or type(mode) is not str or (profile, mode) != ("Standard", "Standard")):
         raise ValueError
@@ -449,18 +449,18 @@ def command(action: str, *, state_root: Path, task_id: str | None = None,
             version = None
             if action == "start":
                 if plan is not None:
-                    config = a019.validate_config(dict(config, limits={'time_s': plan['timeout'],
+                    config = direct_config.validate_config(dict(config, limits={'time_s': plan['timeout'],
                         'attempts_per_stage': plan['attempts'], 'stages': 1, 'workspace_bytes': 4194304}))
                 task_id = _start(db, directory, project, parsed, config, plan)
             elif action in _CONTROLS:
                 version = _control(db, directory, task_id, action)
-            with a014.transaction(db):
+            with task_journal.transaction(db):
                 if action == "status":
                     rows = db.execute("SELECT task_id, project, state, version FROM tasks "
                                       "ORDER BY created_ms, rowid")
                     tasks = []
                     for row in rows:
-                        a014.history(db, row["task_id"])
+                        task_journal.history(db, row["task_id"])
                         tasks.append(_summary(row))
                     return {"ok": True, "action": action, "tasks": tasks}
                 return {"ok": True, "action": action,

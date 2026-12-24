@@ -7,9 +7,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import autopilot.a012 as schema
-from autopilot.a009 import ContractError, State, new_id
-from autopilot.a013 import migrate, schema_version
+import autopilot.db_schema as schema
+from autopilot.contracts import ContractError, State, new_id
+from autopilot.db_migrations import migrate, schema_version
 
 
 class MigrationTests(unittest.TestCase):

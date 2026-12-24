@@ -6,14 +6,14 @@ import json
 import unittest
 from unittest.mock import patch
 
-from autopilot import a039
+from autopilot import browser_calibration
 from autopilot.personal_bridge import Acceptance, create_personal_bridge
 from bridge import Session
 
 
 S = Session("s", "p", "chat", "win", "plugin", "https://local.invalid",
             "https://local.invalid/session", "configured-label")
-TARGET = a039.BrowserTarget(S.profile_id, S.origin, S.window_id, S.chat_key,
+TARGET = browser_calibration.BrowserTarget(S.profile_id, S.origin, S.window_id, S.chat_key,
                             S.plugin_id, S.address, "browser", "tab")
 CHAT = "/v1/chat/completions"
 FIXTURE = "c" * 64
@@ -48,7 +48,7 @@ class LocalEvidence:
         self.commit_ok = True
         self.deadlines = []
         self.body = ANSWER.encode()
-        self.claim_observation = a039.CalibrationClaims()
+        self.claim_observation = browser_calibration.CalibrationClaims()
 
     def create(self, **overrides):
         config = dict(token=FIXTURE, session=S, target=TARGET, coordinator=self, observer=self,
@@ -71,13 +71,13 @@ class LocalEvidence:
         self.deadlines.append(deadline_ms)
         if self.observe_hook:
             self.observe_hook()
-        sample = a039.BrowserObservation(TARGET, request_id, input_digest, self.now, True,
+        sample = browser_calibration.BrowserObservation(TARGET, request_id, input_digest, self.now, True,
                                          True, True, True, 1, True, False, b"view")
         self.views.append(replace(sample, **self.changes))
         return self.views[-1]
 
     def verify_observation(self, payload, marker):
-        return marker == b"view" and payload == a039.observation_payload(self.views[-1])
+        return marker == b"view" and payload == browser_calibration.observation_payload(self.views[-1])
 
     def offer_once(self, request, target, messages, *, deadline_ms, cancelled):
         self.deadlines.append(deadline_ms)

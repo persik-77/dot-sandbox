@@ -561,11 +561,11 @@ def main():
                 if argv[:1] and argv[0] in ('setup','pair','serve','hermes','opencode','autopilot'):
                     return sp.call(['sh', str(FROM/'dot-sandbox'), 'provider', *argv])
                 return sp.call([sys.executable, '-IB', str(entry), *argv])
-            if operation == 'connect' and any((FROM/name).exists() for name in ('setup071.py','bootstrap071.sh','provider061/manage.py')):
-                entry = FROM/'setup071.py'
+            if operation == 'connect' and any((FROM/name).exists() for name in ('host_setup/wizard.py','bootstrap071.sh','provider061/manage.py')):
+                entry = FROM/'host_setup/wizard.py'
                 if not entry.is_file() or entry.resolve() != entry:
                     raise SetupError('Incomplete connect wizard; recover the full source archive')
-                from setup071 import main as wizard
+                from host_setup.wizard import main as wizard
                 return wizard([operation, *argv])
             if operation == 'autopilot' and argv[:1] == ['trusted-copy']:
                 if not (FROM / 'sandbox_next' / 'queue_run.py').is_file():
@@ -580,7 +580,7 @@ def main():
                     # with FROM first. Reject that or a mixed namespace before
                     # importing its initializer or any of its submodules.
                     directory = FROM / 'autopilot'
-                    entry = directory / 'cli46.py'
+                    entry = directory / 'commands.py'
                     package = find_spec('autopilot')
                     if package is None or package.origin is not None:
                         raise ImportError
@@ -588,10 +588,10 @@ def main():
                     if (locations != {directory} or directory.is_symlink()
                             or entry.is_symlink() or not entry.is_file()):
                         raise ImportError
-                    spec = find_spec('autopilot.cli46')
+                    spec = find_spec('autopilot.commands')
                     if spec is None or spec.origin != str(entry):
                         raise ImportError
-                    from autopilot.cli46 import main as autopilot_main
+                    from autopilot.commands import main as autopilot_main
                 except (ImportError, OSError, SyntaxError, ValueError):
                     message = 'Autopilot is missing, incomplete or conflicts with another package.'
                     if '--json' in argv:

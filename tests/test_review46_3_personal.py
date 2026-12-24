@@ -8,8 +8,8 @@ from hashlib import sha256
 import json
 import unittest
 
-from autopilot import a039 as view
-from autopilot import a041 as replies
+from autopilot import browser_calibration as view
+from autopilot import reply_correlation as replies
 
 
 class ReadOnlySample:

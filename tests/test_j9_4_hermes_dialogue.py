@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from autopilot import a049, a050, a051, a052
+from autopilot import tool_schemas, tool_stream, tool_rounds, permission_gate
 from autopilot.hermes_tools import HermesTools
 
 
@@ -62,15 +62,15 @@ class Palette:
 
     def review(self, request):
         self.reviews.append(request.call_id)
-        return a052.Decision(request.digest, True, request.call_id != self.deny_id, b"local")
+        return permission_gate.Decision(request.digest, True, request.call_id != self.deny_id, b"local")
 
     def verify_signature(self, request, decision):
-        return decision == a052.Decision(request.digest, True, True, b"local")
+        return decision == permission_gate.Decision(request.digest, True, True, b"local")
 
     def dispatch_once(self, request, decision):
         self.outputs.append((request.call_id, request.arguments))
         label = json.loads(request.arguments)["label"]
-        return a052.Receipt(request.digest, "OK", request.call_id + ":" + label)
+        return permission_gate.Receipt(request.digest, "OK", request.call_id + ":" + label)
 
     def attest_round(self, draft, batch, messages):
         self.receipts[batch.input_digest] = [row.copy() for row in messages]
@@ -96,7 +96,7 @@ class Fragments:
         pieces = [json.dumps({"id": "palette", "choices": [{
             "index": 0, "finish_reason": finish, "delta": {"tool_calls": delta},
         }]}) for finish, delta in ((None, early), ("tool_calls", late))]
-        self.frames = iter(a050.StreamFrame(i, s, b"local")
+        self.frames = iter(tool_stream.StreamFrame(i, s, b"local")
                            for i, s in enumerate(pieces + ["[DONE]"]))
 
     def read(self):
@@ -118,7 +118,7 @@ class Dialogue(unittest.TestCase):
 
     def test_only_explicit_opt_in_reaches_catalog(self):
         for option in ({}, {"enabled": False}, {"enabled": 1}, {"enabled": "true"}):
-            with self.subTest(option=option), self.assertRaises(a049.ToolRefused):
+            with self.subTest(option=option), self.assertRaises(tool_schemas.ToolRefused):
                 HermesTools(**self.options, **option)
         self.assertEqual(self.palette.catalogs, 0)
         self.start()
@@ -159,7 +159,7 @@ class Dialogue(unittest.TestCase):
     def test_schema_or_duplicate_in_second_position_stops_entire_batch(self):
         for other in (item("same", "gold"), item("other", "gray")):
             session = self.start()
-            with self.subTest(other=other), self.assertRaises(a051.RoundError):
+            with self.subTest(other=other), self.assertRaises(tool_rounds.RoundError):
                 session.step(turn(item("same"), other))
             self.assertEqual((session.state, session.history), ("NEEDS_INPUT", []))
         self.assertEqual((self.palette.rounds, self.palette.outputs), ([], []))
@@ -167,7 +167,7 @@ class Dialogue(unittest.TestCase):
     def test_changed_label_does_not_make_an_old_stream_id_fresh(self):
         session = self.start()
         first = session.step_stream(Fragments(), response_id="palette")
-        with self.assertRaises(a051.RoundConflict):
+        with self.assertRaises(tool_rounds.RoundConflict):
             session.step(turn(item("next"), item("swatch.20", "gold")))
         self.assertEqual(session.history, first)
         self.assertEqual(self.palette.reviews, ["swatch.2", "swatch.20"])
@@ -178,7 +178,7 @@ class Dialogue(unittest.TestCase):
         session = self.start()
         first = session.step(turn(item("first")))
         self.palette.deny_round = 2
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             session.step_stream(Fragments(), response_id="palette")
         self.assertEqual((session.history, session.pending), (first, None))
         self.assertEqual(self.palette.reserved, {("colors", "first", 1)})
@@ -189,25 +189,25 @@ class Dialogue(unittest.TestCase):
         session = self.start()
         first = session.step(turn(item("earlier")))
         self.palette.deny_id = "declined"
-        with self.assertRaises(a051.RoundError):
+        with self.assertRaises(tool_rounds.RoundError):
             session.step(turn(item("ok"), item("declined"), item("later")))
         self.assertEqual((session.state, session.history), ("NEEDS_INPUT", first))
         self.assertEqual([x.tool_call_id for x in session.pending.calls], ["ok", "declined", "later"])
         self.assertEqual(self.palette.reviews, ["earlier", "ok", "declined"])
         self.assertEqual([key for key, _ in self.palette.outputs], ["earlier", "ok"])
         self.assertEqual(len(self.palette.receipts), 1)
-        with self.assertRaises(a051.RoundConflict):
+        with self.assertRaises(tool_rounds.RoundConflict):
             session.step(turn(item("fresh")))
         self.assertEqual(len(self.palette.rounds), 2)
 
     def test_unconfirmed_receipt_keeps_session_reservation_across_requests(self):
         session = self.start()
         self.palette.confirm = False
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             session.step(turn(item("one")))
         self.assertEqual((session.history, session.pending.number), ([], 1))
         self.palette.confirm = True
-        with self.assertRaises(a051.RoundError):
+        with self.assertRaises(tool_rounds.RoundError):
             self.start(request_id="second").step(turn(item("one", "gold")))
         self.assertEqual(self.palette.reviews, ["one"])
         self.assertEqual([key for key, _ in self.palette.outputs], ["one"])
@@ -215,7 +215,7 @@ class Dialogue(unittest.TestCase):
     def test_remaining_call_budget_does_not_split_a_pair(self):
         session = self.start(max_rounds=3, max_calls=2)
         first = session.step(turn(item("initial")))
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             session.step_stream(Fragments(), response_id="palette")
         self.assertEqual((session.history, session.pending), (first, None))
         self.assertEqual(self.palette.rounds, [(1, ("initial",))])

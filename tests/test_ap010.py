@@ -6,8 +6,8 @@ from collections.abc import Mapping
 from copy import deepcopy
 from types import MappingProxyType
 
-from autopilot.a009 import CheckStatus, ContractError, State
-from autopilot.a010 import completion_allowed, validate_context
+from autopilot.contracts import CheckStatus, ContractError, State
+from autopilot.state_guards import completion_allowed, validate_context
 
 
 class _DefaultTrue(UserDict):

@@ -171,7 +171,7 @@ class PrivateHome(unittest.TestCase):
 
 class PathTests(PrivateHome):
     def test_import_and_calculation_are_pure(self):
-        import autopilot.a020 as paths
+        import autopilot.state_location as paths
 
         importlib.reload(paths)
         explicit = self.base / "another root"
@@ -180,7 +180,7 @@ class PathTests(PrivateHome):
         self.assertEqual(list(self.base.iterdir()), [])
 
     def test_relative_root_is_not_resolved_against_cwd(self):
-        from autopilot.a020 import state_path
+        from autopilot.state_location import state_path
 
         for root in (Path("."), Path("state"), Path("../state"), Path("~/state")):
             with self.subTest(root=root), self.assertRaises(ValueError):
@@ -203,15 +203,15 @@ class StorageTests(PrivateHome):
         sessions.journal(session, "run-fixture", session / "run-fixture")
         self.legacy = self.snapshot()
 
-        import autopilot.a009 as vocabulary
-        import autopilot.a012 as schema
-        import autopilot.a013 as migrations
-        import autopilot.a014 as journal
-        import autopilot.a015 as attempts
-        import autopilot.a016 as requests
-        import autopilot.a017 as owners
-        from autopilot.a019 import validate_config
-        from autopilot.a020 import state_path
+        import autopilot.contracts as vocabulary
+        import autopilot.db_schema as schema
+        import autopilot.db_migrations as migrations
+        import autopilot.task_journal as journal
+        import autopilot.stage_attempts as attempts
+        import autopilot.action_reservations as requests
+        import autopilot.task_ownership as owners
+        from autopilot.direct_config import validate_config
+        from autopilot.state_location import state_path
 
         self.v, self.schema, self.migrations = vocabulary, schema, migrations
         self.journal, self.attempts = journal, attempts
@@ -313,8 +313,8 @@ class StorageTests(PrivateHome):
         self.assertEqual(self.snapshot(), self.legacy)
 
     def test_persisted_research_mode_does_not_grant_writes(self):
-        from autopilot.a018 import authorize
-        from autopilot.a019 import validate_config
+        from autopilot.access_rules import authorize
+        from autopilot.direct_config import validate_config
 
         db = self.ready()
         tasks = {}
@@ -1179,7 +1179,7 @@ class StorageTests(PrivateHome):
         self.assertEqual(self.storage_checkpoint(observer, task), before)
 
     def test_ambiguous_completion_evidence_is_rejected_without_storage_effects(self):
-        from autopilot.a010 import completion_allowed
+        from autopilot.state_guards import completion_allowed
 
         db, observer = self.ready(), self.connect()
         state, check = self.v.State, self.v.CheckStatus
@@ -1249,7 +1249,7 @@ class StorageTests(PrivateHome):
         ))
 
     def test_persisted_limits_cannot_be_silently_widened(self):
-        from autopilot.a019 import effective_limits, validate_config
+        from autopilot.direct_config import effective_limits, validate_config
 
         db, observer = self.ready(), self.connect()
         profile = "Standard"
@@ -1360,8 +1360,8 @@ class StorageTests(PrivateHome):
         return self.storage_checkpoint(db, task), [tuple(row) for row in rows]
 
     def assert_proof_rejected(self, db, observer, fence, version, current, target, evidence, before):
-        from autopilot.a010 import completion_allowed, validate_context
-        from autopilot.a011 import validate_transition
+        from autopilot.state_guards import completion_allowed, validate_context
+        from autopilot.transitions import validate_transition
 
         with self.subTest(api="A010.validate_context"):
             with self.assertRaises(self.v.ContractError):
@@ -1379,8 +1379,8 @@ class StorageTests(PrivateHome):
             self.assertEqual(self.proof_checkpoint(observer, fence.task_id), before)
 
     def commit_coherent_proof(self, db, observer, fence, version, current, target, evidence):
-        from autopilot.a010 import completion_allowed, validate_context
-        from autopilot.a011 import validate_transition
+        from autopilot.state_guards import completion_allowed, validate_context
+        from autopilot.transitions import validate_transition
 
         task = fence.task_id
         prior_events = self.journal.history(observer, task)
@@ -1443,7 +1443,7 @@ class StorageTests(PrivateHome):
                                    state.VERIFYING, state.COMPLETED, coherent)
 
     def test_recovery_checks_each_original_key_projection_in_all_public_paths(self):
-        from autopilot.a011 import validate_transition
+        from autopilot.transitions import validate_transition
 
         db, observer = self.ready(), self.connect()
         state = self.v.State
@@ -1915,8 +1915,8 @@ class StorageTests(PrivateHome):
         self.assertEqual(len(after_close[1]), 1)
 
     def test_explicit_early_required_checks_must_be_nonempty(self):
-        from autopilot.a010 import validate_context
-        from autopilot.a011 import validate_transition
+        from autopilot.state_guards import validate_context
+        from autopilot.transitions import validate_transition
 
         db, observer = self.ready(), self.connect()
         state = self.v.State
@@ -1964,7 +1964,7 @@ class StorageTests(PrivateHome):
                                    state.COMPLETED, self.facts())
 
     def test_all_productive_recovery_targets_apply_the_same_resume_flag_rule(self):
-        from autopilot.a011 import validate_transition
+        from autopilot.transitions import validate_transition
 
         db, observer = self.ready(), self.connect()
         state = self.v.State
@@ -3044,7 +3044,7 @@ class StorageTests(PrivateHome):
         return version
 
     def r349_resume(self, db, observer, fence, version, now, *, allowed, marker=None):
-        from autopilot.a011 import validate_transition
+        from autopilot.transitions import validate_transition
 
         task, state = fence.task_id, self.v.State
         facts = self.facts(reconciled=True, recovery_origin=state.PREPARING, resume_existing_attempt=True)

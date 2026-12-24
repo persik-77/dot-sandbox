@@ -25,10 +25,9 @@ SOURCE_ASSETS = {
 def source_names():
     # Independently enumerate the legacy source-style archive. Unknown new
     # top-level modules must still break the exact-membership assertion.
-    return set(environments.FILES) | SOURCE_ASSETS | ({p.name for p in ROOT.glob("*.py")} - SOURCE_ONLY)
+    return set(environments.FILES) | SOURCE_ASSETS | {p.name for p in ROOT.glob("*.py")}
 
 
-SOURCE_ONLY = {'setup071.py', 'setup071_common.py', 'security071.py', 'security071_mcp.py'}
 
 
 def archive(names, extra=None):
@@ -69,7 +68,7 @@ class OfflineUpdate(unittest.TestCase):
         self.assertNotIn("foreign_module.py", release_pack.FILES)
 
     def test_reject_foreign_files_before_extraction(self):
-        for name in ("extra.py", "notes.txt", "foreign_module.py", *SOURCE_ONLY):
+        for name in ("extra.py", "notes.txt", "foreign_module.py", "host_setup/wizard.py"):
             with self.subTest(name=name):
                 with self.assertRaisesRegex(ValueError, "^Unexpected release entry$"):
                     updater.extract(archive(release_pack.FILES, name), self.root)

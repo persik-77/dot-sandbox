@@ -11,9 +11,9 @@ from types import MappingProxyType
 from unittest.mock import patch
 from uuid import UUID
 
-from autopilot.a009 import ConflictError, ContractError, State, canonical_json, new_id
-from autopilot.a012 import connect, create_schema
-from autopilot.a015 import attempt_history, begin_attempt, finish_attempt
+from autopilot.contracts import ConflictError, ContractError, State, canonical_json, new_id
+from autopilot.db_schema import connect, create_schema
+from autopilot.stage_attempts import attempt_history, begin_attempt, finish_attempt
 
 
 class ViewsMapping(Mapping):
@@ -377,7 +377,7 @@ class AttemptHistoryTests(unittest.TestCase):
         self.db.execute("BEGIN")
         first = begin_attempt(self.db, "t", "s", {}, 1)
         finish_attempt(self.db, first, "FAILED", 2)
-        with patch("autopilot.a015.new_id", return_value=first), self.assertRaises(ConflictError):
+        with patch("autopilot.stage_attempts.new_id", return_value=first), self.assertRaises(ConflictError):
             begin_attempt(self.db, "t", "s", {}, 3)
         self.assertEqual(attempt_history(self.db, "t", "s")[0]["status"], "FAILED")
         begin_attempt(self.db, "t", "s", {}, 3)
@@ -397,7 +397,7 @@ class AttemptHistoryTests(unittest.TestCase):
 
     def assert_rejected_without_allocating(self, cases, *, sanitized=False):
         self.db.execute("BEGIN IMMEDIATE")
-        with patch("autopilot.a015.new_id") as generate:
+        with patch("autopilot.stage_attempts.new_id") as generate:
             for label, binding in cases:
                 with self.subTest(label=label):
                     with self.assertRaises(ContractError) as rejected:
@@ -548,7 +548,7 @@ class AttemptHistoryTests(unittest.TestCase):
 
     def test_binding_snapshot_does_not_catch_process_interrupts(self):
         self.db.execute("BEGIN IMMEDIATE")
-        with patch("autopilot.a015.new_id") as generate:
+        with patch("autopilot.stage_attempts.new_id") as generate:
             for error in (KeyboardInterrupt(), SystemExit(2), GeneratorExit()):
                 nested = FaultingViewMapping({"a": 1}, "lookup", error)
                 with self.subTest(error=type(error).__name__), self.assertRaises(type(error)):
@@ -632,10 +632,10 @@ class AttemptHistoryTests(unittest.TestCase):
 
     def test_attempt_binding_requires_a_decoded_object_before_allocating(self):
         self.db.execute("BEGIN IMMEDIATE")
-        with patch("autopilot.a015.new_id") as generate:
+        with patch("autopilot.stage_attempts.new_id") as generate:
             for encoded in ("[]", "true", "null", '"scalar"'):
                 with self.subTest(encoded=encoded), patch(
-                    "autopilot.a015.canonical_json", return_value=encoded
+                    "autopilot.stage_attempts.canonical_json", return_value=encoded
                 ), self.assertRaises(ContractError):
                     begin_attempt(self.db, "t", "s", {"stage_id": "s"}, 1)
                 self.assertEqual(attempt_history(self.db, "t", "s"), [])
@@ -758,7 +758,7 @@ class AttemptHistoryTests(unittest.TestCase):
         neighbor = begin_attempt(self.db, "other", "s", {}, 1)
         neighbor_before = attempt_history(self.db, "other", "s")
         total_before = self.db.total_changes
-        with patch("autopilot.a015.new_id", wraps=new_id) as generate:
+        with patch("autopilot.stage_attempts.new_id", wraps=new_id) as generate:
             for text in ("", "\ud800", "embedded\udcff"):
                 with self.subTest(text=repr(text)):
                     task = ConformingIdentifier(text, "other")

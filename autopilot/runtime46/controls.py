@@ -3,9 +3,9 @@
 from dataclasses import dataclass
 import sqlite3
 
-from autopilot.a009 import ConflictError, ContractError, Event, Fence, PolicyError, State
-from autopilot.a014 import history, transition
-from autopilot.a017 import assert_fence
+from autopilot.contracts import ConflictError, ContractError, Event, Fence, PolicyError, State
+from autopilot.task_journal import history, transition
+from autopilot.task_ownership import assert_fence
 
 from .ledger import budget_window
 

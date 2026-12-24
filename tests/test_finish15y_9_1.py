@@ -83,7 +83,7 @@ class Distribution(unittest.TestCase):
     def test_core_must_not_stand_in_for_full_checkout(self):
         pack = packer()
         missing = {n for n in required() if n not in pack.FILES}
-        self.assertTrue({"autopilot/cli46.py", "autopilot/release.py"} <= missing)
+        self.assertTrue({"autopilot/commands.py", "autopilot/release.py"} <= missing)
         self.assertNotIn("install46.sh", pack.FILES)
         self.assertFalse(any(n.startswith(("bridge/", "autopilot/", "watcher/"))
                              for n in pack.FILES))
@@ -106,7 +106,7 @@ class Distribution(unittest.TestCase):
         self.assertNotIn("autopilot/personal_bridge.py", names)
         self.assertTrue(all(not name.startswith("bridge/") for name in names))
         self.assertIn(b' -I -B "$entry" "$@"', data("dot-sandbox"))
-        self.assertIn(b"autopilot.cli46", data("dot.py"))
+        self.assertIn(b"autopilot.commands", data("dot.py"))
 
     def test_launcher_payload_bound_to_checkout_no_install(self):
         import os

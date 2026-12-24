@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import stat
 
-from autopilot.a009 import Binding, new_id
+from autopilot.contracts import Binding, new_id
 from policy import MAX_FILE, patch_scan
 
 from ._patch import patch_paths

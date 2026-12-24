@@ -42,7 +42,7 @@ def verify(raw, model, effort, expected):
 
 def main(args):
     sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
-    from setup071_common import local_package
+    from host_setup.common import local_package
     local_package('provider061')
     from provider061 import setup071 as provider
     presets, _ = provider.registry()

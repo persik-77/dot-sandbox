@@ -14,9 +14,9 @@ sys.path.insert(0, str(ROOT))
 import core
 import dot
 import review
-import security071
-import setup071 as wizard
-from autopilot import setup071 as pilot
+from host_setup import file_review
+from host_setup import wizard as wizard
+from autopilot import setup_wizard as pilot
 from provider061 import clients071, setup071 as service
 
 
@@ -235,12 +235,12 @@ class Integration(unittest.TestCase):
         def serve(recipient,task,session,bearer,request,revoke):
             self.file.write_text('print(2)')
             args = task,session,'tools/call',dict(name='read_file',arguments=dict(path='app.py'))
-            with self.assertRaises(security071.Refused):
+            with self.assertRaises(file_review.Refused):
                 request(None,*args)
             auth = 'Bearer '+bearer
             calls.append(request(auth,*args)['content'][0]['text'])
             revoke()
-            with self.assertRaises(security071.Refused):
+            with self.assertRaises(file_review.Refused):
                 request(auth,*args)
         with patch.object(sys.stdin,'isatty',return_value=True),patch.object(sys.stdout,'isatty',return_value=True), \
              patch('builtins.input',side_effect=['1','y']):

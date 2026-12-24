@@ -54,7 +54,7 @@ class CheckoutIdentity(unittest.TestCase):
         scope["check_namespace"](root)
 
     def test_release_facade_and_cli_dependencies_cannot_resolve_to_packages(self):
-        for module in ("release", "a009", "a019", "a021"):
+        for module in ("release", "contracts", "direct_config", "goal_parser"):
             for suffix in (".py", ".pyc"):
                 with self.subTest(module=module, suffix=suffix):
                     with self.assertRaises(SystemExit) as exc:
@@ -68,7 +68,7 @@ class CheckoutIdentity(unittest.TestCase):
                 self.preview(files=("release" + suffix,))
 
     def test_empty_peer_and_stale_bytecode_do_not_shadow_source(self):
-        self.preview(files=("release.pyc", "a009.pyc"), dirs=("release", "a009"))
+        self.preview(files=("release.pyc", "contracts.pyc"), dirs=("release", "contracts"))
 
 
 class UpdateConsent(unittest.TestCase):

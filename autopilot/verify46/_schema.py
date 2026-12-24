@@ -4,7 +4,7 @@ from dataclasses import asdict, fields
 from hashlib import sha256
 import re
 
-from autopilot.a009 import Binding, ContractError, canonical_json, digest
+from autopilot.contracts import Binding, ContractError, canonical_json, digest
 from policy import MAX_FILE, scan
 
 

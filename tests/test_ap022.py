@@ -6,8 +6,8 @@ from pathlib import PurePosixPath
 import unittest
 from unittest.mock import patch
 
-from autopilot.a009 import PolicyError, canonical_json, digest
-from autopilot.a022 import (
+from autopilot.contracts import PolicyError, canonical_json, digest
+from autopilot.project_inventory import (
     InventoryDenied, InventoryError, InventoryLimitError, inventory_project,
 )
 from policy import MAX_FILE, MAX_TREE
@@ -122,7 +122,7 @@ class InventoryTests(unittest.TestCase):
 
     def test_refusal_precedes_content_scan_even_for_mixed_selection(self):
         rows = [("allowed", b"ok", False), ("denied", b"no", False)]
-        with patch("autopilot.a022.scan") as scan:
+        with patch("autopilot.project_inventory.scan") as scan:
             with self.assertRaises(InventoryDenied) as failure:
                 inventory_project(rows, policy=grants("allowed", editable=["denied"]))
             self.assertIsInstance(failure.exception, PolicyError)

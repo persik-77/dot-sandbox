@@ -6,8 +6,8 @@ import sqlite3
 import tempfile
 import unittest
 
-from autopilot import a012, a013, a014, a015, a016, a017, a019
-from autopilot.a009 import ConflictError, PolicyError, State, canonical_json, digest
+from autopilot import db_schema, db_migrations, task_journal, stage_attempts, action_reservations, task_ownership, direct_config
+from autopilot.contracts import ConflictError, PolicyError, State, canonical_json, digest
 from autopilot.runtime46 import Meter, Supervisor, control
 
 
@@ -29,14 +29,14 @@ class RestartAccounting(unittest.TestCase):
         directory = self.enterContext(tempfile.TemporaryDirectory(dir="."))
         self.path = Path(directory) / "accounting.sqlite"
         self.connect()
-        a014.create_task(self.db, TASK, "demo", a019.validate_config({"limits": {"time_s": 100}}), 0)
-        with a014.transaction(self.db):
-            self.owner = a017.claim(self.db, TASK, "unit", "chat", "copy", 0, 500_000)
+        task_journal.create_task(self.db, TASK, "demo", direct_config.validate_config({"limits": {"time_s": 100}}), 0)
+        with task_journal.transaction(self.db):
+            self.owner = task_ownership.claim(self.db, TASK, "unit", "chat", "copy", 0, 500_000)
         self.version = 0
 
     def connect(self):
-        self.db = self.enterContext(closing(a012.connect(self.path)))
-        a013.migrate(self.db)
+        self.db = self.enterContext(closing(db_schema.connect(self.path)))
+        db_migrations.migrate(self.db)
 
     def restart(self):
         self.db.close()
@@ -48,15 +48,15 @@ class RestartAccounting(unittest.TestCase):
         return Supervisor(self.db, self.owner, self.version)
 
     def move(self, state, at, **facts):
-        self.version = a014.transition(self.db, self.owner, self.version, state, facts, at)
+        self.version = task_journal.transition(self.db, self.owner, self.version, state, facts, at)
 
     def begin(self, spec, at, plan=None):
         binding = dict(task_id=TASK, stage_id=spec["stage_id"], stage_digest=digest(spec),
                        plan_digest=plan or self.plan, chat_key="chat", workspace_key="copy")
-        with a014.transaction(self.db):
-            self.aid = a015.begin_attempt(self.db, TASK, spec["stage_id"], binding, at)
+        with task_journal.transaction(self.db):
+            self.aid = stage_attempts.begin_attempt(self.db, TASK, spec["stage_id"], binding, at)
             self.prepared_digest = digest(binding | {"attempt_id": self.aid})
-            a014.append_event(self.db, TASK, "ATTEMPT_OPENED", {"attempt_id": self.aid}, at)
+            task_journal.append_event(self.db, TASK, "ATTEMPT_OPENED", {"attempt_id": self.aid}, at)
 
     def prepare(self, spec=FIRST):
         self.move(State.ANALYZING, 1)
@@ -79,8 +79,8 @@ class RestartAccounting(unittest.TestCase):
         self.version = self.runtime.reconcile(self.receipt, ACTUAL, now_ms=7, **READY)
 
     def close_attempt(self, status, at):
-        with a014.transaction(self.db):
-            a015.finish_attempt(self.db, self.aid, status, at)
+        with task_journal.transaction(self.db):
+            stage_attempts.finish_attempt(self.db, self.aid, status, at)
 
     def advance(self, status, stage, *, end=10, plan=None):
         self.close_attempt(status, end)
@@ -157,7 +157,7 @@ class RestartAccounting(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.ack()
         self.restart()
-        self.assertEqual(a016.lookup(self.db, self.receipt["request_id"])["status"], "ACKNOWLEDGED")
+        self.assertEqual(action_reservations.lookup(self.db, self.receipt["request_id"])["status"], "ACKNOWLEDGED")
         self.close_attempt("FAILED", 8)
         self.begin(FIRST, 9)  # a new attempt injected while still RUNNING
         self.reject_booking(ConflictError)
@@ -199,7 +199,7 @@ class RestartAccounting(unittest.TestCase):
         self.assertEqual((view["state"], view["last_checkpoint"]), ("NEEDS_INPUT", "unmeasured"))
         with self.assertRaises(PolicyError):
             self.runtime.reconcile(self.receipt, ACTUAL, now_ms=9, **READY)
-        self.assertEqual(a016.lookup(self.db, self.receipt["request_id"])["status"], "INTENT")
+        self.assertEqual(action_reservations.lookup(self.db, self.receipt["request_id"])["status"], "INTENT")
 
     def test_rejected_availability_proof_cannot_reset_meter_after_restart(self):
         self.book()
@@ -253,7 +253,7 @@ class RestartAccounting(unittest.TestCase):
             self.ack()
         self.restart()
         self.assertFalse(self.runtime.inspect(now_ms=8)["acknowledged"])
-        self.assertEqual(a016.lookup(self.db, self.receipt["request_id"])["status"], "INTENT")
+        self.assertEqual(action_reservations.lookup(self.db, self.receipt["request_id"])["status"], "INTENT")
 
     def test_rewritten_hard_hold_is_not_a_recoverable_quota_pause(self):
         self.book()
@@ -265,7 +265,7 @@ class RestartAccounting(unittest.TestCase):
         with self.assertRaises(ConflictError):
             self.runtime.observe(Meter(3, 10, 20), now_ms=7)
         self.assertFalse(self.db.in_transaction)
-        self.assertEqual(a016.lookup(self.db, self.receipt["request_id"])["status"], "INTENT")
+        self.assertEqual(action_reservations.lookup(self.db, self.receipt["request_id"])["status"], "INTENT")
 
     def test_preparation_quota_hold_survives_failed_pause_edge(self):
         self.prepare()

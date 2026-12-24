@@ -16,8 +16,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from autopilot import a012, a014, a015, a016, a017, a020, a041, release
-from autopilot.a009 import ConflictError, State, canonical_json, digest
+from autopilot import db_schema, task_journal, stage_attempts, action_reservations, task_ownership, state_location, reply_correlation, release
+from autopilot.contracts import ConflictError, State, canonical_json, digest
 from autopilot.personal_bridge import Acceptance
 from autopilot.runtime46 import Meter, Supervisor
 from bridge import Request, Session
@@ -171,25 +171,25 @@ class BoundHandoff(unittest.TestCase):
         item = release.command("start", state_root=self.home, project="demo", goal=goal)
         self.assertEqual((item["state"], item["route"]), ("CREATED", "direct"))
         self.tid = tid = item["task_id"]
-        self.path = a020.state_path(self.home)
+        self.path = state_location.state_path(self.home)
         now = self.at = time.time_ns() // 1_000_000
-        with closing(a012.connect(self.path)) as db:
-            with a014.transaction(db):
-                self.owner = a017.claim(db, tid, "test", session.chat_key, "local", now, 60000)
+        with closing(db_schema.connect(self.path)) as db:
+            with task_journal.transaction(db):
+                self.owner = task_ownership.claim(db, tid, "test", session.chat_key, "local", now, 60000)
             version = 0
             for state in (State.ANALYZING, State.PLANNING, State.PREPARING):
                 facts = dict(approval_required=False) if state == State.PREPARING else {}
-                version = a014.transition(db, self.owner, version, state, facts, now)
+                version = task_journal.transition(db, self.owner, version, state, facts, now)
             stage = dict(stage_id="count", goal=goal, dependencies=[], allowed_paths=["value.txt"],
                          expected_results=["a patch"], required_checks=["count"],
                          completion_criteria=["four"], approval_required=False, max_attempts=1)
             plan = digest(dict(version=1, task_id=tid, stages=[stage]))
             binding = dict(task_id=tid, stage_id="count", chat_key=session.chat_key,
                            workspace_key="local", stage_digest=digest(stage), plan_digest=plan)
-            with a014.transaction(db):
+            with task_journal.transaction(db):
                 db.execute("INSERT INTO stages VALUES(?,?,?)", (tid, "count", canonical_json(stage)))
-                aid = a015.begin_attempt(db, tid, "count", binding, now)
-                a014.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": aid}, now)
+                aid = stage_attempts.begin_attempt(db, tid, "count", binding, now)
+                task_journal.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": aid}, now)
             self.version, self.ref = Supervisor(db, self.owner, version).reserve_prepared(
                 digest({"model": session.model, "messages": [{"role":"user", "content":goal}]}),
                 Meter(2, 4096, 4096), binding_digest=digest(dict(binding, attempt_id=aid)),
@@ -208,19 +208,19 @@ class BoundHandoff(unittest.TestCase):
         self.reply["signature"] = b"synthetic"
 
     def correlate(self, *, previous=None, changes=None, at=1):
-        return a041.correlate_response(
+        return reply_correlation.correlate_response(
             self.ref, self.reply | (changes or {}), target=self.target, body=self.data,
             verify=lambda data, sig: (data, sig) == (self.canonical, b"synthetic"),
             now_ms=at, deadline_ms=10, max_bytes=4096, authorized=True, draft_clear=True,
             cancelled=False, previous_receipt_digest=previous)
 
     def check_pending(self, state="RUNNING"):
-        with closing(a012.connect(self.path)) as db:
+        with closing(db_schema.connect(self.path)) as db:
             runtime = Supervisor(db, self.owner, self.version)
             info = runtime.inspect(now_ms=self.at + 2)
             self.assertEqual((info["reference"], info["state"]), (self.ref, state))
             self.assertFalse(info["acknowledged"])
-            self.assertEqual(a016.lookup(db, self.ref["request_id"])["status"], "INTENT")
+            self.assertEqual(action_reservations.lookup(db, self.ref["request_id"])["status"], "INTENT")
             self.assertEqual(db.execute("SELECT COUNT(*) FROM requests").fetchone()[0], 1)
             with self.assertRaises(ConflictError):
                 runtime.reserve(self.ref["input_digest"], Meter(1, 1, 1), now_ms=self.at + 2)
@@ -236,14 +236,14 @@ class BoundHandoff(unittest.TestCase):
 
     def test_other_chat_or_different_parent_is_not_this_attempt(self):
         for field in ("chat_key", "session_id", "reply_to", "window_id", "plugin_id", "profile_id"):
-            with self.subTest(field=field), self.assertRaises(a041.CorrelationConflict):
+            with self.subTest(field=field), self.assertRaises(reply_correlation.CorrelationConflict):
                 self.correlate(changes={field: "different"})
         self.check_pending()
 
     def test_exact_deadline_requires_reconciliation_no_repeat_after_reopen(self):
         reply = self.correlate(at=10)
         self.assertEqual((reply.status, reply.next_action), ("UNKNOWN", "NEEDS_INPUT"))
-        with closing(a012.connect(self.path)) as db:
+        with closing(db_schema.connect(self.path)) as db:
             self.version = Supervisor(db, self.owner, self.version).reconcile(
                 None, Meter(1, 0, 0), now_ms=self.at + 1,
                 available=False, writers_stopped=False, frozen=False)

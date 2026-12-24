@@ -1,3 +1,18 @@
+[project]
+name = "dot-sandbox"
+description = "Isolated coding tasks, a local Dot Provider and an offline Autopilot queue. Runs from a full source checkout, not from a wheel."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/persik-77/dot-sandbox"
+Changelog = "https://github.com/persik-77/dot-sandbox/blob/main/CHANGELOG.md"
+
+[tool.setuptools.dynamic]
+version = { file = "VERSION" }
+
 [tool.ruff]
 target-version = "py311"
 

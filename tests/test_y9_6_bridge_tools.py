@@ -6,7 +6,7 @@ import json
 import time
 import unittest
 
-from autopilot import a039, a049, a051, a052
+from autopilot import browser_calibration, tool_schemas, tool_rounds, permission_gate
 from autopilot.hermes_tools import HermesTools
 from autopilot.personal_bridge import Acceptance, create_personal_bridge
 from bridge import Reply, Session, create_bridge
@@ -15,7 +15,7 @@ from bridge import Reply, Session, create_bridge
 LABEL = "fixture-local"
 SESSION = Session("y6", "p6", "chat6", "w6", "plugin6", "https://demo.invalid",
                   "https://demo.invalid/room6", LABEL)
-TARGET = a039.BrowserTarget(SESSION.profile_id, SESSION.origin, SESSION.window_id,
+TARGET = browser_calibration.BrowserTarget(SESSION.profile_id, SESSION.origin, SESSION.window_id,
                              SESSION.chat_key, SESSION.plugin_id, SESSION.address,
                              "browser6", "tab6")
 CHAT = "/v1/chat/completions"
@@ -56,9 +56,9 @@ class Room:
         self.text = TEXT
         self.app = create_personal_bridge(
             token=MARK, session=SESSION, target=TARGET, coordinator=self, observer=self,
-            claim_observation=a039.CalibrationClaims(),
+            claim_observation=browser_calibration.CalibrationClaims(),
             verify_observation=lambda data, sig: (
-                sig == b"view" and data == a039.observation_payload(self.observed)),
+                sig == b"view" and data == browser_calibration.observation_payload(self.observed)),
             verify_response=lambda data, sig: sig == b"reply" and data == self.expected)
 
     def reserve(self, request, *, deadline_ms):
@@ -69,7 +69,7 @@ class Room:
         return self.consent and target == self.target and request is self.reserved
 
     def observe(self, *, request_id, input_digest, deadline_ms):
-        self.observed = a039.BrowserObservation(
+        self.observed = browser_calibration.BrowserObservation(
             self.target, request_id, input_digest, time.monotonic_ns() // 1_000_000,
             True, True, True, True, 1, True, False, b"view")
         return self.observed
@@ -154,16 +154,16 @@ class Authority:
         return True
 
     def review(self, req):
-        return a052.Decision(req.digest, True, self.approve, b"consent")
+        return permission_gate.Decision(req.digest, True, self.approve, b"consent")
 
     def verify_signature(self, req, decision):
-        return decision == a052.Decision(req.digest, True, True, b"consent")
+        return decision == permission_gate.Decision(req.digest, True, True, b"consent")
 
     def dispatch_once(self, req, decision):
         if not self.approve or self.calls or (req.session_id, req.draft_id) != ("y6", "draft6"):
             raise PermissionError
         self.calls.append(req.call_id)
-        return a052.Receipt(req.digest, "OK", "private-swatch")
+        return permission_gate.Receipt(req.digest, "OK", "private-swatch")
 
     def attest_round(self, draft, batch, messages):
         self.expected = {**batch.binding(), "messages": [row.copy() for row in messages],
@@ -257,7 +257,7 @@ class JoinedContract(unittest.TestCase):
 
     def test_tools_off_without_opt_in(self):
         authority = Authority()
-        with self.assertRaises(a049.ToolRefused):
+        with self.assertRaises(tool_schemas.ToolRefused):
             authority.tools(enabled=False)
         self.assertFalse(authority.calls)
 
@@ -323,7 +323,7 @@ class JoinedContract(unittest.TestCase):
         self.assertTrue(callable(getattr(flow, "step_completion", None)))
         rid = "chatcmpl-query6"
         host.bound = ("y6", "query6", "other-draft", 1, rid, raw, b"typed")
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             flow.step_completion(raw, response_id=rid, proof=b"typed", verifier=host)
         self.assertEqual(flow.state, "CANCELLED")
         self.assertFalse(flow.history)

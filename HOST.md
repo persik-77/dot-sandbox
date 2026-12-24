@@ -46,7 +46,7 @@ In a clean disposable copy, without connecting the real driver, network, chat or
 cd -- "${TEST_COPY:?}"
 "$PYTHON" -E -S -B -m unittest -v watcher.test_r3_acceptance watcher.test_r3_failures
 "$PYTHON" -E -S -B -m unittest discover -s watcher/tests -p 'test_*.py' -v
-"$PYTHON" -E -S -B -m unittest -v tests.test_a030 tests.test_live15 tests.test_transport15
+"$PYTHON" -E -S -B -m unittest -v tests.test_stage_selector tests.test_live15 tests.test_transport15
 "$PYTHON" -E -S -B -m unittest -v tests.test_pilot15h_config
 "$PYTHON" -E -S -B -m unittest -v tests.test_deploy15h_scope tests.test_deploy15h_transition
 "$PYTHON" -E -S -B -m unittest -v tests.test_deploy15h_acceptance

@@ -10,12 +10,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from autopilot import a014, a015, a017
-from autopilot.a009 import ConflictError, PolicyError, State, canonical_json, digest
-from autopilot.a012 import connect
-from autopilot.a013 import migrate
-from autopilot.a019 import validate_config
-from autopilot.a020 import state_path
+from autopilot import task_journal, stage_attempts, task_ownership
+from autopilot.contracts import ConflictError, PolicyError, State, canonical_json, digest
+from autopilot.db_schema import connect
+from autopilot.db_migrations import migrate
+from autopilot.direct_config import validate_config
+from autopilot.state_location import state_path
 from autopilot.release import command
 from autopilot.runtime46 import Meter, Supervisor, control
 
@@ -63,24 +63,24 @@ class LocalReopen(unittest.TestCase):
 
     def ready_task(self, task):
         config = validate_config({"mode": "Continuous", "limits": {"time_s": 180}})
-        a014.create_task(self.db, task, "project-" + task, config, 0)
+        task_journal.create_task(self.db, task, "project-" + task, config, 0)
         chat, workspace = "chat-" + task, "workspace-" + task
-        with a014.transaction(self.db):
-            owner = a017.claim(self.db, task, "owner-" + task, chat, workspace, 0, 500000)
-        v = a014.transition(self.db, owner, 0, State.ANALYZING, {}, 1)
-        v = a014.transition(self.db, owner, v, State.PLANNING, {}, 2)
-        v = a014.transition(self.db, owner, v, State.PREPARING, {"approval_required": False}, 3)
+        with task_journal.transaction(self.db):
+            owner = task_ownership.claim(self.db, task, "owner-" + task, chat, workspace, 0, 500000)
+        v = task_journal.transition(self.db, owner, 0, State.ANALYZING, {}, 1)
+        v = task_journal.transition(self.db, owner, v, State.PLANNING, {}, 2)
+        v = task_journal.transition(self.db, owner, v, State.PREPARING, {"approval_required": False}, 3)
         spec = {"stage_id": "check", "goal": "Check the fixture", "dependencies": [],
                 "allowed_paths": ["fixture.py"], "expected_results": ["a patch"],
                 "required_checks": ["regression"], "completion_criteria": ["passes"],
                 "approval_required": False, "max_attempts": 2}
         binding = {"task_id": task, "stage_id": "check", "stage_digest": digest(spec),
                    "plan_digest": digest([spec]), "chat_key": chat, "workspace_key": workspace}
-        with a014.transaction(self.db):
+        with task_journal.transaction(self.db):
             self.db.execute("INSERT INTO stages VALUES(?,?,?)", (task, "check", canonical_json(spec)))
-            aid = a015.begin_attempt(self.db, task, "check", binding, 4)
-            a014.append_event(self.db, task, "ATTEMPT_OPENED", {"attempt_id": aid}, 4)
-        v = a014.transition(self.db, owner, v, State.RUNNING, {"approval_required": False}, 5)
+            aid = stage_attempts.begin_attempt(self.db, task, "check", binding, 4)
+            task_journal.append_event(self.db, task, "ATTEMPT_OPENED", {"attempt_id": aid}, 4)
+        v = task_journal.transition(self.db, owner, v, State.RUNNING, {"approval_required": False}, 5)
         return owner, v, digest({**binding, "attempt_id": aid})
 
     def test_two_projects_reopen_without_mixing_debits_or_receipts(self):
@@ -124,7 +124,7 @@ class LocalReopen(unittest.TestCase):
             self.assertEqual((info["state"], info["last_checkpoint"]), ("PAUSED", fault))
             self.assertTrue(info["acknowledged"])
             self.assertEqual(info["reference"], ref)
-        events = [e.kind for e in a014.history(self.db, "delta")]
+        events = [e.kind for e in task_journal.history(self.db, "delta")]
         self.assertEqual((events.count("R46_BOOKED"), events.count("R46_RECEIPT")), (1, 1))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM artifacts").fetchone()[0], 0)
 

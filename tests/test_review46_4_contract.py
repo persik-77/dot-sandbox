@@ -9,10 +9,10 @@ All external ports are narrow in-memory doubles. Passing is NOT live acceptance.
 import json
 import unittest
 
-from autopilot import a049 as schema
-from autopilot import a050 as stream
-from autopilot import a051 as dialogue
-from autopilot import a052 as permission
+from autopilot import tool_schemas as schema
+from autopilot import tool_stream as stream
+from autopilot import tool_rounds as dialogue
+from autopilot import permission_gate as permission
 
 BOUND = {"session_id": "review-session", "draft_id": "review-draft"}
 RESPONSE = "review-response"

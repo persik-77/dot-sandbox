@@ -88,9 +88,13 @@ class SourceDelivery(unittest.TestCase):
         names = launcher_names()
         shared = {"dot-sandbox", "dot.py", "cli040.py", "connect_guide.py", "core.py", "policy.py"}
         self.assertEqual(set(names) & set(core_names()), shared)
-        expected = shared | {"security071.py"} | {f"autopilot/a{i:03}.py" for i in (*range(9, 22), 25, 32)}
+        expected = shared | {"host_setup/__init__.py", "host_setup/file_review.py"} | {f"autopilot/{name}.py" for name in """
+            contracts state_guards transitions db_schema db_migrations
+            task_journal stage_attempts action_reservations task_ownership access_rules
+            direct_config state_location goal_parser plan_format workspace_tree
+        """.split()}
         expected.update(f"autopilot/{module}.py" for module in """
-            box061 direct061 project061 release cli46 runtime46/__init__ runtime46/controls runtime46/ledger
+            job_container direct_share project_runner release commands runtime46/__init__ runtime46/controls runtime46/ledger
             runtime46/supervisor verify46/__init__ verify46/_export verify46/_flow
             verify46/_patch verify46/_schema
         """.split())
@@ -98,7 +102,16 @@ class SourceDelivery(unittest.TestCase):
         self.assert_sources(expected)
 
     def test_remaining_checkout_modules_and_optional_boundaries(self):
-        checkout = {f"autopilot/a{i:03}.py" for i in (*range(9, 43), *range(48, 53))}
+        checkout = {f"autopilot/{name}.py" for name in """
+            contracts state_guards transitions db_schema db_migrations
+            task_journal stage_attempts action_reservations task_ownership access_rules
+            direct_config state_location goal_parser project_inventory source_pin
+            project_dependencies plan_format stage_gates target_paths stage_graph
+            plan_approval stage_selector executor_contract workspace_tree stage_handoff
+            stage_results task_queue sequential_run mcp_adapter tunnel_status
+            browser_calibration chat_guard reply_correlation direct_handoff bridge_acceptance
+            tool_schemas tool_stream tool_rounds permission_gate
+        """.split()}
         checkout.update({"autopilot/personal_bridge.py", "autopilot/hermes_tools.py"})
         self.assert_sources(checkout - set(launcher_names()))
         bridge = tomllib.loads(read("bridge/pyproject.toml"))

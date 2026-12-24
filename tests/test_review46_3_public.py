@@ -9,7 +9,7 @@ from hashlib import sha256
 import json
 import unittest
 
-from autopilot import a048 as bridge
+from autopilot import bridge_acceptance as bridge
 
 
 class LifecycleFixture:

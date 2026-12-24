@@ -93,7 +93,7 @@ class Installer(unittest.TestCase):
 
     def test_preexisting_cache_for_required_sources_is_not_trusted(self):
         fixture = self.fixture()
-        for relative in ("core.py", "autopilot/a016.py", "autopilot/verify46/__init__.py",
+        for relative in ("core.py", "autopilot/action_reservations.py", "autopilot/verify46/__init__.py",
                          "autopilot/runtime46/ledger.py"):
             entry = Path(cache_from_source(str(launcher.ROOT / relative)))
             fixture.dirs.add(entry.parent)

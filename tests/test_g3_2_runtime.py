@@ -3,8 +3,8 @@
 import sqlite3
 import unittest
 
-from autopilot import a014, a016
-from autopilot.a009 import ConflictError, PolicyError
+from autopilot import task_journal, action_reservations
+from autopilot.contracts import ConflictError, PolicyError
 from autopilot.runtime46 import Meter
 import test_runtime46 as rt
 
@@ -39,10 +39,10 @@ class RejectedReplay(unittest.TestCase):
         self.assertTrue(view["acknowledged"])
         self.assertEqual(view["reserved"]["tool_calls"], rt.LIMIT.tool_calls)
         self.assertEqual(job.db.execute("SELECT COUNT(*) FROM requests").fetchone()[0], 1)
-        row = a016.lookup(job.db, job.ref["request_id"])
+        row = action_reservations.lookup(job.db, job.ref["request_id"])
         self.assertEqual((row["status"], row["result_digest"], row["updated_ms"]),
                          ("ACKNOWLEDGED", rt.RESULT, 11))
-        kinds = [event.kind for event in a014.history(job.db, rt.TASK)]
+        kinds = [event.kind for event in task_journal.history(job.db, rt.TASK)]
         self.assertEqual((kinds.count("R46_BOOKED"), kinds.count("R46_RECEIPT")), (1, 1))
 
     def test_conflict_cannot_mask_overrun_or_allow_retry_after_restart(self):

@@ -20,7 +20,7 @@ import sys
 import time
 
 import core
-from setup071_common import Problem, atomic, consent, private_bytes
+from host_setup.common import Problem, atomic, consent, private_bytes
 
 HERE = Path(__file__).resolve().parent
 SERVE = str(HERE/'manage.py')

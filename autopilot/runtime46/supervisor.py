@@ -3,11 +3,11 @@
 from dataclasses import dataclass
 import sqlite3
 
-from autopilot import a015, a016
-from autopilot.a009 import (
+from autopilot import stage_attempts, action_reservations
+from autopilot.contracts import (
     ConflictError, ContractError, Fence, PolicyError, State, canonical_json, digest,
 )
-from autopilot.a014 import append_event, transaction, transition, transition_locked
+from autopilot.task_journal import append_event, transaction, transition, transition_locked
 
 from .controls import snapshot
 from .ledger import Ledger, Meter, measure, number, sha
@@ -191,7 +191,7 @@ class Supervisor:
             raise PolicyError("unresolved checkpoint")
         _approved(ledger, approved_plan_digest)
         ledger.debit(self.db, bound)
-        rid, fresh = a016.reserve(self.db, ledger.aid, "execute", input_digest, now_ms)
+        rid, fresh = action_reservations.reserve(self.db, ledger.aid, "execute", input_digest, now_ms)
         if not fresh:
             raise ConflictError("reconcile the original reservation")
         ref = {"task_id": ledger.task, "stage_id": ledger.stage, "attempt_id": ledger.aid,
@@ -255,7 +255,7 @@ class Supervisor:
                 raise PolicyError("unsubmitted attempt not established")
             version = transition_locked(self.db, self.fence, self.version,
                                         State.CANCELLED, {}, now_ms)
-            a015.finish_attempt(self.db, ledger.aid, "CANCELLED", now_ms)
+            stage_attempts.finish_attempt(self.db, ledger.aid, "CANCELLED", now_ms)
             _record(self.db, ledger, "UNSUBMITTED_CANCELLED", {
                 "attempt_id": ledger.aid, "binding_digest": binding_digest, "version": version,
             })
@@ -346,7 +346,7 @@ class Supervisor:
     def _acknowledge(self, ledger, confirmed):
         if ledger.receipt:
             return
-        a016.acknowledge(self.db, confirmed["request_id"], confirmed["input_digest"],
+        action_reservations.acknowledge(self.db, confirmed["request_id"], confirmed["input_digest"],
                          confirmed["result_digest"], ledger.now)
         _record(self.db, ledger, "R46_RECEIPT", confirmed)
         if not self._read(ledger.now).receipt:

@@ -8,8 +8,8 @@ import tempfile
 import time
 import unittest
 
-from autopilot import a012, a014, a015, a016, a017, a020, a032, release
-from autopilot.a009 import CheckStatus, ConflictError, State, canonical_json, digest
+from autopilot import db_schema, task_journal, stage_attempts, action_reservations, task_ownership, state_location, workspace_tree, release
+from autopilot.contracts import CheckStatus, ConflictError, State, canonical_json, digest
 from autopilot.runtime46 import Meter, Supervisor, control
 from autopilot.verify46 import Receipt, Snapshot, Verifier
 import test_verify46 as fixture
@@ -43,14 +43,14 @@ class ReleaseReview(unittest.TestCase):
         self.state = Path(home) / "state"
         task = release.command("start", state_root=self.state, project="demo", goal=GOAL, mode=mode)
         tid = self.tid = task["task_id"]
-        path = a020.state_path(self.state)
-        db = self.enterContext(closing(a012.connect(path)))
+        path = state_location.state_path(self.state)
+        db = self.enterContext(closing(db_schema.connect(path)))
         at = self.at = time.time_ns() // 1_000_000
-        with a014.transaction(db):
-            owner = a017.claim(db, tid, "coordinator", "chat", "copy", at, 60_000)
-        version = a014.transition(db, owner, 0, State.ANALYZING, {}, at)
-        version = a014.transition(db, owner, version, State.PLANNING, {}, at)
-        version = a014.transition(db, owner, version, State.PREPARING,
+        with task_journal.transaction(db):
+            owner = task_ownership.claim(db, tid, "coordinator", "chat", "copy", at, 60_000)
+        version = task_journal.transition(db, owner, 0, State.ANALYZING, {}, at)
+        version = task_journal.transition(db, owner, version, State.PLANNING, {}, at)
+        version = task_journal.transition(db, owner, version, State.PREPARING,
                                   {"approval_required": False}, at)
         stage = {"stage_id": "fix", "goal": "Check the selected fixture", "dependencies": [],
                  "allowed_paths": ["src/value.txt"], "expected_results": ["a patch"],
@@ -59,11 +59,11 @@ class ReleaseReview(unittest.TestCase):
         self.plan = digest({"version": 1, "task_id": tid, "stages": [stage]})
         prep = {"task_id": tid, "stage_id": "fix", "chat_key": "chat", "workspace_key": "copy",
                 "plan_digest": self.plan, "stage_digest": digest(stage), **(pins or {})}
-        with a014.transaction(db):
+        with task_journal.transaction(db):
             db.execute("INSERT INTO stages VALUES(?,?,?)", (tid, "fix", canonical_json(stage)))
-            self.aid = a015.begin_attempt(db, tid, "fix", prep, at)
-            a014.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": self.aid}, at)
-        version = a014.transition(db, owner, version, State.RUNNING, {"approval_required": False}, at)
+            self.aid = stage_attempts.begin_attempt(db, tid, "fix", prep, at)
+            task_journal.append_event(db, tid, "ATTEMPT_OPENED", {"attempt_id": self.aid}, at)
+        version = task_journal.transition(db, owner, version, State.RUNNING, {"approval_required": False}, at)
         sup = Supervisor(db, owner, version)
         cap = Meter(10, 8192, workspace)
         ref = sup.reserve(digest(prep), cap, now_ms=at)
@@ -75,7 +75,7 @@ class ReleaseReview(unittest.TestCase):
             version = sup.reconcile(None, Meter(1, 0, 0), now_ms=at, available=False,
                                     writers_stopped=False, frozen=False)
             db.close()
-            db = self.enterContext(closing(a012.connect(path)))
+            db = self.enterContext(closing(db_schema.connect(path)))
             sup = Supervisor(db, owner, version)
             job = sup.inspect(now_ms=at)
             self.assertEqual((job["state"], job["reference"]), ("NEEDS_INPUT", ref))
@@ -85,7 +85,7 @@ class ReleaseReview(unittest.TestCase):
         self.db = db
         self.reconcile(sup)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM requests").fetchone()[0], 1)
-        self.assertEqual(a016.lookup(db, ref["request_id"])["status"], "ACKNOWLEDGED")
+        self.assertEqual(action_reservations.lookup(db, ref["request_id"])["status"], "ACKNOWLEDGED")
 
     def reconcile(self, sup):
         version = sup.reconcile(self.receipt, Meter(2, len(self.patch), 64), now_ms=self.at,
@@ -97,7 +97,7 @@ class ReleaseReview(unittest.TestCase):
         # The independent verifier sees a wider workspace than the approved
         # stage. Only its changed paths, never the whole workspace, may pass.
         base = fixture.BASE
-        work = a032.prepare_workspace(
+        work = workspace_tree.prepare_workspace(
             task_id=self.tid, stage_id="fix", attempt_id=self.aid,
             source_commit="a"*40, expected_commit="a"*40,
             blobs=[(p, b, x) for p, (b, x) in base.items()],
@@ -130,12 +130,12 @@ class ReleaseReview(unittest.TestCase):
         return release.review_attempt(self.sup, self.directory, binding=self.binding, now_ms=self.at)
 
     def rejected(self):
-        before = a014.history(self.db, self.tid)
+        before = task_journal.history(self.db, self.tid)
         with self.assertRaises(release.ReleaseError) as error:
             self.review()
         self.assertEqual(error.exception.code, "conflict")
         self.assertNotIn(str(self.directory), str(error.exception))
-        self.assertEqual(a014.history(self.db, self.tid), before)
+        self.assertEqual(task_journal.history(self.db, self.tid), before)
         self.assertFalse(self.db.in_transaction)
 
     def test_ack_loss_restart_review_and_cancel_no_success_or_resend(self):
@@ -175,7 +175,7 @@ class ReleaseReview(unittest.TestCase):
     def test_project_drift_after_booking_does_not_relabel_a_valid_export(self):
         self.begin()
         self.export()
-        with a014.transaction(self.db):
+        with task_journal.transaction(self.db):
             self.db.execute("UPDATE tasks SET project='another' WHERE task_id=?", (self.tid,))
         self.rejected()
 

@@ -8,9 +8,9 @@ from itertools import product
 from types import MappingProxyType
 from unittest.mock import patch
 
-from autopilot.a009 import CheckStatus, ContractError, State as S
-from autopilot.a010 import completion_allowed, validate_context
-from autopilot.a011 import ALLOWED, validate_transition
+from autopilot.contracts import CheckStatus, ContractError, State as S
+from autopilot.state_guards import completion_allowed, validate_context
+from autopilot.transitions import ALLOWED, validate_transition
 
 
 def _expected_edges():

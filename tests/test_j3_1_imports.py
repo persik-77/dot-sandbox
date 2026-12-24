@@ -13,9 +13,18 @@ from watcher import launch
 
 ROOT = Path(__file__).resolve().parents[1]
 # This list is independent of the launcher's manifest and of directory contents.
-SOURCES = {f"autopilot/a{i:03}.py" for i in (*range(9, 43), *range(48, 53))}
+SOURCES = {f"autopilot/{name}.py" for name in """
+            contracts state_guards transitions db_schema db_migrations
+            task_journal stage_attempts action_reservations task_ownership access_rules
+            direct_config state_location goal_parser project_inventory source_pin
+            project_dependencies plan_format stage_gates target_paths stage_graph
+            plan_approval stage_selector executor_contract workspace_tree stage_handoff
+            stage_results task_queue sequential_run mcp_adapter tunnel_status
+            browser_calibration chat_guard reply_correlation direct_handoff bridge_acceptance
+            tool_schemas tool_stream tool_rounds permission_gate
+        """.split()}
 SOURCES.update(f"autopilot/{name}.py" for name in """
-    cli46 hermes_tools personal_bridge release
+    commands hermes_tools personal_bridge release
     runtime46/__init__ runtime46/controls runtime46/ledger runtime46/supervisor
     verify46/__init__ verify46/_export verify46/_flow verify46/_patch verify46/_schema
 """.split())
@@ -65,7 +74,7 @@ class LocalPilotImports(unittest.TestCase):
                 self.held()
 
     def test_unavailable_module_outside_live_dependency_subset(self):
-        with patch.dict(sys.modules, {"autopilot.a052": None}):
+        with patch.dict(sys.modules, {"autopilot.permission_gate": None}):
             self.held()
 
     def test_importable_stub_does_not_count_as_release(self):
@@ -73,10 +82,10 @@ class LocalPilotImports(unittest.TestCase):
             self.held()
 
     def test_reject_foreign_module_even_when_local_file_exists(self):
-        component = import_module("autopilot.a022")
-        with patch.object(component, "__file__", "foreign/a022.py"):
+        component = import_module("autopilot.project_inventory")
+        with patch.object(component, "__file__", "foreign/project_inventory.py"):
             self.held()
-        with patch.object(component.__spec__, "origin", "foreign/a022.py"):
+        with patch.object(component.__spec__, "origin", "foreign/project_inventory.py"):
             self.held()
 
     def test_no_namespace_overlay(self):
@@ -86,7 +95,7 @@ class LocalPilotImports(unittest.TestCase):
 
     def test_partial_tree_cannot_reach_config_preflight_or_injected_run(self):
         from watcher import config_live, live
-        with (patch.dict(sys.modules, {"autopilot.a048": None}),
+        with (patch.dict(sys.modules, {"autopilot.bridge_acceptance": None}),
               patch.object(config_live, "load_config") as load,
               patch.object(live, "preflight") as preflight,
               patch.object(live, "run") as run):

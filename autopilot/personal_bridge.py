@@ -14,7 +14,7 @@ from typing import Protocol
 
 from bridge import Reply, Request, Session, create_bridge
 from bridge._protocol import LIMIT, TOKEN, identifier, valid_text
-from autopilot import a039, a041
+from autopilot import browser_calibration, reply_correlation
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -35,11 +35,11 @@ class DirectCoordinator(Protocol):
         """Durable atomic ID + session + body-digest claim. Fence uncertain work."""
         ...
 
-    def guard(self, request: Request, target: a039.BrowserTarget, *, deadline_ms: int) -> bool:
+    def guard(self, request: Request, target: browser_calibration.BrowserTarget, *, deadline_ms: int) -> bool:
         """Require current consent, ownership, exact active target and clear draft."""
         ...
 
-    def offer_once(self, request: Request, target: a039.BrowserTarget,
+    def offer_once(self, request: Request, target: browser_calibration.BrowserTarget,
                    messages: tuple[tuple[str, str], ...], *, deadline_ms: int,
                    cancelled: Callable[[], bool]) -> Acceptance:
         """Recheck readiness, idle state, cancellation and ownership atomically.
@@ -52,7 +52,7 @@ class DirectCoordinator(Protocol):
         """Read only the original signed A041 envelope and exact response bytes."""
         ...
 
-    def commit_receipt(self, accepted: Acceptance, receipt: a041.Correlation, *,
+    def commit_receipt(self, accepted: Acceptance, receipt: reply_correlation.Correlation, *,
                        deadline_ms: int, cancelled: Callable[[], bool]) -> bool:
         """Persist first evidence once under current ownership; refuse any replay."""
         ...
@@ -182,9 +182,9 @@ class _Personal:
                 self.target, authorized=consent, request_id=request.request_id,
                 input_digest=request.input_digest, timeout_ms=remaining,
             )
-        except a039.CalibrationTimeout:
+        except browser_calibration.CalibrationTimeout:
             raise TimeoutError from None
-        except a039.CalibrationDenied:
+        except browser_calibration.CalibrationDenied:
             return False
         return True
 
@@ -225,7 +225,7 @@ class _Personal:
         target = {key: getattr(request.session, key) for key in
                   ("profile_id", "chat_key", "window_id", "plugin_id", "session_id", "address")}
         target["sent_message_id"] = accepted.sent_message_id
-        receipt = a041.correlate_response(
+        receipt = reply_correlation.correlate_response(
             reference, envelope, target=target, body=body, verify=self.verify,
             now_ms=_check(deadline_ms, cancelled), deadline_ms=deadline_ms,
             max_bytes=LIMIT, authorized=current, draft_clear=current,
@@ -251,17 +251,17 @@ class _Personal:
         return Reply(request, content)
 
 
-def create_personal_bridge(*, token: str, session: Session, target: a039.BrowserTarget,
-                           coordinator: DirectCoordinator, observer: a039.ReadOnlyBrowser,
+def create_personal_bridge(*, token: str, session: Session, target: browser_calibration.BrowserTarget,
+                           coordinator: DirectCoordinator, observer: browser_calibration.ReadOnlyBrowser,
                            claim_observation: Callable[[str], bool],
                            verify_observation: Callable[[bytes, bytes], bool],
-                           verify_response: a041.ResponseVerifier, journal=None):
+                           verify_response: reply_correlation.ResponseVerifier, journal=None):
     """Bind a direct session to an exact target. Optional journal: dedicated
     file-backed SQLite connection, isolation_level=None, timeout=0. The host
     owns its lifetime and must reopen the same protected file on restart.
     """
     pinned = ("profile_id", "origin", "window_id", "chat_key", "plugin_id", "address")
-    if (type(session) is not Session or type(target) is not a039.BrowserTarget
+    if (type(session) is not Session or type(target) is not browser_calibration.BrowserTarget
             or type(token) is not str or TOKEN.fullmatch(token) is None
             or not all(map(callable, (verify_response, verify_observation, claim_observation)))
             or not callable(getattr(observer, "observe", None))
@@ -274,7 +274,7 @@ def create_personal_bridge(*, token: str, session: Session, target: a039.Browser
         raise ValueError("personal binding is incomplete or inconsistent")
 
     def make_calibrator(clock):
-        return a039.BrowserCalibrator(
+        return browser_calibration.BrowserCalibrator(
             observer, verify=verify_observation, claim_once=claim_observation, clock_ms=clock,
         )
 

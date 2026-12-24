@@ -33,7 +33,7 @@ class ColdBoundary(unittest.TestCase):
                                                        return_value=(7,)))
         self.enterContext(patch.object(live, "_connect", side_effect=connect))
         self.enterContext(patch.object(live, "_validate", return_value="task"))
-        self.enterContext(patch.object(live.a014, "history", return_value=("CREATED",)))
+        self.enterContext(patch.object(live.task_journal, "history", return_value=("CREATED",)))
         self.cold = self.enterContext(patch.object(live, "_cold"))
         self.check = self.enterContext(patch.object(runner, "_check",
                                                     return_value=controller.Review("PASS")))
@@ -156,7 +156,7 @@ class ColdIntegration(unittest.TestCase):
             with closing(sqlite3.connect(self.p.auto)) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 task, = db.execute("SELECT task_id FROM tasks").fetchone()
-                live.a017.claim(db, task, "fixture", "dot3", "pilot15h", live._millis(), 30000)
+                live.task_ownership.claim(db, task, "fixture", "dot3", "pilot15h", live._millis(), 30000)
             return 1
 
         self.p.ui.log.get_child_count = changed

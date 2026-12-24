@@ -7,7 +7,7 @@ if __package__:
 else:
     from test_hermes_tools import CATALOG, Frames, MemoryAuthority, call, turn
 
-from autopilot import a049, a050, a051
+from autopilot import tool_schemas, tool_stream, tool_rounds
 from autopilot.hermes_tools import HermesTools
 
 
@@ -27,7 +27,7 @@ class CoordinatorRounds(unittest.TestCase):
         history = session.history
         events = self.host.events.copy()
         frames = Frames()  # The first fragment identifies the old call "stream".
-        with self.assertRaises(a050.StreamError):
+        with self.assertRaises(tool_stream.StreamError):
             session.step_stream(frames, response_id="response")
         self.assertEqual(frames.reads, 1)
         self.assertEqual((session.history, self.host.events), (history, events))
@@ -38,7 +38,7 @@ class CoordinatorRounds(unittest.TestCase):
         session = HermesTools(enabled=True, **self.options)
         original = session.step_stream(Frames(), response_id="response")
         events = self.host.events.copy()
-        with self.assertRaises(a051.RoundConflict):
+        with self.assertRaises(tool_rounds.RoundConflict):
             session.step(turn(call("fresh"), call("stream")))
         self.assertEqual((session.history, self.host.events), (original, events))
 
@@ -60,13 +60,13 @@ class CoordinatorRounds(unittest.TestCase):
 
     def test_strict_opt_in_and_new_round_approval(self):
         for value in (False, 1, "true", None):
-            with self.assertRaises(a049.ToolRefused):
+            with self.assertRaises(tool_schemas.ToolRefused):
                 HermesTools(enabled=value, **self.options)
         self.assertEqual(self.host.events, [])
         session = HermesTools(enabled=True, **self.options)
         first = session.step(turn(call("permitted")))
         self.host.granted = False
-        with self.assertRaises(a051.RoundRefused):
+        with self.assertRaises(tool_rounds.RoundRefused):
             session.step_stream(Frames(), response_id="response")
         self.assertEqual(session.history, first)
         self.assertEqual(self.host.events.count("authorize"), 2)

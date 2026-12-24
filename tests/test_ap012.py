@@ -6,8 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from autopilot.a009 import ContractError
-from autopilot.a012 import DDL, SCHEMA_VERSION, connect, create_schema
+from autopilot.contracts import ContractError
+from autopilot.db_schema import DDL, SCHEMA_VERSION, connect, create_schema
 
 
 # Independent contract fixture: column order, constrained values, and all NULLs
@@ -113,7 +113,7 @@ class SchemaTests(unittest.TestCase):
                 self.addCleanup(raw.close)
                 raw.execute(f"PRAGMA {pragma} = {bad}")
                 raw.ignore_statement = f"PRAGMA {pragma} = {wanted}"
-                with patch("autopilot.a012.sqlite3.connect", return_value=raw):
+                with patch("autopilot.db_schema.sqlite3.connect", return_value=raw):
                     with self.assertRaisesRegex(ContractError, pragma.split(".")[-1]):
                         connect(self.path)
                 with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed"):
@@ -131,7 +131,7 @@ class SchemaTests(unittest.TestCase):
                     raw.execute(f"PRAGMA journal_mode = {mode}").fetchone()[0], mode
                 )
                 self.assertEqual(version(raw), 1)
-                with patch("autopilot.a012.sqlite3.connect", return_value=raw):
+                with patch("autopilot.db_schema.sqlite3.connect", return_value=raw):
                     with self.assertRaisesRegex(ContractError, "journal_mode"):
                         connect(self.path)
                 with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed"):

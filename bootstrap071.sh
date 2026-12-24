@@ -65,6 +65,7 @@ PREFIX = 'dot-sandbox-v' + VERSION
 ARCHIVE = PREFIX + '-source.tar.gz'
 BASE = 'https://github.com/persik-77/dot-sandbox/releases/download/v' + VERSION + '/'
 LIMIT = 128 * 1024**2
+# Paths inside the published VERSION archive. Update both together at the next release.
 REQUIRED = {'dot-sandbox', 'dot.py', 'VERSION', 'setup071.py', 'setup071_common.py',
             'provider061/setup071.py', 'provider061/setup071_runtime.py', 'provider061/manage.py',
             'provider061/server.py', 'provider061/requirements.txt', 'autopilot/setup071.py',

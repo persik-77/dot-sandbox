@@ -7,8 +7,8 @@ import json
 from types import MappingProxyType
 import unittest
 
-from autopilot.a009 import ContractError, canonical_json, digest
-from autopilot.a025 import (
+from autopilot.contracts import ContractError, canonical_json, digest
+from autopilot.plan_format import (
     PLAN_VERSION, PlanDependencyError, PlanError, PlanFormatError,
     parse_plan, plan_digest, serialize_plan, validate_plan,
 )

@@ -10,8 +10,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-from autopilot import a012, a014, a015, a017, a020, a032, a035, release
-from autopilot.a009 import CheckStatus, State, canonical_json, digest
+from autopilot import db_schema, task_journal, stage_attempts, task_ownership, state_location, workspace_tree, task_queue, release
+from autopilot.contracts import CheckStatus, State, canonical_json, digest
 from autopilot.runtime46 import Meter, Supervisor
 from autopilot.verify46 import Applied, Receipt, Snapshot, Verifier, validate_export
 
@@ -25,32 +25,32 @@ class LocalCycle(unittest.TestCase):
         self.enterContext(patch.dict(sys.modules, {"autopilot.hermes_tools": None, "hermes": None}))
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT)))
         self.state = self.home / "state"
-        self.path = a020.state_path(self.state)
+        self.path = state_location.state_path(self.state)
         self.goals = {}
-        self.queue = a035.TaskQueue("demo", "offline")
+        self.queue = task_queue.TaskQueue("demo", "offline")
         for value in ("green", "blue"):
             goal = f"Set the synthetic color in color.txt to {value}."
             row = release.command("start", state_root=self.state, project="demo", goal=goal)
             self.assertEqual((row["state"], row["route"]), ("CREATED", "direct"))
             self.goals[row["task_id"]] = (goal, value)
-            self.queue = a035.enqueue(self.queue, row["task_id"])
-        self.db = self.enterContext(closing(a012.connect(self.path)))
+            self.queue = task_queue.enqueue(self.queue, row["task_id"])
+        self.db = self.enterContext(closing(db_schema.connect(self.path)))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM requests").fetchone()[0], 0)
 
     def deliver(self, *, wrong_goal=False, legacy=False):
-        selected = a035.select_next(self.queue)
+        selected = task_queue.select_next(self.queue)
         tid = self.tid = selected.task_id
         goal, value = self.goals[tid]
         self.goal_file = self.path.parent / "goals" / (tid + ".txt")
         self.assertEqual(self.goal_file.read_text(encoding="utf-8"), goal)
         stamp = now()
-        with a014.transaction(self.db):
-            owner = a017.claim(self.db, tid, "local-test", "chat", "copy", stamp, 60_000)
-            version = a014.transition_locked(self.db, owner, 0, State.ANALYZING, {}, stamp)
-        self.queue = a035.reserve_next(self.queue, selected, allowed=True)
+        with task_journal.transaction(self.db):
+            owner = task_ownership.claim(self.db, tid, "local-test", "chat", "copy", stamp, 60_000)
+            version = task_journal.transition_locked(self.db, owner, 0, State.ANALYZING, {}, stamp)
+        self.queue = task_queue.reserve_next(self.queue, selected, allowed=True)
         for target, facts in ((State.PLANNING, {}), (State.PREPARING, {"approval_required": False})):
-            version = a014.transition(self.db, owner, version, target, facts, stamp)
-            self.queue = a035.advance_task(self.queue, self.queue.head, target, facts)
+            version = task_journal.transition(self.db, owner, version, target, facts, stamp)
+            self.queue = task_queue.advance_task(self.queue, self.queue.head, target, facts)
         stage = dict(stage_id="set", goal=goal, dependencies=[], allowed_paths=["color.txt"],
                      expected_results=["changes.patch"], required_checks=["color"],
                      completion_criteria=["matches"], approval_required=False, max_attempts=1)
@@ -60,13 +60,13 @@ class LocalCycle(unittest.TestCase):
                     plan_digest=plan, stage_digest=digest(stage))
         if legacy:
             del prep["goal_digest"]  # A015 also supports preparation without this extra pin.
-        with a014.transaction(self.db):
+        with task_journal.transaction(self.db):
             self.db.execute("INSERT INTO stages VALUES(?,?,?)", (tid, "set", canonical_json(stage)))
-            aid = a015.begin_attempt(self.db, tid, "set", prep, stamp)
-            a014.append_event(self.db, tid, "ATTEMPT_OPENED", {"attempt_id": aid}, stamp)
+            aid = stage_attempts.begin_attempt(self.db, tid, "set", prep, stamp)
+            task_journal.append_event(self.db, tid, "ATTEMPT_OPENED", {"attempt_id": aid}, stamp)
         baseline = b"red\n"
         expected = (value + "\n").encode()
-        work = a032.prepare_workspace(
+        work = workspace_tree.prepare_workspace(
             task_id=tid, stage_id="set", attempt_id=aid, source_commit="d"*40, expected_commit="d"*40,
             blobs=[("color.txt", baseline, False)], workspace_bytes=4096, editable=("color.txt",),
             baseline_files={"color.txt": {"sha256": sha256(baseline).hexdigest(), "executable": False}},
@@ -75,7 +75,7 @@ class LocalCycle(unittest.TestCase):
         version, ref = Supervisor(self.db, owner, version).reserve_prepared(
             digest(prep), Meter(10, 8192, 4096), binding_digest=digest(dict(prep, attempt_id=aid)),
             now_ms=stamp, available=True)
-        self.queue = a035.advance_task(self.queue, self.queue.head, State.RUNNING,
+        self.queue = task_queue.advance_task(self.queue, self.queue.head, State.RUNNING,
                                         {"approval_required": False})
         # Only inert bytes. The executor receipt is not a test result.
         body = (b"diff --git a/color.txt b/color.txt\n--- a/color.txt\n+++ b/color.txt\n"
@@ -84,10 +84,10 @@ class LocalCycle(unittest.TestCase):
         stopped = dict(writers_stopped=True, frozen=True)
         version = Supervisor(self.db, owner, version).reconcile(
             ack, Meter(1, len(body), 32), now_ms=now(), available=True, **stopped)
-        self.queue = a035.advance_task(self.queue, self.queue.head, State.VERIFYING, stopped)
+        self.queue = task_queue.advance_task(self.queue, self.queue.head, State.VERIFYING, stopped)
         self.sup = Supervisor(self.db, owner, version)
         self.assertEqual(version, self.queue.head.version)
-        self.assertIsNone(a035.select_next(self.queue))
+        self.assertIsNone(task_queue.select_next(self.queue))
         store = self.home / tid
         store.mkdir(mode=0o700)
         info = store.stat()
@@ -125,14 +125,14 @@ class LocalCycle(unittest.TestCase):
         return release.review_attempt(self.sup, self.output, binding=self.binding, now_ms=now())
 
     def no_handoff(self):
-        before = a014.history(self.db, self.tid)
+        before = task_journal.history(self.db, self.tid)
         self.assertEqual(release.validated_report(self.output, binding=self.binding)["status"], "PASSED")
         with self.assertRaises(release.ReleaseError) as err:
             self.review()
         self.assertEqual(err.exception.code, "conflict")
         self.assertNotIn(str(self.home), str(err.exception))
-        self.assertEqual(a014.history(self.db, self.tid), before)
-        self.assertIsNone(a035.select_next(self.queue))
+        self.assertEqual(task_journal.history(self.db, self.tid), before)
+        self.assertIsNone(task_queue.select_next(self.queue))
         self.assertEqual([row["state"] for row in release.command("status", state_root=self.state)["tasks"]],
                          ["VERIFYING", "CREATED"])
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM requests").fetchone()[0], 1)
@@ -160,12 +160,12 @@ class LocalCycle(unittest.TestCase):
 
     def test_direct_cycle_requires_verified_handoff_before_second_task(self):
         completed = []
-        while a035.select_next(self.queue) is not None:
+        while task_queue.select_next(self.queue) is not None:
             self.deliver(legacy=bool(completed))
             result = self.review()
             self.assertEqual((result["status"], result["task_id"]), ("PASSED", self.tid))
             self.assertEqual(self.sup.inspect(now_ms=now())["state"], "VERIFYING")
-            self.assertIsNone(a035.select_next(self.queue))
+            self.assertIsNone(task_queue.select_next(self.queue))
             # The test is the trusted coordinator of exactly one synthetic stage.
             # review_attempt is read-only. Commit the fenced transition separately.
             record = validate_export(self.output, binding=self.binding)
@@ -176,13 +176,13 @@ class LocalCycle(unittest.TestCase):
                          replay_passed=record["replay_passed"], artifacts_valid=True,
                          all_stages_done=True, required_checks=["color"],
                          results={k: CheckStatus(v) for k, v in record["results"].items()})
-            queued = a035.advance_task(self.queue, self.queue.head, State.COMPLETED, facts)
-            with a014.transaction(self.db):
+            queued = task_queue.advance_task(self.queue, self.queue.head, State.COMPLETED, facts)
+            with task_journal.transaction(self.db):
                 stamp = now()
-                version = a014.transition_locked(self.db, self.sup.fence, self.sup.version,
+                version = task_journal.transition_locked(self.db, self.sup.fence, self.sup.version,
                                                   State.COMPLETED, facts, stamp)
-                a015.finish_attempt(self.db, self.binding.attempt_id, "SUCCEEDED", stamp)
-                a017.release(self.db, self.sup.fence, stamp)
+                stage_attempts.finish_attempt(self.db, self.binding.attempt_id, "SUCCEEDED", stamp)
+                task_ownership.release(self.db, self.sup.fence, stamp)
             self.assertEqual(version, queued.entries[len(completed)].version)
             self.queue = queued
             completed.append(self.tid)

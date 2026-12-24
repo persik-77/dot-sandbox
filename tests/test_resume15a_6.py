@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from autopilot import a052, cli46, release
+from autopilot import permission_gate, commands, release
 
 
 class LocalInterface(unittest.TestCase):
@@ -26,7 +26,7 @@ class LocalInterface(unittest.TestCase):
     def invoke(self, *args, expected):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = cli46.main([*args, "--json"])
+            code = commands.main([*args, "--json"])
         self.assertEqual(err.getvalue(), "")
         self.assertEqual(code, expected)
         self.assertNotIn("private note", out.getvalue())
@@ -125,20 +125,20 @@ class ToolResultBoundary(unittest.TestCase):
                 events = []
                 def dispatch(request, decision):
                     events.append(request.call_id)
-                    return a052.Receipt(request.digest, "OK", payload)
+                    return permission_gate.Receipt(request.digest, "OK", payload)
                 port = SimpleNamespace(
                     reserve_once=lambda request: True,
-                    review=lambda request: a052.Decision(request.digest, True, True, b"fixture"),
+                    review=lambda request: permission_gate.Decision(request.digest, True, True, b"fixture"),
                     verify_signature=lambda request, decision: True, dispatch_once=dispatch,
                 )
-                gate = a052.HermesGate(port, **bound, enabled=True)
+                gate = permission_gate.HermesGate(port, **bound, enabled=True)
                 item = {"type": "function", "id": "request1",
                         "function": {"name": "read_fixture", "arguments": "{}"}}
                 if len(payload) == 32768:
                     self.assertEqual(gate.submit(item, **bound).content, payload)
                 else:
-                    with self.assertRaises(a052.OutcomeUnknown):
+                    with self.assertRaises(permission_gate.OutcomeUnknown):
                         gate.submit(item, **bound)
-                with self.assertRaises(a052.Replay):
+                with self.assertRaises(permission_gate.Replay):
                     gate.submit(item, **bound)
                 self.assertEqual(events, ["request1"])

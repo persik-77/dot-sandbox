@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 from uuid import RFC_4122, UUID
 
-from autopilot.a009 import (
+from autopilot.contracts import (
     Binding, CheckStatus, ConflictError, ContractError, Event, Fence,
     PolicyError, State, canonical_json, digest, new_id,
 )
@@ -526,7 +526,7 @@ class EncodingTests(unittest.TestCase):
 
     def test_work_budget_charges_each_element_of_a_mapping_view(self):
         document = _CountedWideMapping()
-        with patch("autopilot.a009._SNAPSHOT_STEP_LIMIT", 40):
+        with patch("autopilot.contracts._SNAPSHOT_STEP_LIMIT", 40):
             with self.assertRaisesRegex(ContractError, "JSON snapshot work limit exceeded"):
                 canonical_json(document)
         self.assertGreater(document.yielded, 0)
@@ -675,7 +675,7 @@ class LegacyBuiltinSnapshotTests(unittest.TestCase):
         for limit in (17, 16):
             with self.subTest(limit=limit):
                 wrapped, _, reads = _counted_chain(1)
-                with patch("autopilot.a009._SNAPSHOT_STEP_LIMIT", limit):
+                with patch("autopilot.contracts._SNAPSHOT_STEP_LIMIT", limit):
                     self.assertEqual(canonical_json({"samples": [0] * 24}),
                                      self._samples_wire(24))
                     if limit == 17:

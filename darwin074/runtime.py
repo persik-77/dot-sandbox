@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 from darwin074 import launchd, proc
-from setup071_common import Problem, atomic, consent, private_bytes
+from host_setup.common import Problem, atomic, consent, private_bytes
 
 
 def identity(pid):

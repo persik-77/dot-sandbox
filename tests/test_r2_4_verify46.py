@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from autopilot.a032 import prepare_workspace
+from autopilot.workspace_tree import prepare_workspace
 from autopilot.verify46 import (
     Applied, Snapshot, VerificationError, Verifier, validate_export,
 )
