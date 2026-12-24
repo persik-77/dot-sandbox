@@ -8,7 +8,7 @@ import stat
 import policy
 
 from . import VMError, transfer
-from .guest import task_id
+from .guest import STATE, task_id
 from .setup import PYTHON
 from .tasks import selected
 
@@ -117,7 +117,9 @@ def mcp_serve(guest, target):
     try:
         data = json.loads((Path(target) / MARKER).read_text(encoding='utf-8'))
         base, trusted = _home(guest, 'mcp', task_id(data['id'])), data['source']
-        task_id(trusted.rpartition('/')[2])
+        if not trusted.startswith(STATE + '/src/'):
+            raise KeyError
+        task_id(trusted.removeprefix(STATE + '/src/'))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise VMError('bad_task', 'This folder is not an MCP task created by this tool') from None
     return guest.attach(['python3', '-ISB', trusted + '/native_mcp074/serve.py', '--state', base + '/copy/state',
