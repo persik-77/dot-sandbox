@@ -16,6 +16,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Prepare isolated Linux test dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in base python-tests typescript; do
+            docker build --target "$target" -t "dot-native-test:$target" .
+          done
+          image_id() { docker image inspect --format '{{.Id}}' "dot-native-test:$1"; }
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' \
+            https://github.com/openai/tunnel-client/releases/download/v0.0.23/tunnel-client-v0.0.23-linux-amd64.zip \
+            -o "$RUNNER_TEMP/tunnel.zip"
+          (cd "$RUNNER_TEMP" && printf '%s  tunnel.zip\n' efec9415c4a565f569d93cb535782428bf53d0ec9566afbb80a352e8525c192f | sha256sum -c -)
+          unzip -p "$RUNNER_TEMP/tunnel.zip" tunnel-client > "$RUNNER_TEMP/tunnel-client"
+          chmod 700 "$RUNNER_TEMP/tunnel-client"
+          "$RUNNER_TEMP/tunnel-client" --version
+          {
+            echo "DOT_TEST_EXEC_IMAGE=$(image_id base)"
+            echo "DOT_TEST_PYTEST_IMAGE=$(image_id python-tests)"
+            echo "DOT_TEST_IMAGE=$(image_id typescript)"
+            echo "DOT_TEST_TUNNEL_CLIENT=$RUNNER_TEMP/tunnel-client"
+          } >> "$GITHUB_ENV"
       - name: Run applicable native suite, reject missing tests and skips
         shell: python
         run: |
