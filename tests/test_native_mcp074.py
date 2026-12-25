@@ -96,6 +96,32 @@ class Wire(unittest.TestCase):
         self.assertEqual(request('other', 4)['error']['code'], -32601)
         self.assertEqual(request('ping', 'hello')['result'], {})
 
+    def test_self_contained_requests(self):
+        """MCP 2026-07-28 has no initialize. The first request can already be a tool call."""
+        key = 'io.modelcontextprotocol/'
+        meta = {key + 'protocolVersion': '2026-07-28', key + 'clientCapabilities': {},
+                key + 'clientInfo': dict(name='openai-mcp', version='1')}
+        self.launch()
+        def request(method, meta=meta, ident=1, **params):
+            return self.raw(dict(jsonrpc='2.0', method=method, id=ident, params=dict(params, _meta=meta)))
+        first = request('tools/call', name='read_file', arguments=dict(path='sums.py'))['result']
+        self.assertEqual((first['structuredContent']['content'], first['resultType']), (SOURCE, 'complete'))
+        self.assertEqual(request('server/discover')['result']['supportedVersions'], ['2026-07-28'])
+        listed = request('tools/list')['result']
+        self.assertEqual((listed['ttlMs'], listed['cacheScope']), (0, 'private'))
+        refused = request('tools/list', meta | {key + 'protocolVersion': '2099-01-01'})['error']
+        self.assertEqual((refused['code'], refused['data']['supported']), (-32022, ['2026-07-28']))
+        for bad in ({key + 'protocolVersion': 1}, {key + 'clientCapabilities': None}, {key + 'clientInfo': 'x'}):
+            self.assertEqual(request('tools/list', meta | bad)['error']['code'], -32602)
+        self.assertEqual(request('tools/call', {key + 'protocolVersion': '2026-07-28'},
+                                 name='read_file', arguments=dict(path='sums.py'))['error']['code'], -32602)
+        for method in ('initialize', 'ping', 'resources/list'):
+            self.assertEqual(request(method)['error']['code'], -32601)
+        # It never opens the door for a client of the older protocol.
+        for ident, method in enumerate(('tools/list', 'server/discover', 'tools/call')):
+            self.assertEqual(request(method, {}, f'old-{ident}')['error']['message'], 'Invalid lifecycle')
+        self.assertEqual(self.c.send('initialize', INIT)['protocolVersion'], '2025-11-25')
+
     def test_scoped_copy(self):
         c = self.ready(editable=['sums.py'])
         self.assertEqual(c.tool('list_files', {})['files'], ['sums.py'])

@@ -1,8 +1,9 @@
 """Verify the relationship between the frozen trees and the exact patch bytes.
 
 This is deliberately *not* a general Git implementation. Only same-path
-UTF-8 text edits and ordinary file creations are supported. Refuse aliases,
-links, renames, deletions, binary/mode changes and unknown metadata. In
+UTF-8 text edits, ordinary file creations and explicitly expected deletions
+are supported. Refuse aliases, links, renames, binary/mode changes and unknown
+metadata. A stage export (patch_paths) still refuses deletions. In
 addition to this local check, a trusted, isolated replay port must independently
 return the very same tree from only the baseline and patch.
 """
@@ -99,19 +100,27 @@ def _blob_id(data, width):
     return state.hexdigest().encode()
 
 
-def _file_headers(stream, path):
+def _file_headers(stream, path, *, deleted=None, empty=False):
+    """Read one file header. deleted is the exact mode of an expected deletion."""
     line = stream.readline()
     created = line == b"new file mode 100644\n"
     if created:
+        line = stream.readline()
+    elif deleted:
+        require(line == b"deleted file mode " + deleted + b"\n", "invalid deletion mode")
         line = stream.readline()
     index = None
     if line.startswith(b"index "):
         index = _INDEX.fullmatch(line)
         require(index, "invalid index metadata")
+        if empty:
+            return created, index
         line = stream.readline()
+    require(not empty, "missing index metadata")
     name = b"/dev/null" if created else b"a/" + path.encode()
     require(line == b"--- " + name + b"\n"
-            and stream.readline() == b"+++ b/" + path.encode() + b"\n", "invalid file header")
+            and stream.readline() == (b"+++ /dev/null\n" if deleted else b"+++ b/" + path.encode() + b"\n"),
+            "invalid file header")
     return created, index
 
 
@@ -199,14 +208,18 @@ def verify_patch(patch, changed, *, source_commit):
         require(header in expected, "unapproved or duplicate patch path")
         path = expected.pop(header)
         before, body = changed[path]
-        created, index = _file_headers(stream, path)
+        mode = b"100755" if before and before[1] else b"100644"
+        # Git writes no hunks when it creates or deletes an empty file.
+        empty = (before is None and body == b"") or (body is None and before[0] == b"")
+        created, index = _file_headers(stream, path, deleted=mode if body is None else None, empty=empty)
         require(created == (before is None), "invalid creation mode")
         if index:
-            mode = b"100755" if before and before[1] else b"100644"
             require(index[3] in (None, mode), "invalid index metadata")
             width = len(source_commit)
             old_id = _blob_id(before[0], width) if before else b"0" * width
-            require(old_id.startswith(index[1]) and _blob_id(body, width).startswith(index[2]),
+            new_id = b"0" * width if body is None else _blob_id(body, width)
+            require(old_id.startswith(index[1]) and new_id.startswith(index[2]),
                     "index differs from actual blobs")
-        header = _hunks(stream, BytesIO(before[0] if before else b""), BytesIO(body))
+        header = stream.readline() if empty else _hunks(
+            stream, BytesIO(before[0] if before else b""), BytesIO(body or b""))
     require(not expected, "missing patch path")

@@ -109,7 +109,7 @@ class OfflineUpdate(unittest.TestCase):
                                       timeout=20)
             show = cli("--version")
             self.assertEqual(show.returncode, 0, show.stderr)
-            self.assertEqual(show.stdout.strip(), "Dot Sandbox 0.8.0")
+            self.assertEqual(show.stdout.strip(), "Dot Sandbox 0.9.0")
             profiles = cli("env", "list")
             self.assertEqual(profiles.returncode, 0, profiles.stderr)
             self.assertTrue(json.loads(profiles.stdout))

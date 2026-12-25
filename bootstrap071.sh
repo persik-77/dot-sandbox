@@ -5,7 +5,7 @@
 set -eu
 umask 077
 bootstrap() {
-    printf '%s\n' 'Dot Sandbox 0.8.0' 'What would you like to set up?' '' \
+    printf '%s\n' 'Dot Sandbox 0.9.0' 'What would you like to set up?' '' \
         '[1] Dot Provider' '[2] Dot Sandbox + MCP' '[3] Autopilot' '[4] All components' '[5] Check system requirements'
     printf '> '
     IFS= read -r choice
@@ -60,7 +60,7 @@ import tarfile
 import tempfile
 import urllib.request
 
-VERSION = '0.8.0'
+VERSION = '0.9.0'
 PREFIX = 'dot-sandbox-v' + VERSION
 ARCHIVE = PREFIX + '-source.tar.gz'
 BASE = 'https://github.com/persik-77/dot-sandbox/releases/download/v' + VERSION + '/'
@@ -143,7 +143,7 @@ def verify(work, pem, pin, sums, signature):
         match = re.fullmatch(r'([a-f0-9]{64}) [ *](?:\./)?([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)', line)
         require(match and match[2] not in entries, 'Malformed or ambiguous SHA256SUMS.')
         entries[match[2]] = match[1]
-    require(ARCHIVE in entries, 'Full source archive not signed for 0.8.0.')
+    require(ARCHIVE in entries, 'Full source archive not signed for 0.9.0.')
     return entries[ARCHIVE]
 
 

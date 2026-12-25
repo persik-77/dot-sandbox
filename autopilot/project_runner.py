@@ -9,6 +9,7 @@ import subprocess as sp
 import sys
 import tempfile
 import time
+from contextlib import nullcontext
 
 import core
 import policy
@@ -126,7 +127,8 @@ def configure(raw, config_path, state_root, profile, mode):
     plan: dict = json.loads(raw.decode(), object_pairs_hook=_unique)
     required = {'source', 'image', 'files', 'editable', 'executor', 'checks'}
     require(type(plan) is dict and required <= plan.keys() <= required | {
-        'create', 'prepare', 'build', 'attempts', 'timeout', 'regression', 'display_hash', 'source_kind'})
+        'create', 'prepare', 'build', 'attempts', 'timeout', 'regression', 'display_hash', 'source_kind', 'trusted',
+        'delete', 'tests'})
     require(plan.get('source_kind', 'git') in ('git', 'folder'))
     require(mode in ('Standard', 'Custom'))
     repo = Path(plan['source'])
@@ -138,11 +140,19 @@ def configure(raw, config_path, state_root, profile, mode):
         workspace_tree._names(plan[key], scope=True)
         for path in plan[key]:
             policy.scan_file(path, b'')
-    require(set(plan['editable']) <= set(plan['files']) and (plan['editable'] or plan['create']))
+    for key in ('delete', 'tests'):
+        if key in plan:
+            workspace_tree._names(plan[key], scope=True)
+    removable, tests = plan.get('delete', []), plan.get('tests', [])
+    require(set(plan['editable']) <= set(plan['files']) and set(removable) <= set(plan['files'])
+            and (plan['editable'] or plan['create'] or removable))
+    require(set(tests) <= set(plan['editable'] + plan['create']) and (not tests or 'trusted' in plan))
     require(not set(plan['files']).intersection(plan['create']))
     workspace_tree._check_tree(tuple(plan['files'] + plan['create']), ())
     direct = plan['executor'] == 'direct'
-    if direct:
+    if plan['executor'] == 'mcp':
+        require('trusted' in plan and 'display_hash' not in plan)
+    elif direct:
         require(re.fullmatch('[a-f0-9]{64}', plan['display_hash']))
     else:
         require('display_hash' not in plan)
@@ -156,8 +166,11 @@ def configure(raw, config_path, state_root, profile, mode):
     for check in plan['checks']:
         if not isinstance(check, dict):
             raise ValueError('Expected a check')
-        require({'id', 'argv', 'stdout'} <= check.keys() <= {'id', 'argv', 'stdout', 'failure'})
-        _argv(check['argv'])
+        if 'profile' in check:
+            require(check.keys() == {'id', 'profile'} and check['profile'] in job_container.PROFILES)
+        else:
+            require({'id', 'argv', 'stdout'} <= check.keys() <= {'id', 'argv', 'stdout', 'failure'})
+            _argv(check['argv'])
         name = core.name(check['id'])
         require(name not in ids)
         ids.add(name)
@@ -169,21 +182,40 @@ def configure(raw, config_path, state_root, profile, mode):
         require(type(plan.setdefault(name, limit)) is int and 1 <= plan[name] <= limit)
     require(type(plan.setdefault('regression', False)) is bool)
     policy.scan(json.dumps(plan, ensure_ascii=False).encode())
-    for value in ([] if direct else [plan['executor']]) + plan['prepare'] + plan['build'] + [
-            x['argv'] for x in plan['checks'] if isinstance(x, dict)]:
+    for value in ([] if type(plan['executor']) is str else [plan['executor']]) + plan['prepare'] + plan['build'] + [
+            x['argv'] for x in plan['checks'] if isinstance(x, dict) and 'argv' in x]:
         for arg in value:
             policy.scan(arg.encode())
     commit, tree = _snapshot(plan)
+    if 'trusted' in plan:
+        plan['trusted'] = _grants().bind(plan, tree)
     return dict(plan, commit=commit, baseline=_patch.fingerprint(tree))
 
 
+def _grants():
+    # The registry ships only with the full source.
+    from sandbox_next import project_grant
+    return project_grant
+
+
+def _manual(plan):
+    """Work that the offline queue must not start on its own."""
+    return plan['executor'] in ('direct', 'mcp')
+
+
+def _pin(plan):
+    pinned = {'plan_digest': digest(plan), 'direct': _manual(plan)}
+    return dict(pinned, session='mcp') if plan['executor'] == 'mcp' else pinned
+
+
 def pin(db, directory, tid, plan, fence):
+    if 'trusted' in plan and 'operator' not in plan:
+        _grants().claim(plan, tid)
     core.atomic_json(core.private(directory/'plans')/(tid+'.json'), plan)
     with task_journal.transaction(db):
         now = release._clock()
         task_ownership.assert_fence(db, fence, now)
-        task_journal.append_event(db, tid, 'PROJECT_PIN', {'plan_digest': digest(plan),
-                           'direct': plan['executor']=='direct'}, now)
+        task_journal.append_event(db, tid, 'PROJECT_PIN', _pin(plan), now)
 
 
 def _load(directory, tid, events):
@@ -192,7 +224,7 @@ def _load(directory, tid, events):
     release._private_directory(directory/'plans')
     plan = json.loads(core.bounded_read(directory/'plans'/(tid+'.json'), 131072,
                                         owner=os.getuid(), private_file=True))
-    require(pins == [{'plan_digest': digest(plan), 'direct': plan['executor']=='direct'}])
+    require(pins == [_pin(plan)])
     return plan
 
 
@@ -202,23 +234,33 @@ def _original(plan, deadline=None):
     return tree
 
 
-def _replay(plan, original, candidate, deadline=None):
+def _changes(plan, original, candidate, start=None):
+    """Return every path that differs from the source. A task may change only its own scope."""
+    old, new, base = ({p: (body, mode) for p, body, mode in tree}
+                      for tree in (original, candidate, start or original))
+    changed = {}
+    for path in sorted(old.keys() | new.keys() | base.keys()):
+        now = new.get(path)
+        if now != base.get(path):
+            if now is None:
+                require(path in plan.get('delete', ()))
+            elif path in base:
+                require(path in plan['editable'] + plan['create'] and base[path][1] == now[1])
+            else:
+                require(path in plan['create'] and not now[1])
+        if now != old.get(path):
+            changed[path] = (old.get(path), now and now[0])
+    require(changed)
+    return changed
+
+
+def _replay(plan, original, candidate, deadline=None, start=None):
     def git(*args, **kwargs):
         return _git(*args, deadline=deadline, **kwargs)
     # No repository hooks, filters, config, symlinks or caller-selected patch metadata.
     old = {p: (body, mode) for p, body, mode in original}
     new = {p: (body, mode) for p, body, mode in candidate}
-    require(old.keys() <= new.keys())
-    changed = {}
-    for path, pair in new.items():
-        if pair == old.get(path):
-            continue
-        if path in old:
-            require(path in plan['editable'] and old[path][1] == pair[1])
-        else:
-            require(path in plan['create'] and not pair[1])
-        changed[path] = (old.get(path), pair[0])
-    require(changed)
+    changed = _changes(plan, original, candidate, start)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)/'replay'
         job_container.materialize(work, original)
@@ -226,6 +268,9 @@ def _replay(plan, original, candidate, deadline=None):
         git(work, 'add', '-f', '--', *old)
         for path in changed:
             dest = work/path
+            if path not in new:
+                dest.unlink()
+                continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(new[path][0])
             dest.chmod(0o755 if new[path][1] else 0o644)
@@ -237,6 +282,7 @@ def _replay(plan, original, candidate, deadline=None):
         job_container.materialize(clean, original)
         git(clean, 'init', '-q', '--template=')
         git(clean, 'apply', '--whitespace=nowarn', '-', data=patch)
+        require(not any(os.path.lexists(clean/p) for p in old.keys() - new.keys()))
         replay = _patch.freeze({p: ((clean/p).read_bytes(), bool((clean/p).stat().st_mode & 0o111)) for p in new})
         require(replay == candidate)
         return patch, replay, sorted(changed)
@@ -299,68 +345,251 @@ def _driver(display_hash):
     return module.Accessible(display_hash)
 
 
-def _run(db, directory, tid, share=False):
-    row = release._row(db, tid)
-    events = task_journal.history(db, tid)
-    state = State(row['state'])
-    version = row['version']
-    attempts = sum(e.kind == 'PROJECT_INTENT' for e in events)
-    pins = [e.payload for e in events if e.kind == 'PROJECT_PIN']
-    require(len(pins)==1 and pins[0]['direct'] is share)
-    if state not in (State.CREATED, State.ANALYZING, State.PLANNING, State.PREPARING,
-                     State.RUNNING, State.VERIFYING):
-        raise ConflictError('Not queued')
+def _public_output(data):
+    """Bounded text for the worker. Anything that looks like a secret is withheld whole."""
+    text = ''.join(c for c in data.decode(errors='replace') if c.isprintable() or c in '\n\t')
+    try:
+        _check_source(text.encode())
+    except ValueError:
+        return '[Output withheld: it looked like it contained a secret.]'
+    return text[-4000:]
 
-    def move(target, event=None, payload=None, **facts):
-        nonlocal version, state
+
+class Job:
+    """One pinned task. The queue and the Native MCP session share every guard and the export path."""
+
+    def __init__(self, db, directory, tid):
+        self.db, self.directory, self.tid = db, directory, tid
+        self.row = release._row(db, tid)
+        self.events = task_journal.history(db, tid)
+        self.state = State(self.row['state'])
+        self.version = self.row['version']
+        self.attempts = sum(e.kind == 'PROJECT_INTENT' for e in self.events)
+        self.phase = 'reconciliation'
+        self.plan: dict = {}
+        self.trusted = False
+        self.guarded: dict = {}
+        self.deadline = 0.0
+        self.log: list = []
+        self.counts: dict = {}
+        self.cancelled = lambda: False
+        self.cleared = True
+
+    def load(self):
+        self.plan = _load(self.directory, self.tid, self.events)
+        self.trusted = 'trusted' in self.plan
+        if self.trusted:
+            self.guarded = dict(guard=self.active, tid=self.tid)
+
+    def move(self, target, event=None, payload=None, **facts):
         # A crash cannot strand a committed lease between this edge and its event.
+        db, tid = self.db, self.tid
         with task_journal.transaction(db):
             now = release._clock()
             fence = task_ownership.claim(db, tid, new_id(), 'local:'+tid, 'queue:'+tid, now, 60000)
-            updated = task_journal.transition_locked(db, fence, version, target, facts, now)
+            updated = task_journal.transition_locked(db, fence, self.version, target, facts, now)
             if event:
                 task_journal.append_event(db, tid, event, payload, now)
             task_ownership.release(db, fence, now)
-        version, state = updated, target
+        self.version, self.state = updated, target
 
-    def active():
-        if release._row(db, tid)['version'] != version:
+    def active(self):
+        if release._row(self.db, self.tid)['version'] != self.version:
             raise ConflictError('Task interrupted')
-        require(time.monotonic() < deadline)
+        require(time.monotonic() < self.deadline and not self.cancelled())
+        if self.trusted:
+            self.allowed()
 
-    def verify(tree, phase):
+    def allowed(self):
+        try:
+            _grants().check(self.plan, self.tid)
+        except Exception:
+            self.phase = 'grant'
+            raise
+
+    def options(self, detail):
+        return dict(self.guarded, detail=detail) if self.trusted else {}
+
+    def clear(self):
+        """Check the grant, then remove leftover containers even if it is no longer valid.
+
+        Return both answers. An unreachable Docker must not hide a refused grant.
+        """
+        try:
+            self.allowed()
+            permitted = True
+        except (ValueError, OSError):
+            permitted = False
+        try:
+            job_container.sweep(self.tid)
+            self.cleared = True
+        except (ValueError, OSError, sp.SubprocessError):
+            self.cleared = False
+        return permitted, self.cleared
+
+    def note(self, action, outcome, **detail):
+        if self.trusted:
+            _grants().log(self.plan, self.tid, action, outcome, **detail)
+
+    def isolate(self):
+        """Prove the boundary on this host before any project code runs."""
+        if self.trusted:
+            self.phase = 'isolation'
+            job_container.inspect_host(self.deadline)
+            job_container.probe(self.plan['image'], self.deadline, self.active, self.tid)
+            self.note('isolation', 'VERIFIED', limits=dict(job_container.LIMITS))
+
+    def verify(self, tree, phase, failures=None):
         failed = []
-        for check in plan['checks']:
-            active()
-            passed = job_container.run(plan, tree, deadline, check=check)
-            log.append(f"{phase} {attempts} {check['id']} {'PASSED' if passed else 'FAILED'}\n")
+        for check in self.plan['checks']:
+            self.active()
+            detail: dict = {}
+            began = time.monotonic()
+            try:
+                passed = job_container.run(self.plan, tree, self.deadline, check=check, **self.options(detail))
+            except Exception:
+                if detail.get('oom'):
+                    self.phase = 'limits'
+                raise
+            result = 'PASSED' if passed else 'FAILED'
+            self.log.append(f"{phase} {self.attempts} {check['id']} {result}\n")
+            if 'run' in detail:
+                self.counts[check['id']] = dict(run=detail['run'], skipped=detail['skipped'])
+            self.note('check', result, phase=phase, check=check['id'], attempt=self.attempts,
+                      wall_ms=int((time.monotonic()-began)*1000))
             if not passed:
                 failed.append(check['id'])
+                if failures is not None:
+                    failures[check['id']] = _public_output(detail.get('output', b''))
         return failed
 
-    phase = 'reconciliation'
+    def reproduce(self, start, candidate, failures):
+        """Run the new tests without the fix. They must fail there."""
+        names = set(self.plan.get('tests', ()))
+        if not names:
+            return True
+        tree = {p: (b, m) for p, b, m in start if p not in names}
+        tree.update({p: (b, m) for p, b, m in candidate if p in names})
+        if self.verify(_patch.freeze(tree), 'reproduce'):
+            return True
+        failures['reproduction'] = 'The regression test passes without the fix.'
+        return False
+
+    def finish(self, original, candidate, start, attempt_id, patch, replay, changed):
+        """Verify the replayed patch, recheck every pin and export exactly once."""
+        plan, tid = self.plan, self.tid
+        self.phase = 'verification'
+        require(not self.verify(replay, 'replay'))
+        self.active()
+        require(_original(plan, self.deadline) == original)
+        data = ''.join(self.log).encode()
+        report = dict(task_id=tid, attempt_id=attempt_id, attempts=self.attempts, changed=changed,
+                      plan_digest=digest(plan), candidate_digest=_patch.fingerprint(candidate),
+                      commit=plan['commit'], image=plan['image'], patch_sha256=_sha(patch),
+                      log_sha256=_sha(data), at_ms=release._clock(),
+                      version=(Path(__file__).resolve().parents[1]/'VERSION').read_text().strip())
+        checks = tuple(c['id'] for c in plan['checks'])
+        if self.trusted:
+            report.update(status='PASSED', checks=list(checks), tests=self.counts, grant=_grants().summary(plan),
+                          deleted=sorted({p for p, _, _ in original} - {p for p, _, _ in candidate}),
+                          limits=dict(job_container.LIMITS, timeout_s=plan['timeout'], attempts=plan['attempts']))
+            self.allowed()
+        self.phase = 'export'
+        frozen = dict(writers_stopped=True, frozen=True)
+        with _grants().held(plan, tid) if self.trusted else nullcontext() as registry:
+            _export(self.directory, tid, report, patch, data)
+            # The registry lock is held here, so check the task itself without the grant.
+            if release._row(self.db, tid)['version'] != self.version:
+                raise ConflictError('Task interrupted')
+            require(time.monotonic() < self.deadline and not self.cancelled())
+            if self.trusted:
+                _grants().log(plan, tid, 'export', 'PASSED', db=registry, changed=changed,
+                              patch_sha256=report['patch_sha256'])
+            self.move(State.COMPLETED, 'PROJECT_EXPORTED', {'report_digest': digest(report)},
+                      approval_required=False, review_required=False, cancelled=False, **frozen,
+                      binding_current=True, source_unchanged=True, scope_valid=True, protected_unchanged=True,
+                      suite_valid=True, replay_passed=True, artifacts_valid=True, all_stages_done=True,
+                      required_checks=checks, results=dict.fromkeys(checks, CheckStatus.PASSED))
+
+    def hold(self):
+        # Before the first attempt nothing was handed out, so a lost runtime is not an uncertain result.
+        if (self.trusted and not self.attempts and self.phase in ('reconciliation', 'image', 'isolation', 'verification')
+                and not job_container.reachable()):
+            self.phase = 'runtime'
+        self.move(State.NEEDS_INPUT, 'PROJECT_HOLD', {'attempts': self.attempts, 'phase': self.phase})
+        try:
+            self.note('hold', 'DENIED', reason=self.phase, attempt=self.attempts,
+                      containers_cleared=self.cleared)
+        except ValueError:
+            pass  # The journal already holds the task. An unreadable registry cannot undo that.
+
+    def summary(self):
+        return dict(**release._summary(release._row(self.db, self.tid)), attempts=self.attempts)
+
+
+GRANT_REFUSED = ('The grant is revoked, expired or no longer matches the source. '
+                 'Issue a new grant and create a new task.')
+RUNTIME_LOST = ('Docker is unavailable or a leftover container could not be removed. '
+                'Restore access and repeat this command.')
+HOLDS = (ValueError, TypeError, KeyError, AttributeError, RecursionError, OSError, sp.SubprocessError, KeyboardInterrupt)
+
+
+def _recovered(events):
+    """True only when the owner reconciled the task after its last uncertain attempt."""
+    last = next((e.kind for e in reversed(events) if e.kind.startswith('PROJECT_')), None)
+    return last == 'PROJECT_RECOVERED'
+
+
+def _run(db, directory, tid, share=False):
+    job = Job(db, directory, tid)
+    pins = [e.payload for e in job.events if e.kind == 'PROJECT_PIN']
+    require(len(pins)==1 and pins[0]['direct'] is share)
+    if job.state not in (State.CREATED, State.ANALYZING, State.PLANNING, State.PREPARING,
+                         State.RUNNING, State.VERIFYING):
+        raise ConflictError('Not queued')
     try:
+        job.load()
+        plan = job.plan
+        require(plan['executor'] != 'mcp')
+        permitted, cleared = job.clear() if job.trusted else (True, True)
+        job.phase = 'reconciliation'
         # A previous owner may have died after dispatch, verification or export.
         # Never turn an uncertain intent into a fresh offer, even after pause/resume.
-        require(not attempts and state in (State.CREATED, State.ANALYZING, State.PLANNING))
-        config, question = release._metadata(directory, row, events)
+        require((not job.attempts and job.state in (State.CREATED, State.ANALYZING, State.PLANNING))
+                or (job.trusted and job.state == State.VERIFYING and _recovered(job.events)))
+        if not permitted:
+            job.phase = 'grant'
+        elif not cleared:
+            job.phase = 'runtime'
+        require(permitted and cleared)
+        config, question = release._metadata(directory, job.row, job.events)
         require(not question and config['mode'] in ('Standard', 'Custom'))
-        plan = _load(directory, tid, events)
-        deadline = time.monotonic() + plan['timeout']
-        log = []
-        if state == State.CREATED:
-            move(State.ANALYZING)
-        phase = 'source'
-        original = _original(plan, deadline)
-        phase = 'image'
-        job_container.inspect_image(plan['image'], deadline)
-        phase = 'verification'
-        if state == State.ANALYZING:
-            move(State.PLANNING)
-        failed = verify(original, 'baseline') if plan['regression'] else []
-        require(not plan['regression'] or failed)
+        job.deadline = time.monotonic() + plan['timeout']
+        if job.state == State.CREATED:
+            job.move(State.ANALYZING)
+        if job.trusted:
+            job.allowed()
+        job.phase = 'source'
+        original = _original(plan, job.deadline)
+        start = original
+        job.phase = 'image'
+        job_container.inspect_image(plan['image'], job.deadline)
+        job.isolate()
+        work = None
+        if job.trusted:
+            job.phase = 'dependency'
+            start = _start_tree(directory, plan, original)
+            work = _work(directory, tid, create=True)
+            work.start(start)
+        base = work.tree() if work else original
+        job.phase = 'verification'
+        if job.state == State.ANALYZING:
+            job.move(State.PLANNING)
+        failures: dict = {}
+        failed = job.verify(start, 'baseline', failures) if plan['regression'] else []
+        require(not plan['regression'] or failed or plan.get('tests'))
         goal = core.bounded_read(directory/'goals'/(tid+'.txt'), 16384, private_file=True).decode()
-        require([e.payload['goal_digest'] for e in events if e.kind == 'LOCAL_GOAL_PINNED'] ==
+        require([e.payload['goal_digest'] for e in job.events if e.kind == 'LOCAL_GOAL_PINNED'] ==
                 [goal_parser.parse_goal(goal).goal_digest])
         policy.scan(goal.encode())
         if share:
@@ -371,73 +600,215 @@ def _run(db, directory, tid, share=False):
                                     editable=plan['editable'], checks=[c['id'] for c in plan['checks']],
                                     recipient='Dot-Direct:'+plan['display_hash'])
             require(reviewed.files == original)
-        while attempts < plan['attempts']:
-            active()
-            move(State.PREPARING, approval_required=False, retry_authorized=bool(attempts))
-            attempts += 1
+        seen: set = set()
+        while job.attempts < plan['attempts']:
+            job.active()
+            job.move(State.PREPARING, approval_required=False, retry_authorized=bool(job.attempts))
+            job.attempts += 1
             attempt_id = new_id()
-            move(State.RUNNING, 'PROJECT_INTENT', {'attempt_id': attempt_id, 'plan_digest': digest(plan)},
-                 approval_required=False)
-            request = dict(goal=goal, attempt=attempts, attempt_id=attempt_id, failed=failed,
+            job.move(State.RUNNING, 'PROJECT_INTENT', {'attempt_id': attempt_id, 'plan_digest': digest(plan)},
+                     approval_required=False)
+            request = dict(goal=goal, attempt=job.attempts, attempt_id=attempt_id, failed=failed,
                            editable=plan['editable'], create=plan['create'])
-            phase = 'execution'
-            active()
-            require(_original(plan, deadline) == original)
+            if work:
+                request.update(delete=plan.get('delete', []), tests=plan.get('tests', []), failures=failures)
+            job.phase = 'execution'
+            job.active()
+            require(_original(plan, job.deadline) == original)
             if share:
                 from autopilot.direct_share import propose
-                files = propose(_driver, plan, original, request, deadline, active)
+                files = propose(_driver, plan, original, request, job.deadline, job.active)
             else:
-                files = job_container.run(plan, original, deadline, request=request)
+                job.note('execute', 'STARTED', attempt=job.attempts)
+                detail: dict = {}
+                try:
+                    files = job_container.run(plan, base, job.deadline, request=request, **job.options(detail))
+                except Exception:
+                    if detail.get('oom'):
+                        job.phase = 'limits'
+                    raise
             candidate = _patch.freeze(files, job_container.MAX_BYTES)
             for name, body, _ in candidate:
-                policy.scan_file(name, body)
-            phase = 'verification'
+                (_check_source(body, name) if work else policy.scan_file(name, body))
+            job.phase = 'verification'
             frozen = dict(writers_stopped=True, frozen=True)
-            move(State.VERIFYING, 'PROJECT_ACK', {'attempt_id': attempt_id,
-                 'candidate_digest': _patch.fingerprint(candidate)}, **frozen)
-            patch, replay, changed = _replay(plan, original, candidate, deadline)
-            failed = verify(candidate, 'candidate')
+            job.move(State.VERIFYING, 'PROJECT_ACK', {'attempt_id': attempt_id,
+                     'candidate_digest': _patch.fingerprint(candidate)}, **frozen)
+            if work and candidate == start:
+                failed, failures = ['changes'], {'changes': 'Nothing was changed.'}
+            else:
+                patch, replay, changed = _replay(plan, original, candidate, job.deadline, start)
+                if work:
+                    saved = work.save(candidate, f'attempt {job.attempts}')
+                    job.note('checkpoint', 'SAVED', changed=changed, **saved)
+                    base = candidate
+                failures = {}
+                failed = job.verify(candidate, 'candidate', failures)
+                if not failed and not job.reproduce(start, candidate, failures):
+                    failed = ['reproduction']
             if failed:
+                signature = (_patch.fingerprint(candidate), tuple(failed))
+                if work and signature in seen:
+                    job.note('retry', 'DENIED', reason='no progress', failed=failed)
+                    job.move(State.FAILED, 'PROJECT_FAILED', {'checks': failed})
+                    break
+                seen.add(signature)
                 continue
-            require(not verify(replay, 'replay'))
-            active()
-            require(_original(plan, deadline) == original)
-            data = ''.join(log).encode()
-            report = dict(task_id=tid, attempt_id=attempt_id, attempts=attempts, changed=changed,
-                          plan_digest=digest(plan), candidate_digest=_patch.fingerprint(candidate),
-                          commit=plan['commit'], image=plan['image'], patch_sha256=_sha(patch),
-                          log_sha256=_sha(data), at_ms=release._clock(),
-                          version=(Path(__file__).resolve().parents[1]/'VERSION').read_text().strip())
-            phase = 'export'
-            _export(directory, tid, report, patch, data)
-            active()
-            checks = tuple(c['id'] for c in plan['checks'])
-            move(State.COMPLETED, 'PROJECT_EXPORTED', {'report_digest': digest(report)},
-                 approval_required=False, review_required=False, cancelled=False, **frozen,
-                 binding_current=True, source_unchanged=True, scope_valid=True, protected_unchanged=True,
-                 suite_valid=True, replay_passed=True, artifacts_valid=True, all_stages_done=True,
-                 required_checks=checks, results=dict.fromkeys(checks, CheckStatus.PASSED))
+            job.finish(original, candidate, start, attempt_id, patch, replay, changed)
             break
         else:
-            move(State.FAILED, 'PROJECT_FAILED', {'checks': failed})
+            job.move(State.FAILED, 'PROJECT_FAILED', {'checks': failed})
+            job.note('attempts', 'FAILED', failed=failed)
     except ConflictError:
         raise
-    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OSError, sp.SubprocessError, KeyboardInterrupt):
-        move(State.NEEDS_INPUT, 'PROJECT_HOLD', {'attempts': attempts, 'phase': phase})
-    return dict(**release._summary(release._row(db, tid)), attempts=attempts)
+    except HOLDS:
+        job.hold()
+    return job.summary()
+
+
+def _work(directory, tid, **options):
+    from sandbox_next.workcopy import Work
+    return Work(directory, tid, **options)
+
+
+def blockers(db, directory, plan):
+    """Prerequisites without a current verified export. Process completion alone does not count."""
+    waiting = []
+    for tid in plan.get('operator', {}).get('after', ()):
+        row = release._row(db, tid)
+        if row['state'] != 'COMPLETED' or not verified(directory, tid, task_journal.history(db, tid)):
+            waiting.append(tid)
+    return waiting
+
+
+def _start_tree(directory, plan, original):
+    """Add the verified results of earlier steps to the source copy."""
+    base = {p: (b, m) for p, b, m in original}
+    tree, owners = dict(base), {}
+    for tid in plan.get('operator', {}).get('after', ()):
+        done = _work(directory, tid).tree()
+        report = json.loads(core.bounded_read(directory/'exports'/tid/'result.json', policy.MAX_FILE,
+                                              owner=os.getuid(), private_file=True))
+        require(_patch.fingerprint(done) == report['candidate_digest'])
+        result = {p: (b, m) for p, b, m in done}
+        for path in base.keys() | result.keys():
+            if result.get(path) == base.get(path):
+                continue
+            # Two steps may not change one file independently. Make one step depend on the other.
+            require(path not in owners or owners[path] == result.get(path))
+            owners[path] = result.get(path)
+            if path in result:
+                tree[path] = result[path]
+            else:
+                tree.pop(path, None)
+    return _patch.freeze(tree, job_container.MAX_BYTES)
+
+
+def ready(db, directory, plan):
+    if 'operator' not in plan:
+        return True
+    from sandbox_next.operator_plan import registered
+    return registered(directory, plan['operator']) and not blockers(db, directory, plan)
+
+
+def recover(root, tid):
+    """Return an interrupted Trusted task to the queue after proving that nothing still runs."""
+    # A connected Native MCP client holds the second lock, so live work is never "recovered".
+    with (release._database(root) as (db, directory), core.locked(directory/'run.lock', wait=False),
+          core.locked(core.private(directory/'work')/(tid + '.lock'), wait=False)):
+        job = Job(db, directory, tid)
+        job.load()
+        if (not job.trusted or job.state in (State.COMPLETED, State.FAILED, State.CANCELLED, State.CREATED)
+                or (job.attempts >= job.plan['attempts'] and job.plan['executor'] != 'mcp')):
+            raise release.ReleaseError('conflict', 'Only an interrupted Trusted task with attempts left can be recovered. '
+                                                   'Create a new task instead.')
+        permitted, cleared = job.clear()
+        if not permitted:
+            raise release.ReleaseError('conflict', GRANT_REFUSED)
+        if not cleared:
+            raise release.ReleaseError('unavailable', RUNTIME_LOST)
+        _original(job.plan)
+        if job.state != State.RECOVERING:
+            job.move(State.RECOVERING)
+        export = directory/'exports'/tid
+        if os.path.lexists(export):
+            # It was never committed, so it is not a result.
+            export.rename(export.with_name(tid + '.uncertain-' + new_id()))
+        entered = [State(e.payload['to']) for e in job.events if e.kind == 'STATE_CHANGED']
+        origin = next((s for s in reversed(entered)
+                       if s not in (State.NEEDS_INPUT, State.PAUSED, State.RECOVERING)), State.CREATED)
+        target = (State.VERIFYING if origin in (State.RUNNING, State.VERIFYING)
+                  else State.PLANNING if origin == State.PLANNING else State.ANALYZING)
+        facts = dict(writers_stopped=True, frozen=True) if target == State.VERIFYING else {}
+        job.move(target, 'PROJECT_RECOVERED', {'attempts': job.attempts}, reconciled=True, **facts)
+        job.note('recover', 'ALLOWED', attempt=job.attempts)
+        return dict(ok=True, action='recover', **job.summary())
+
+
+def checkpoints(root, tid, number=None):
+    """List checkpoints, or restore one into the private copy. The source is never written."""
+    with release._database(root) as (db, directory), core.locked(directory/'run.lock', wait=False):
+        job = Job(db, directory, tid)
+        job.load()
+        if not job.trusted or not os.path.lexists(directory/'work'/(tid + '.sqlite')):
+            raise release.ReleaseError('not_found', 'This task has no Trusted working copy yet.')
+        work, restored = _work(directory, tid), None
+        if number is not None:
+            if job.state not in (State.NEEDS_INPUT, State.PAUSED):
+                raise release.ReleaseError('conflict', 'Pause the task before restoring a checkpoint.')
+            with core.locked(directory/'work'/(tid + '.lock'), wait=False):
+                job.allowed()
+                restored = work.restore(number)
+                job.note('restore', 'ALLOWED', **restored)
+        result = dict(ok=True, action='checkpoints', task_id=tid, checkpoints=work.points())
+        return dict(result, restored=restored) if restored else result
 
 
 def run(root, tid, share=False):
     require(not share or tid)
     with release._database(root) as (db, directory), core.locked(directory/'run.lock', wait=False):
         if tid:
+            row, plan = release._row(db, tid), {}
+            try:
+                plan = _load(directory, tid, task_journal.history(db, tid))
+            except HOLDS:
+                pass  # _run records why this task cannot continue.
+            if plan.get('executor') == 'mcp':
+                raise release.ReleaseError('conflict', 'This task waits for a Native MCP session. '
+                                                       'Use: dot-sandbox autopilot mcp TASK_ID')
+            if row['state'] == 'CREATED' and not ready(db, directory, plan):
+                raise release.ReleaseError('conflict', 'An earlier step of this plan has no verified result yet.')
             tasks = [_run(db, directory, tid, share)]
         else:
-            queued = db.execute("SELECT task_id FROM tasks WHERE state IN ('CREATED','ANALYZING','PLANNING',"
-                                "'PREPARING','RUNNING','VERIFYING') AND EXISTS (SELECT 1 FROM events "
-                                "WHERE task_id=tasks.task_id AND kind='PROJECT_PIN') ORDER BY created_ms,rowid")
-            tasks = [_run(db, directory, row[0]) for row in queued.fetchall()
-                     if any(e.kind=='PROJECT_PIN' and e.payload.get('direct') is False
-                            for e in task_journal.history(db, row[0]))]
+            tasks, done, blocked = [], set(), {}
+            while True:
+                # Look again after each task: it may have unblocked the next step.
+                queued = db.execute("SELECT task_id FROM tasks WHERE state IN ('CREATED','ANALYZING','PLANNING',"
+                                    "'PREPARING','RUNNING','VERIFYING') AND EXISTS (SELECT 1 FROM events "
+                                    "WHERE task_id=tasks.task_id AND kind='PROJECT_PIN') ORDER BY created_ms,rowid")
+                blocked = {}
+                for (key,) in queued.fetchall():
+                    events = task_journal.history(db, key)
+                    if key in done or not any(e.kind=='PROJECT_PIN' and e.payload.get('direct') is False
+                                              for e in events):
+                        continue
+                    plan = {}
+                    try:
+                        plan = _load(directory, key, events)
+                    except HOLDS:
+                        pass  # _run records why this task cannot continue.
+                    if ready(db, directory, plan):
+                        break
+                    blocked[key] = blockers(db, directory, plan)
+                else:
+                    break
+                done.add(key)
+                try:
+                    tasks.append(_run(db, directory, key))
+                except ConflictError:
+                    # Stopped from another terminal. Independent tasks still run.
+                    tasks.append(dict(**release._summary(release._row(db, key)), attempts=0))
+            tasks += [dict(**release._summary(release._row(db, key)), attempts=0, blocked_by=waiting)
+                      for key, waiting in blocked.items()]
         ok = all(task['state'] == 'COMPLETED' for task in tasks)
         return dict(ok=ok, action='run', **(tasks[0] if tid else {'tasks': tasks}))

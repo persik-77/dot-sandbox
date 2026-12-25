@@ -9,6 +9,7 @@ from hashlib import sha256
 
 from .executor import docker, require, run
 from .owner_check import review
+from .project_grant import claimed
 from .registry import _directory, _id
 
 
@@ -99,6 +100,7 @@ def command(book, action, args):
         proposal = sys.stdin.buffer.read(65537)
         doc = review(book,*args[:4],proposal=proposal)
         with book._tx(write=True) as db:
+            require(not claimed(db,args[2]))
             db.execute("INSERT INTO copy_queue VALUES (?,?,?,?,?,'queued',NULL)",
                        (args[2],secrets.token_hex(24),json.dumps(args),proposal,doc['source_sha']))
         return dict(queued=True,after_sha=doc['after_sha'])

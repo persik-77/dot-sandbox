@@ -15,6 +15,10 @@ FRAME = 512 * 1024
 TEXT = 32 * 1024
 
 
+class Public(ValueError):
+    """A fixed diagnostic that is safe to show to the client."""
+
+
 def require(ok):
     if not ok:
         raise ValueError('Refused')

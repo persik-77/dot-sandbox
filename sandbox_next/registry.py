@@ -172,7 +172,7 @@ _SCHEMA = (
 
 
 def _payload(g):
-    _need(type(g) is dict and set(g) ==
+    _need(type(g) is dict and set(g) - {"create", "delete"} ==
           {"owner", "actor", "project", "task", "revision", "expires", "operations", "paths"})
     for key in ("owner", "actor", "project", "task"):
         _id(g[key])
@@ -180,6 +180,10 @@ def _payload(g):
     _time(g["expires"])
     _need(type(g["operations"]) is list and g["operations"] == _seq(g["operations"], _op))
     _need(type(g["paths"]) is list and g["paths"] == _seq(g["paths"], _path))
+    for key in ("create", "delete"):
+        if key in g:
+            _need(type(g[key]) is list and g[key] == _seq(g[key], _path) and "write" in g["operations"])
+    _need(set(g.get("create", ())).isdisjoint(g["paths"]) and set(g.get("delete", ())) <= set(g["paths"]))
     return _json(g)
 
 
@@ -226,7 +230,7 @@ class Registry:
             _need(stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and
                   s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o600)
             uri = Path(self._state, "registry.sqlite").as_uri() + "?mode=rw"
-            db = sqlite3.connect(uri, uri=True, isolation_level=None, timeout=1)
+            db = sqlite3.connect(uri, uri=True, isolation_level=None, timeout=5)
             try:
                 db.execute("PRAGMA trusted_schema=OFF")
                 db.execute("PRAGMA foreign_keys=ON")
@@ -300,7 +304,7 @@ class Registry:
         _need(_payload(g) == wire and g["owner"] == self._owner and g["task"] == task and
               g["project"] == project and now < g["expires"])
         rev, m = self._current(db, project)
-        _need(rev == g["revision"] and set(g["paths"]) <= m.keys())
+        _need(rev == g["revision"] and set(g["paths"]) <= m.keys() and m.keys().isdisjoint(g.get("create", ())))
         return (role, g, m) if include_manifest else (role, g)
 
     def _primary(self, db, task, now):
@@ -308,16 +312,18 @@ class Registry:
         _need(row is not None)
         return self._active(db, task, row[0], now)[1]
 
-    def _issue(self, role, actor, task, project, revision, expires, operations, paths, now):
+    def _issue(self, role, actor, task, project, revision, expires, operations, paths, now, **extra):
         try:
             _time(now)
             g = dict(owner=self._owner, actor=actor, task=task, project=project, revision=revision,
-                     expires=expires, operations=_seq(operations, _op), paths=_seq(paths, _path))
+                     expires=expires, operations=_seq(operations, _op), paths=_seq(paths, _path),
+                     **{key: _seq(names, _path) for key, names in extra.items() if names})
             encoded = _payload(g)
             _need(now < expires)
             with self._tx(write=True) as db:
                 rev, m = self._current(db, project)
-                _need(rev == revision and set(g["paths"]) <= m.keys())
+                _need(rev == revision and set(g["paths"]) <= m.keys() and m.keys().isdisjoint(g.get("create", ())))
+                _need(not self._stops(db) & {("all", ""), ("executor", actor)})
                 if role == "secondary":
                     p = self._primary(db, task, now)
                     _need(actor == p["actor"] and project != p["project"] and
@@ -327,8 +333,9 @@ class Registry:
         except Exception:
             raise Denied("Grant issuance refused") from None
 
-    def issue(self, *, actor, task, project, revision, expires, operations, paths, now):
-        return self._issue("primary", actor, task, project, revision, expires, operations, paths, now)
+    def issue(self, *, actor, task, project, revision, expires, operations, paths, now, create=(), delete=()):
+        return self._issue("primary", actor, task, project, revision, expires, operations, paths, now,
+                           create=create, delete=delete)
 
     def issue_secondary(self, *, actor, task, project, revision, expires, paths, now):
         return self._issue("secondary", actor, task, project, revision, expires, ["read"], paths, now)
@@ -341,6 +348,34 @@ class Registry:
                 _need(cursor.rowcount > 0)
         except Exception:
             raise Denied("Revocation not confirmed") from None
+
+    @staticmethod
+    def _stops(db):
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stops'").fetchone()
+        return set(db.execute("SELECT scope,name FROM stops")) if exists else set()
+
+    def stop(self, scope, name=""):
+        """Revoke every matching grant and refuse new ones until the owner allows them again."""
+        try:
+            _need((scope == "all" and name == "") or (scope == "executor" and _id(name)))
+            with self._tx(write=True) as db:
+                db.execute("CREATE TABLE IF NOT EXISTS stops(scope TEXT, name TEXT, PRIMARY KEY(scope,name))")
+                db.execute("INSERT OR IGNORE INTO stops VALUES(?,?)", (scope, name))
+                tasks = [task for task, wire in db.execute("SELECT task,payload FROM grants WHERE revoked=0")
+                         if scope == "all" or json.loads(wire)["actor"] == name]
+                db.executemany("UPDATE grants SET revoked=1 WHERE task=?", [(task,) for task in tasks])
+            return sorted(set(tasks))
+        except Exception:
+            raise Denied("Stop not confirmed") from None
+
+    def allow(self, scope, name=""):
+        """Lift a stop for future grants. Grants revoked by the stop stay revoked."""
+        try:
+            with self._tx(write=True) as db:
+                _need((scope, name) in self._stops(db))
+                db.execute("DELETE FROM stops WHERE scope=? AND name=?", (scope, name))
+        except Exception:
+            raise Denied("Stop not lifted") from None
 
     def revoke_secondary(self, task):
         """Retire the separate secondary grant without affecting the primary."""

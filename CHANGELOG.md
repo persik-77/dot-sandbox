@@ -4,11 +4,18 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
-## Unreleased
+## 0.9.0
 
 - Run Sandbox, Autopilot, Native MCP and MP4 on Windows through WSL2 and on macOS through Lima (Preview). See the [Linux VM guide](docs/vm-hosts.md).
 - Update aiohttp, PyJWT, pytest and Pygments to versions without known advisories.
 - Accept patches for file paths that contain ` b/`.
+- Trusted tasks (Preview, off by default): an Autopilot task can change, create and delete several files under a time-limited grant, prove a new regression test, retry with sanitized test output and export a verified patch. See [Trusted tasks](docs/autopilot/trusted.md).
+- `autopilot plan` runs dependent steps and continues verified work after a restart. `autopilot recover` and `autopilot checkpoints` return an interrupted task to a saved state.
+- `autopilot mcp TASK_ID` serves one Trusted task to a local Native MCP client. It opens no port and does not replace the existing server.
+- Native MCP and the local Review server accept MCP 2026-07-28, which has no `initialize`. The handshake of older versions is still required. `autopilot mcp --legacy-tunnel` is an owner option for tunnel clients before 0.0.15. See [Connect a private tunnel](docs/autopilot/trusted.md#connect-a-private-tunnel).
+- A lost reply no longer repeats finished Trusted checks. Tool calls meant for another server name the connector refresh.
+- `projects STATE stop` and `allow` control one task, one executor or everything. `projects STATE activity` shows a bounded log, and `doctor IMAGE_ID` checks a real container.
+- `autopilot run --all` continues with independent tasks when one is cancelled.
 - `install46.sh` refuses a checkout that lacks the Autopilot project modules.
 
 ## 0.8.0 (2026-12-22)

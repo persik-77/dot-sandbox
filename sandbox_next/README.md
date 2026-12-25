@@ -11,7 +11,7 @@
     ./dot-sandbox projects /absolute/private/state scope sample ACTOR TASK read main.py
     ./dot-sandbox projects /absolute/private/state revoke TASK
 
-Run `./dot-sandbox projects /absolute/private/state doctor` to check the registry and revisions, a disposable journal round trip, mount/network namespace creation and cgroup controller visibility. JSON output distinguishes local probes from runtime enforcement. Exit 3 means Trusted is blocked: this build has no worker attestation broker. No permission is granted by a successful probe.
+Run `./dot-sandbox projects /absolute/private/state doctor` to check the registry and revisions, a disposable journal round trip, mount/network namespace creation and cgroup controller visibility. JSON output distinguishes local probes from runtime enforcement. Exit 3 means Trusted is not ready or was not checked. Add a local image ID, `doctor sha256:IMAGE_ID`, to test a real container and its stop control. Exit 0 means ready. No permission is granted by a successful probe.
 
 Use `add-git` instead of `add` for a local checkout with a .git directory. Only selected files are enrolled, not history. For a second project use `reference LIB LIB_REVISION ACTOR TASK 120 read lib.py` before the primary expires. Its deadline cannot exceed the primary deadline. Inspect with `reference-scope LIB ACTOR TASK read lib.py` and remove just that access with `revoke-reference TASK`.
 
@@ -39,7 +39,7 @@ Use a trusted local shell, never a worker or model-controlled CLI. Create a priv
 
 A drain processes up to 32 existing entries sequentially and exits. New entries wait for the next drain. It does not send source to a model. After interruption, run drain again: it removes containers matching the recorded job label and image and quarantines the interrupted task without replay. If cleanup is uncertain, it stops. Inspect manually and use a new task grant for any retry. Revoking through `projects STATE revoke TASK` stops further checks and export. The private registry contains proposal and patch data. Protect it like the source. Never expose the registry or Docker socket to workers.
 
-The queue uses the same restricted test below. It is not a general Trusted broker: arbitrary project commands, unattended deployment, multi-file changes and automatic application remain disabled.
+The queue uses the same restricted test below. It is not a general Trusted broker: arbitrary project commands, unattended deployment and automatic application remain disabled. For changes across several files use a [Trusted task](../docs/autopilot/trusted.md).
 
 ### Local Linux test of a single-file fix
 
@@ -47,7 +47,7 @@ The queue uses the same restricted test below. It is not a general Trusted broke
 
 This explicit local owner command runs both versions under a selected, trusted, already installed Docker image ID (`sha256:` plus 64 lowercase hex characters) with `/usr/bin/timeout` and `/usr/local/bin/python`. Use a minimal image without secrets and the local Unix Docker daemon. Do not grant the agent Docker access. The owner supplies the SHA-256 of exact expected output including final newline. Both programs must exit zero; the original must mismatch and the proposal match. Only stdout is hashed; any stderr output rejects the run. This checks one observable output, not arbitrary unit tests or the correctness of a program for all inputs.
 
-Each process receives one copy over stdin, no project mounts, no external network, a read-only root filesystem, UID 65532, 128 MiB memory, half a CPU, 16 processes, 3 CPU seconds per process, a 7-second inner timeout and 64 KiB stdout. The host checks the active edit-copy grant and original revision repeatedly and refuses results on expiry, revocation or drift. A normal refusal removes the container. This separate diagnostic does not authorize unattended Trusted execution or automatic application. It has no durable crash recovery or attestation of the whole worker tree. `projects STATE doctor` must still refuse Trusted.
+Each process receives one copy over stdin, no project mounts, no external network, a read-only root filesystem, UID 65532, 128 MiB memory, half a CPU, 16 processes, 3 CPU seconds per process, a 7-second inner timeout and 64 KiB stdout. The host checks the active edit-copy grant and original revision repeatedly and refuses results on expiry, revocation or drift. A normal refusal removes the container. This separate diagnostic does not authorize unattended Trusted execution or automatic application. It has no durable crash recovery or attestation of the whole worker tree. It does not count as a Trusted task.
 
 Use the revision printed by add. TTL in seconds, up to 3600. `reference` is read-only and requires an active primary grant for the same actor and task. `edit-copy` refers to disposable copies, not in-place changes. Local registry records are not sufficient to start execution: authority, enforced isolation and verified tests are required. No activation of external workers or automatic application. OS test success alone does not establish Stable support.
 `scope` checks one primary grant against current file hashes, expiry and revocation. A match is a preview, never permission to execute. The read-only reference role cannot be used as a primary grant.

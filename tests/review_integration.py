@@ -184,6 +184,29 @@ class ReviewIntegration(unittest.TestCase):
             self.assertIs(rows[ident]["result"].get("isError"), True)
         self.assertEqual(source.read_text(encoding="utf-8"), FIXED)
 
+    def test_self_contained_requests(self):
+        """MCP 2026-07-28 has no initialize. The first request can already be a tool call."""
+        repo, revision = self.repo("self-contained")
+        store = self.base / "self-contained-snapshots"
+        profile = self.base / "self-contained.json"
+        profile.write_text(json.dumps({"repo": str(repo), "store": str(store), "include": ["sums.py"],
+                                       "approved_revision": revision}), encoding="utf-8")
+        subprocess.run([*self.review, "update", str(profile)], check=True, capture_output=True, timeout=30)
+        key = "io.modelcontextprotocol/"
+
+        def modern(message, **changes):
+            meta = {key + "protocolVersion": "2026-07-28", key + "clientCapabilities": {}}
+            return dict(message, params=dict(message.get("params", {}), _meta=dict(meta, **changes)))
+        read = call(1, "read_file", {"path": "sums.py"})
+        rows = self.exchange([*self.review, "--mcp", str(store / (store / "current").read_text().strip())], [
+            modern(read), modern({"id": 2, "method": "server/discover"}), modern({"id": 3, "method": "tools/list"}),
+            modern(dict(read, id=4), **{key + "protocolVersion": "2099-01-01"}),
+            modern(dict(read, id=5), **{key + "clientCapabilities": None}), dict(read, id=6)])
+        self.assertEqual(tool_payload(rows[1]["result"])["revision"], revision)
+        self.assertEqual(rows[2]["result"]["supportedVersions"], ["2026-07-28"])
+        self.assertEqual({t["name"] for t in rows[3]["result"]["tools"]}, READ_ONLY_TOOLS)
+        self.assertEqual([rows[n]["error"]["code"] for n in (4, 5, 6)], [-32022, -32602, -32002])
+
     def test_local_rehandshake(self):
         """Fast protocol check; not a substitute for the Docker test."""
         self.check_review(docker=False)

@@ -31,6 +31,11 @@ MAX_FILE, MAX_TOTAL, MAX_FILES = 512 * 1024, 16 * 1024 * 1024, 1000
 MAX_REQUEST, MAX_MANIFEST = 64 * 1024, 512 * 1024
 MAX_TREE = 8 * 1024 * 1024
 FORMATS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+SELF_CONTAINED = "2026-07-28"
+META = "io.modelcontextprotocol/"
+SERVER_INFO = {"name": "dot-local-review", "version": "0.3.0"}
+INSTRUCTIONS = ("Review only. Inspect the approved snapshot, cite file and line evidence, "
+                "and state what was not read or verified. Do not edit or execute source.")
 
 
 def digest(data):
@@ -462,7 +467,22 @@ def serve_mcp(snapshot):
         if not isinstance(params, dict):
             rejected(ident, -32602, "Invalid params")
             continue
-        if method == "initialize":
+        meta = params.get("_meta")
+        # Since 2026-07-28 a request carries its version and capabilities. There is no initialize.
+        modern = isinstance(meta, dict) and META + "protocolVersion" in meta
+        if modern:
+            version = meta[META + "protocolVersion"]
+            if not isinstance(version, str) or not isinstance(meta.get(META + "clientCapabilities"), dict):
+                rejected(ident, -32602, "Invalid request metadata")
+                continue
+            if version != SELF_CONTAINED:
+                counted({"id": ident, "error": {"code": -32022, "message": "Unsupported protocol version",
+                         "data": {"supported": [SELF_CONTAINED], "requested": version[:32]}}})
+                continue
+        if modern and method == "server/discover":
+            result = {"supportedVersions": [SELF_CONTAINED], "capabilities": {"tools": {}},
+                      "instructions": INSTRUCTIONS}
+        elif method == "initialize" and not modern:
             version = params.get("protocolVersion")
             client = params.get("clientInfo")
             # The tunnel may reuse this stdio process for discovery and a later client handshake.
@@ -474,15 +494,14 @@ def serve_mcp(snapshot):
             initialized = True
             result = {"protocolVersion": version if version in FORMATS else FORMATS[0],
                       "capabilities": {"tools": {"listChanged": False}},
-                      "serverInfo": {"name": "dot-local-review", "version": "0.3.0"},
-                      "instructions": "Review only. Inspect the approved snapshot, cite file and line evidence, "
-                                      "and state what was not read or verified. Do not edit or execute source."}
-        elif method == "ping":
+                      "serverInfo": SERVER_INFO,
+                      "instructions": INSTRUCTIONS}
+        elif method == "ping" and not modern:
             result = {}
         elif method not in ("tools/list", "tools/call"):
             rejected(ident, -32601, "Method not found")
             continue
-        elif not ready:
+        elif not ready and not modern:
             rejected(ident, -32002, "Server not initialized")
             continue
         elif method == "tools/list":
@@ -507,6 +526,10 @@ def serve_mcp(snapshot):
                 result = {"content": [{"type": "text", "text": json.dumps(output, ensure_ascii=True)}]}
             except ValueError as exc:
                 result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
+        if modern:
+            result.update(resultType="complete", _meta={META + "serverInfo": SERVER_INFO})
+            if method != "tools/call":
+                result.update(ttlMs=0, cacheScope="private")
         counted({"id": ident, "result": result})
 
 

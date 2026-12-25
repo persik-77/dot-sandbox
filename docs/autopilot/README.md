@@ -27,6 +27,8 @@ If the goal needs clarification, use `inspect` to read the question. The local C
 
 For interactive entry run `sh ./dot-sandbox autopilot start my-bot` and type a single line. For a reviewed UTF-8 file use `sh ./dot-sandbox autopilot start my-bot --goal-file ./goal.txt`. Use a private regular file you own (mode 0600), without links or parent traversal. The CLI refuses files writable by the group or by others, even if you own them. The limit is 16,384 UTF-8 bytes. `--goal TEXT` and `--goal-file FILE` are mutually exclusive. Command arguments may appear in process listings and shell history. Keep credentials and personal data out of **all** inputs.
 
+For multi-file work, plans, checkpoints and Native MCP, see [Trusted tasks](trusted.md).
+
 ## Inspect and control a task
 
 The examples use the optional private `dot-sandbox` launcher. If it is not on PATH, use its exact installed path or substitute `sh ./dot-sandbox`. Replace `TASK_ID` with the returned 32-character lowercase hexadecimal ID. These commands are choices, not a script to run in sequence.

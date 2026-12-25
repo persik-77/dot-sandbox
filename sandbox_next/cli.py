@@ -18,7 +18,7 @@ def main(operation, args):
         from .preview import main as preview
         return preview(args)
     if not args or args == ['--help']:
-        print('projects ABSOLUTE_PRIVATE_STATE_DIR init | doctor | list | add/add-git NAME ABSOLUTE_ROOT FILE... | manifest NAME | grant/reference NAME REVISION ACTOR TASK TTL MODE FILE... | scope/reference-scope NAME ACTOR TASK OP FILE | plan NAME ACTOR TASK write FILE | enqueue NAME ACTOR TASK FILE IMAGE_ID STDOUT_SHA256 | drain | export-copy TASK | run-copy NAME ACTOR TASK FILE IMAGE_ID STDOUT_SHA256 | check-copy NAME ACTOR TASK FILE | revoke/revoke-reference TASK')
+        print('projects ABSOLUTE_PRIVATE_STATE_DIR init | doctor [IMAGE_ID] | list | add/add-git NAME ABSOLUTE_ROOT FILE... | manifest NAME | grant/reference NAME REVISION ACTOR TASK TTL MODE FILE... [--create FILE...] [--delete FILE...] | scope/reference-scope NAME ACTOR TASK OP FILE | plan NAME ACTOR TASK write FILE | enqueue NAME ACTOR TASK FILE IMAGE_ID STDOUT_SHA256 | drain | export-copy TASK | run-copy NAME ACTOR TASK FILE IMAGE_ID STDOUT_SHA256 | check-copy NAME ACTOR TASK FILE | revoke/revoke-reference TASK | stop task TASK, executor ACTOR or all | allow executor ACTOR or all | activity [TASK]')
         return 0
     try:
         if os.name != 'posix' or len(args) < 2:
@@ -27,10 +27,11 @@ def main(operation, args):
         directory, action, *rest = args
         owner = 'uid-' + str(os.geteuid())
         ports = dict(sanitizer=clean, copy_gate=lambda *_: False)
-        if action == 'doctor' and not rest:
+        if action == 'doctor' and len(rest) <= 1:
             from .doctor import report
-            print(json.dumps(report(directory, owner, ports), sort_keys=True))
-            return 3
+            result = report(directory, owner, ports, *rest)
+            print(json.dumps(result, sort_keys=True))
+            return 0 if result['trusted_ready'] else 3
         if action == 'init' and not rest:
             Registry.initialize(directory, owner, **ports)
             result = {'initialized': True}
@@ -47,16 +48,23 @@ def main(operation, args):
                 result = book.register(rest[0], rest[1], rest[2:], kind='git' if action == 'add-git' else 'folder')
             elif action in ('grant', 'reference') and len(rest) >= 7:
                 import time
-                alias, revision, actor, task, ttl, mode, *files = rest
+                alias, revision, actor, task, ttl, mode, *names = rest
+                files, extra, target = [], dict(create=[], delete=[]), None
+                for name in names:
+                    if name in ('--create', '--delete'):
+                        target = extra[name[2:]]
+                    else:
+                        (files if target is None else target).append(name)
                 if not ttl.isascii() or not ttl.isdigit() or not 1 <= int(ttl) <= 3600:
                     raise ValueError
                 now = int(time.time())
                 values = dict(actor=actor, task=task, project=alias, revision=revision,
                               expires=now + int(ttl), paths=files, now=now)
-                if action == 'reference' and mode == 'read':
+                if action == 'reference' and mode == 'read' and not any(extra.values()):
                     result = book.issue_secondary(**values)
                 elif action == 'grant' and mode in ('read', 'edit-copy'):
-                    result = book.issue(operations=['read'] if mode == 'read' else ['read','write'], **values)
+                    result = book.issue(operations=['read'] if mode == 'read' else ['read','write'],
+                                        **values, **extra)
                 else:
                     raise ValueError
             elif action == 'run-copy' and len(rest) == 6:
@@ -91,6 +99,12 @@ def main(operation, args):
             elif action == 'revoke' and len(rest) == 1:
                 book.revoke(rest[0])
                 result = {'revoked': True}
+            elif action in ('stop', 'allow') and rest in (['all'], ['executor', *rest[1:2]], ['task', *rest[1:2]]):
+                from .project_grant import allow, stop
+                result = (stop if action == 'stop' else allow)(book, *rest)
+            elif action == 'activity' and len(rest) <= 1:
+                from .project_grant import activity
+                result = activity(book, *rest)
             elif action == 'manifest' and len(rest) == 1:
                 result = book.manifest(rest[0])
             else:

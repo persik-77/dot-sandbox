@@ -36,6 +36,7 @@ _PUBLIC_EVENTS = frozenset({
     "STAGE_HANDOFF_INTENT", "STAGE_HANDOFF_ACKNOWLEDGED", "STAGE_HANDOFF_NEEDS_INPUT",
     "DIRECT_DOT_OFFER_RESERVED", "DIRECT_DOT_RECEIPT_VERIFIED",
     "PROJECT_PIN", "PROJECT_INTENT", "PROJECT_ACK", "PROJECT_EXPORTED", "PROJECT_FAILED", "PROJECT_HOLD",
+    "PROJECT_RECOVERED",
 })
 _UNAVAILABLE = "Local task state is unavailable or inconsistent. Check status before retrying."
 
@@ -384,10 +385,21 @@ def _read(db, directory, tid, action, version):
             "CREATED": "Queued locally. No agent has been contacted.",
             "ANALYZING": "Awaiting an authorized coordinator.",
         }.get(row["state"])
+        if row['state'] in ('CREATED', 'RUNNING') and any(
+                e.kind == 'PROJECT_PIN' and e.payload.get('session') == 'mcp' for e in events):
+            reason = 'Waiting for a Native MCP session. Use autopilot mcp TASK_ID as the client command.'
         holds = [e.payload.get('phase', '') for e in events if e.kind == 'PROJECT_HOLD']
         if holds and row['state'] == 'NEEDS_INPUT':
             reason = {'image': 'Check the pinned local image and Docker access before creating a new task.',
-                      'source': 'Check the selected paths and Git commit for drift.'}.get(holds[-1],
+                      'isolation': 'The host did not prove the required isolation, limits or logging. '
+                                   'Run projects STATE doctor IMAGE_ID.',
+                      'runtime': 'Docker is unavailable or a leftover container could not be removed. '
+                                 'No new attempt was started. Restore access, then use autopilot recover TASK_ID.',
+                      'limits': 'The container was stopped by its memory limit.',
+                      'dependency': 'The verified result of an earlier step is missing or changed.',
+                      'source': 'Check the selected paths and Git commit for drift.',
+                      'grant': 'The grant is revoked, expired or no longer matches the source. '
+                               'Issue a new grant and create a new task.'}.get(holds[-1],
                       'Inspect the last attempt and export before retrying. Do not resend an uncertain turn.')
         limits = direct_config.effective_limits(config["profile"], config["limits"])
         summary.update(config, limits=limits, reason=reason)
