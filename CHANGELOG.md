@@ -4,7 +4,7 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
-## 0.9.0
+## 0.9.0 (2026-12-26)
 
 - Run Sandbox, Autopilot, Native MCP and MP4 on Windows through WSL2 and on macOS through Lima (Preview). See the [Linux VM guide](docs/vm-hosts.md).
 - Update aiohttp, PyJWT, pytest and Pygments to versions without known advisories.
