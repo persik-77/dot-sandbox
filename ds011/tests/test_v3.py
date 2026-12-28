@@ -40,11 +40,13 @@ class Owner(unittest.TestCase):
                 entry=db.add(project,'requirement','Retain the public API',source='owner')
                 key='k'*32
                 lease=pc.Lease(root,'alpha',key,notes=(root/'notes',project))
-                doc=dict(task=task,action='forget',entry=entry)
+                doc=dict(task=task,action='forget',entry=entry,version=1)
                 self.assertEqual(lease.request(key,dict(doc,action='inspect'))['entries'][0]['id'],entry)
                 token=lease.request(key,doc)['ticket']
                 db.update(project,entry,'Keep compatibility',expected_version=1)
                 with self.assertRaises(ValueError):lease.request(key,dict(doc,confirm=token))
+                with self.assertRaises(ValueError):lease.request(key,doc)
+                doc['version']=lease.request(key,dict(doc,action='inspect'))['entries'][0]['version']
                 lease.request(key,dict(doc,confirm=lease.request(key,doc)['ticket']))
                 self.assertIsNone(db.get(project,entry))
                 doc=dict(task=task,action='restrict')

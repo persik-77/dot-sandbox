@@ -135,6 +135,12 @@ class Identity(Base):
         subprocess.run(['git', 'clone', '-q', str(moved), str(clone)], check=True)
         self.assertNotEqual(self.store.project(clone), p)
 
+    def test_missing_repository_history_is_refused(self):
+        self.store.project(self.one)
+        (self.one/'.git').rename(self.tmp/'detached-history')
+        with self.assertRaises(memory.Conflict):
+            self.store.project(self.one,create=False)
+
     def test_reused_directory_with_other_repository_is_refused(self):
         p = self.store.project(self.one)
         with self.store.tx() as db:

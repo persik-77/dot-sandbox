@@ -87,8 +87,9 @@ class Run(unittest.TestCase):
             code, out = self.cli('--yes', env=dict(DOT_QUICKSTART_FAIL_AFTER=point))
             self.assertEqual(code, 9)
             self.assertTrue((self.state / 'journal.json').exists())
-            code, out = self.cli()
+            code, out = self.cli('--recover')
             self.assertEqual(len(out['recovered']), partial)
+            self.assertTrue(all((self.state/p).exists() for p in out['recovered']))
             self.assertEqual(list((self.state / 'work').iterdir()), [])
             self.assertFalse((self.state / 'journal.json').exists())
 
@@ -110,6 +111,24 @@ class Run(unittest.TestCase):
         before=journal.read_bytes()
         self.cli('--check')
         self.assertEqual(journal.read_bytes(),before)
+
+    def test_interruption_preserves_user_edits(self):
+        self.assertEqual(self.cli('--yes',env=dict(DOT_QUICKSTART_FAIL_AFTER='export'))[0],9)
+        partial=next((self.state/'exports').iterdir())
+        (partial/'user.txt').write_text('my work')
+        self.assertEqual(self.cli()[0],0)
+        self.assertTrue((partial/'user.txt').is_file())
+        self.assertEqual(self.cli('--yes')[0],0)
+        self.assertEqual([x.read_text() for x in self.state.rglob('user.txt')],['my work'])
+        self.assertEqual(self.cli('--uninstall')[0],5)
+
+    def test_sparse_backups_are_never_replaced(self):
+        self.assertEqual(self.cli('--yes')[0],0)
+        for version in ('one','two','three'):
+            (self.state/'config.json').write_text(json.dumps(dict(version=version)))
+            if version=='three':(self.state/'config.json.bak-1').unlink()
+            self.assertEqual(self.cli('--yes')[0],0)
+        self.assertEqual(json.loads((self.state/'config.json.bak-2').read_text())['version'],'two')
 
     def test_uninstall_removes_only_the_state(self):
         self.cli('--yes')

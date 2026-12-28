@@ -422,23 +422,32 @@ class Checkpoints:
         record = dict(task=task, messages=messages, executed=sorted(set(executed_tool_calls)), ts=time.time(),
                       digest=digest(messages))
         record['seal'] = digest(record)
-        name = f'{int(record["ts"] * 1e6):020d}-{record["digest"][:12]}.json'
-        atomic_write(self.root / name, json.dumps(record, ensure_ascii=False).encode())
+        name = f'{int(record["ts"] * 1e6):020d}-{record["seal"][:12]}.json'
+        # Publish the intent first. A crash or lost receipt must never make an
+        # older pending call runnable. A missing target requires reconciliation.
+        atomic_write(self.root / 'HEAD',name.encode('ascii'))
+        atomic_write(self.root / name,json.dumps(record,ensure_ascii=False).encode())
         return name
 
     def latest(self):
-        for path in sorted(self.root.glob('*.json'), reverse=True):
-            try:
-                record = json.loads(safety.private_file(path).read_text())
-            except (ValueError, OSError):
-                continue
-            if (isinstance(record, dict) and record.pop('seal',None) == digest(record)
-                    and record.get('digest') == digest(record.get('messages'))):
-                return record
-        return None
+        try:
+            head=safety.private_file(self.root/'HEAD')
+            if not head.exists() and not any(self.root.glob('*.json')):
+                return None
+            name=head.read_text(encoding='ascii')
+            if not re.fullmatch(r'[0-9]{20}-[0-9a-f]{12}\.json',name):raise ValueError()
+            record=json.loads(safety.private_file(self.root/name).read_text(encoding='utf-8'))
+            if not isinstance(record,dict):raise ValueError()
+            seal=record.pop('seal',None)
+            if (seal!=digest(record) or not name.endswith('-'+seal[:12]+'.json') or
+                    record.get('digest')!=digest(record.get('messages'))):raise ValueError()
+            return record
+        except (ValueError,OSError):
+            raise ValueError('checkpoint unavailable; reconcile before running any tool') from None
 
     def pending_calls(self, record):
         """Tool calls in the record that have no result and were not executed: the only ones safe to run."""
+        if not record or record!=self.latest():raise ValueError('stale checkpoint')
         done = set(record['executed'])
         answered = {m.get('tool_call_id') for m in record['messages'] if m.get('role') == 'tool'}
         calls = [c for m in record['messages'] if m.get('role') == 'assistant' for c in m.get('tool_calls') or []]

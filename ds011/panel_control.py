@@ -61,7 +61,8 @@ class Lease:
             if action=='forget' and self.notes:
                 entry=doc.get('entry')
                 found=next((x for x in self._inspect(row)['entries'] if x['id']==entry),None)
-                if not found:raise ValueError('entry unavailable')
+                if not found or type(doc.get('version')) is not int or doc['version']!=found['version']:
+                    raise ValueError('entry unavailable or changed; inspect again')
                 row=dict(row,entry=entry,entry_version=found['version'])
             elif action=='restrict':
                 if not self.remaining:raise PermissionError('no changes available')
@@ -76,7 +77,7 @@ class Lease:
                 return dict(ticket=ticket,action=action,**row,
                     effect={'pause':'Pause the local queue only.', 'cancel':'Cancel locally. A remote turn may continue.',
                             'resume':'Resume an empty queue phase only. Never resend.',
-                            'forget':'Permanently forget the selected project note: '+str(row.get('entry','')),
+                            'forget':'Permanently forget note '+str(row.get('entry',''))+' v'+str(row.get('entry_version','')),
                             'restrict':'Remove resume and cancel for this session and limit remaining changes to one.',
                             'revoke':'End this control session; runner grants are unchanged.'}[action])
             saved,self.preview = self.preview,None

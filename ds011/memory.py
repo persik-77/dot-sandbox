@@ -133,7 +133,7 @@ class Store:
         with self.tx() as db:
             row = db.execute('SELECT id,path,root FROM projects WHERE dev=? AND ino=?', (fp['dev'], fp['ino'])).fetchone()
             if row:
-                if row[2] and fp['root'] and row[2] != fp['root']:
+                if row[2] != fp['root']:
                     raise Conflict('directory was reused by a different repository; register it again under a new name')
                 if row[1] != fp['path']:
                     db.execute('UPDATE projects SET path=?,ts=? WHERE id=?', (fp['path'], _now(), row[0]))

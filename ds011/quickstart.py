@@ -243,7 +243,7 @@ class State:
             if tmp.exists():tmp.unlink()
 
     def recover(self):
-        """If a previous run stopped midway, remove what it created and report it."""
+        """Move interrupted work aside after consent. Never discard unknown edits."""
         journal = self.load('journal.json', None)
         if not journal:
             return None
@@ -256,12 +256,10 @@ class State:
             raise Stop('completed run in recovery journal; inspect before continuing',5)
         for path in reversed(created):
             p = self.root / path
-            if p.is_dir() and not p.is_symlink():
-                shutil.rmtree(str(p), ignore_errors=True)
-                removed.append(path)
-            elif p.exists() or p.is_symlink():
-                p.unlink()
-                removed.append(path)
+            if p.exists():
+                saved=Path(tempfile.mkdtemp(prefix='recovered-',dir=str(self.root))) / p.name
+                p.rename(saved)
+                removed.append(saved.relative_to(self.root).as_posix())
         (self.root / 'journal.json').unlink()
         return removed
 
@@ -284,8 +282,11 @@ class State:
         manifest['version'] = _version()
         old = self.load('config.json', None)
         if old is not None and old != config:
-            n = len(list(self.root.glob('config.json.bak-*'))) + 1
-            self.write('config.json.bak-%d' % n, old)
+            numbers=[int(p.name.rsplit('-',1)[1]) for p in self.root.glob('config.json.bak-*')
+                     if p.name.rsplit('-',1)[1].isdigit()]
+            n=max(numbers,default=0)+1
+            with (self.root / ('config.json.bak-%d' % n)).open('x') as out:
+                json.dump(old,out);out.flush();os.fsync(out.fileno())
         self.write('config.json', config)
         self.write('manifest.json', manifest)
         (self.root / 'journal.json').unlink()
@@ -401,6 +402,7 @@ def main(argv=None):
     parser.add_argument('--mode', choices=MODES, default='local')
     parser.add_argument('--yes', action='store_true', help='write state and run the first task')
     parser.add_argument('--check', action='store_true', help='only show what is ready and missing')
+    parser.add_argument('--recover',action='store_true',help='move interrupted work aside and stop')
     parser.add_argument('--undo', action='store_true', help='restore the previous quickstart configuration')
     parser.add_argument('--uninstall', action='store_true', help='remove the quickstart state directory only')
     parser.add_argument('--state', type=Path, default=None)
@@ -412,7 +414,7 @@ def main(argv=None):
     state = State(args.state or Path(os.environ.get('DOT_QUICKSTART_STATE') or default_state()))
     out = dict(mode=args.mode)
     try:
-        if sum((args.yes,args.undo,args.uninstall,args.check))>1:raise Stop('choose a single action',5)
+        if sum((args.yes,args.undo,args.uninstall,args.check,args.recover))>1:raise Stop('choose a single action',5)
         state.validate()
         if args.uninstall:
             out.update(action='uninstall', **state.uninstall())
@@ -420,13 +422,16 @@ def main(argv=None):
         if args.undo:
             out.update(action='undo', config=state.undo())
             return _emit(out, args.json, 'Restored the previous configuration: %s' % out['config'])
-        recovered = state.recover() if not args.check and (state.root / 'journal.json').exists() else None
+        recovered = state.recover() if (args.yes or args.recover) and (state.root / 'journal.json').exists() else None
+        if args.recover:
+            out.update(recovered=recovered or [])
+            return _emit(out,args.json,'Preserved partial work: '+str(recovered or []))
         facts = detect()
         steps = plan(args.mode, facts)
         out.update(facts=facts, steps=steps, ready=ready(steps), integrity=integrity(), recovered=recovered)
         text = render(args.mode, facts, steps, args.check)
         if recovered is not None:
-            text = 'A previous run was interrupted; removed %d partial paths.\n' % len(recovered) + text
+            text = 'A previous run was interrupted; preserved %d partial paths.\n' % len(recovered) + text
         if args.check or not args.yes or not ready(steps):
             _emit(out, args.json, text)
             return 0 if ready(steps) else 3

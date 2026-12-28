@@ -92,17 +92,17 @@ function controls(parent, task) {
           if (!r.ok) throw Error('Denied, stale or unavailable. Inspect state before retrying.');
           return r.json();
         };
-        const entry=selected.value;
-        const p=await send({task,action,entry});
+        const entry=selected.value, version=Number(selected.selectedOptions[0]?.dataset.version);
+        const p=await send({task,action,entry,version});
         if(action==='inspect') {
           selected.textContent=''; selected.hidden=!p.entries.length;
-          p.entries.forEach(e=>{const option=el('option','',e.kind+' · '+e.id);option.value=e.id;selected.append(option);});
+          p.entries.forEach(e=>{const option=el('option','',e.kind+' · '+e.id+' v'+e.version);option.value=e.id;option.dataset.version=e.version;selected.append(option);});
           note.style.whiteSpace='pre-wrap';note.style.overflowWrap='anywhere';
           note.textContent=`${p.allowed.join(', ')} · ${p.remaining} changes · ${p.seconds}s\n`+
             p.entries.map(e=>e.id+': '+e.body).join('\n')+'\n'+(p.diff || 'No approved diff');return;
         }
         if (confirm(`${p.project} · ${p.task_id} · ${p.state} v${p.version}\n${p.effect}`)) {
-          const result=await send({task,action,entry,confirm:p.ticket});
+          const result=await send({task,action,entry,version,confirm:p.ticket});
           note.textContent=result.state || 'Control session ended';selected.textContent='';selected.hidden=true;
         }
       } catch(e) {note.textContent=e.message;} finally {key.value='';b.disabled=false;}

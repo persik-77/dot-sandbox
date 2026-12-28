@@ -223,6 +223,18 @@ class Recovery(Tmp):
         reopened = context.SyncSession(self.tmp / 'sync.json')
         self.assertEqual(reopened.prepare(changed)['mode'], 'full')
 
+    def test_missing_or_damaged_last_receipt_stops_recovery(self):
+        for state in ('missing','corrupt'):
+            cps=context.Checkpoints(self.tmp/state)
+            msgs=[dict(role='assistant',tool_calls=[dict(id='sent')])]
+            cps.save('job',msgs)
+            old=cps.latest()
+            last=cps.root/cps.save('job',msgs,executed_tool_calls=['sent'])
+            if state=='corrupt':last.write_bytes(b'{')
+            else:last.unlink()
+            with self.assertRaises(ValueError):cps.latest()
+            with self.assertRaises(ValueError):cps.pending_calls(old)
+
     def test_checkpoint_recovery_does_not_replay_side_effects(self):
         cps = context.Checkpoints(self.tmp / 'cp')
         msgs = [dict(role='user', content='task'),
