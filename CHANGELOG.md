@@ -4,7 +4,7 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
-## 0.10.0
+## 0.10.0 (Windows and macOS Preview)
 
 - Provider recognizes the Dot composer with separate Dictate and Send controls, including when Send has no primary-action marker. It still refuses ambiguous or unrelated buttons.
 - Windows creates new private directories with a protected owner-only access list from the start. Existing directory permissions are not rewritten.
