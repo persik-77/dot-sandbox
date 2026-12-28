@@ -15,6 +15,8 @@ import json
 import os
 import platform
 import shutil
+import re
+import tempfile
 import subprocess
 import sys
 import time
@@ -186,6 +188,34 @@ class State:
     def __init__(self, root):
         self.root = Path(root)
 
+    def validate(self, remove=False):
+        root=self.root.absolute()
+        for p in (root, *root.parents):
+            if p.is_symlink() or (os.name=='nt' and p.exists() and getattr(p.stat(),'st_file_attributes',0)&1024):
+                raise Stop('use a dedicated state directory without links',5)
+        if not root.exists():return
+        if not root.is_dir() or root in (Path.home(),Path.cwd(),Path(root.anchor)):
+            raise Stop('dedicated quickstart state required',5)
+        marker=root/'.quickstart-v1'
+        if not any(root.iterdir()) and not remove:return
+        if marker.is_symlink() or not marker.is_file() or marker.read_bytes()!=b'dot-sandbox quickstart v1\n':
+            raise Stop('not an owned quickstart directory; choose a fresh directory',5)
+        for path in root.rglob('*'):
+            if (path.is_symlink() or getattr(path.stat(),'st_file_attributes',0)&1024 or
+                    not (path.is_dir() or path.is_file() and path.stat().st_nlink==1)):
+                raise Stop('unsafe entry in state',5)
+        if remove:
+            manifest=self.load('manifest.json',{})
+            if not isinstance(manifest,dict) or not isinstance(manifest.get('artifacts'),dict):
+                raise Stop('no completed quickstart manifest',5)
+            expected=manifest['artifacts']
+            for path in root.rglob('*'):
+                rel=path.relative_to(root).as_posix()
+                if path.is_dir() and any(n.startswith(rel+'/') for n in expected):continue
+                if path.is_file() and re.fullmatch(r'\.quickstart-v1|manifest\.json|config\.json(?:\.bak-\d+)?',rel):continue
+                if rel not in expected or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=expected[rel]:
+                    raise Stop('unrecognized or changed files; nothing removed',5)
+
     def _private(self, path):
         path.mkdir(parents=True, exist_ok=True)
         if path.is_symlink():
@@ -201,11 +231,16 @@ class State:
 
     def write(self, name, value):
         self._private(self.root)
-        tmp = self.root / ('.' + name + '.tmp')
-        tmp.write_text(json.dumps(value, indent=1))
-        if os.name != 'nt':
-            os.chmod(tmp, 0o600)
-        os.replace(str(tmp), str(self.root / name))
+        fd,name_tmp=tempfile.mkstemp(dir=str(self.root))
+        tmp=Path(name_tmp)
+        try:
+            with os.fdopen(fd,'w') as stream:
+                json.dump(value,stream,indent=1)
+                stream.flush();os.fsync(stream.fileno())
+            json.loads(tmp.read_text())
+            os.replace(str(tmp),str(self.root/name))
+        finally:
+            if tmp.exists():tmp.unlink()
 
     def recover(self):
         """If a previous run stopped midway, remove what it created and report it."""
@@ -213,7 +248,13 @@ class State:
         if not journal:
             return None
         removed = []
-        for path in reversed(journal.get('created', [])):
+        created=journal.get('created') if isinstance(journal,dict) else None
+        if not isinstance(created,list) or any(not isinstance(n,str) or not re.fullmatch(
+                r'(work|exports)/\d{8}-\d{6}-[0-9a-f]{6}',n) for n in created):
+            raise Stop('invalid recovery journal; nothing removed',5)
+        if set(created).intersection(self.load('manifest.json',{}).get('created',[])):
+            raise Stop('completed run in recovery journal; inspect before continuing',5)
+        for path in reversed(created):
             p = self.root / path
             if p.is_dir() and not p.is_symlink():
                 shutil.rmtree(str(p), ignore_errors=True)
@@ -225,11 +266,20 @@ class State:
         return removed
 
     def begin(self, created):
+        self.validate()
+        self._private(self.root)
+        marker=self.root/'.quickstart-v1'
+        if not marker.exists():
+            with marker.open('xb') as f:f.write(b'dot-sandbox quickstart v1\n')
         self.write('journal.json', dict(created=created, at=time.time()))
 
     def commit(self, created, config):
         manifest = self.load('manifest.json', dict(format=FORMAT, created=[], runs=0))
         manifest['created'] = sorted(set(manifest['created']) | set(created))
+        artifacts=manifest.setdefault('artifacts',{})
+        for name in created:
+            for p in (self.root/name).rglob('*'):
+                if p.is_file():artifacts[p.relative_to(self.root).as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
         manifest['runs'] += 1
         manifest['version'] = _version()
         old = self.load('config.json', None)
@@ -250,6 +300,7 @@ class State:
     def uninstall(self):
         if not self.root.exists():
             return dict(removed=[], kept=[])
+        self.validate(remove=True)
         shutil.rmtree(str(self.root))
         return dict(removed=[str(self.root)], kept=[])
 
@@ -361,13 +412,15 @@ def main(argv=None):
     state = State(args.state or Path(os.environ.get('DOT_QUICKSTART_STATE') or default_state()))
     out = dict(mode=args.mode)
     try:
+        if sum((args.yes,args.undo,args.uninstall,args.check))>1:raise Stop('choose a single action',5)
+        state.validate()
         if args.uninstall:
             out.update(action='uninstall', **state.uninstall())
             return _emit(out, args.json, 'Removed %s. Source, images and Provider profiles were not touched.' % state.root)
         if args.undo:
             out.update(action='undo', config=state.undo())
             return _emit(out, args.json, 'Restored the previous configuration: %s' % out['config'])
-        recovered = state.recover() if (state.root / 'journal.json').exists() else None
+        recovered = state.recover() if not args.check and (state.root / 'journal.json').exists() else None
         facts = detect()
         steps = plan(args.mode, facts)
         out.update(facts=facts, steps=steps, ready=ready(steps), integrity=integrity(), recovered=recovered)

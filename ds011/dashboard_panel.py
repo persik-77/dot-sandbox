@@ -135,6 +135,8 @@ def main(argv=None):
     parser.add_argument('--state', type=Path, action='append',
                         help='Autopilot state root (DOT_SANDBOX_AUTOPILOT_ROOT); repeat to show several roots')
     parser.add_argument('--model', type=Path, help='serve a saved view-model JSON instead of live state')
+    parser.add_argument('--owner-diff-sha',help='allow only this reviewed export digest')
+    parser.add_argument('--owner-memory-id',help='owner-approved project ID in DOT_SANDBOX_MEMORY')
     parser.add_argument('--owner-project',help='optional 15 minute queue control lease for one project')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--snapshot', type=Path, help='write a self-contained page and exit')
@@ -159,7 +161,12 @@ def main(argv=None):
             parser.error('owner mode needs one real state and a private terminal')
         from ds011.panel_control import Lease
         import getpass
-        lease=Lease(state[0],args.owner_project,getpass.getpass('New temporary control key (32+ characters): '))
+        notes=None
+        if args.owner_memory_id:
+            if not os.environ.get('DOT_SANDBOX_MEMORY'):parser.error('memory not configured')
+            notes=(os.environ['DOT_SANDBOX_MEMORY'],args.owner_memory_id)
+        lease=Lease(state[0],args.owner_project,getpass.getpass('New temporary control key (32+ characters): '),
+                    diff_sha=args.owner_diff_sha,notes=notes)
         read=collect
         collect=lambda:dict(read(),control_project=args.owner_project)
     server = serve(collect, args.port,lease=lease)

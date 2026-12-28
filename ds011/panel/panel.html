@@ -80,7 +80,8 @@ function controls(parent, task) {
   const key = el('input'); key.type='password'; key.placeholder='Temporary owner key'; key.autocomplete='off';
   key.setAttribute('aria-label',key.placeholder); box.append(key);
   const note = el('p'); note.setAttribute('role','status');
-  for (const action of ['pause','cancel','resume','revoke']) {
+  const selected=el('select'); selected.setAttribute('aria-label','Note to forget');selected.hidden=true;box.append(selected);
+  for (const action of ['inspect','pause','cancel','resume','restrict','forget','revoke']) {
     const b=el('button','',action); b.type='button';
     b.onclick=async()=>{
       b.disabled=true;
@@ -91,10 +92,18 @@ function controls(parent, task) {
           if (!r.ok) throw Error('Denied, stale or unavailable. Inspect state before retrying.');
           return r.json();
         };
-        const p=await send({task,action});
+        const entry=selected.value;
+        const p=await send({task,action,entry});
+        if(action==='inspect') {
+          selected.textContent=''; selected.hidden=!p.entries.length;
+          p.entries.forEach(e=>{const option=el('option','',e.kind+' · '+e.id);option.value=e.id;selected.append(option);});
+          note.style.whiteSpace='pre-wrap';note.style.overflowWrap='anywhere';
+          note.textContent=`${p.allowed.join(', ')} · ${p.remaining} changes · ${p.seconds}s\n`+
+            p.entries.map(e=>e.id+': '+e.body).join('\n')+'\n'+(p.diff || 'No approved diff');return;
+        }
         if (confirm(`${p.project} · ${p.task_id} · ${p.state} v${p.version}\n${p.effect}`)) {
-          const result=await send({task,action,confirm:p.ticket});
-          note.textContent=result.state || 'Control session ended';
+          const result=await send({task,action,entry,confirm:p.ticket});
+          note.textContent=result.state || 'Control session ended';selected.textContent='';selected.hidden=true;
         }
       } catch(e) {note.textContent=e.message;} finally {key.value='';b.disabled=false;}
     }; box.append(b);

@@ -121,6 +121,13 @@ class ProviderR2(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200, doc)
         self.assertEqual(self.lab.double.send_count('R2-ACCEPTED'), 1)
 
+    async def test_store_false_never_repeats_a_completed_send(self):
+        args=(CLIENT,'no-store','no-store','V3-NO-STORE')
+        self.assertEqual((await self.post(*args,store=False))[0],200)
+        status,doc,_=await self.post(*args,store=False)
+        self.assertEqual((status,doc['error']['code']),(409,'replay_unavailable'))
+        self.assertEqual(self.lab.double.send_count('V3-NO-STORE'),1)
+
     async def test_disconnect_drains_and_replays_while_queued_line_gets_its_own_answer(self):
         for streaming in (False, True):
             with self.subTest(streaming=streaming):

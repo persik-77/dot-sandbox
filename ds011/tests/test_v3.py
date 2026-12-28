@@ -30,6 +30,28 @@ class Retrieval(unittest.TestCase):
 
 @unittest.skipUnless(os.name=='posix','Linux local queue')
 class Owner(unittest.TestCase):
+    def test_lease_only_reduces_and_refuses_stale_memory(self):
+        from ds011 import panel_control as pc
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            task=pc.release.command('start',state_root=root,project='alpha',goal='Fix addition in sums.py.')['task_id']
+            with pc.closing(pc.memory.Store(root/'notes',create=True)) as db:
+                project=db.project(root)
+                entry=db.add(project,'requirement','Retain the public API',source='owner')
+                key='k'*32
+                lease=pc.Lease(root,'alpha',key,notes=(root/'notes',project))
+                doc=dict(task=task,action='forget',entry=entry)
+                self.assertEqual(lease.request(key,dict(doc,action='inspect'))['entries'][0]['id'],entry)
+                token=lease.request(key,doc)['ticket']
+                db.update(project,entry,'Keep compatibility',expected_version=1)
+                with self.assertRaises(ValueError):lease.request(key,dict(doc,confirm=token))
+                lease.request(key,dict(doc,confirm=lease.request(key,doc)['ticket']))
+                self.assertIsNone(db.get(project,entry))
+                doc=dict(task=task,action='restrict')
+                lease.request(key,dict(doc,confirm=lease.request(key,doc)['ticket']))
+                with self.assertRaises(PermissionError):lease.request(key,dict(task=task,action='cancel'))
+                self.assertEqual(lease.remaining,1)
+
     def test_real_queue_fences(self):
         from ds011 import panel_control as pc
         with tempfile.TemporaryDirectory() as d:

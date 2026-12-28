@@ -267,9 +267,14 @@ class Store:
             current = row[0] if row and row[0] not in chain else None
         return chain
 
-    def forget(self, project, ident):
+    def forget(self, project, ident, *, expected_version=None):
         with self.tx() as db:
-            row = db.execute('SELECT rowid FROM entries WHERE id=? AND project=?', (ident, project)).fetchone()
+            row = db.execute('SELECT rowid,version,status,expires FROM entries WHERE id=? AND project=?', (ident, project)).fetchone()
+            if expected_version is not None:
+                if (not row or row[1]!=expected_version or row[2]!='active' or row[3] and row[3]<=_now()):
+                    raise Conflict('entry changed since preview')
+                db.execute('CREATE TABLE IF NOT EXISTS panel_history(action TEXT, project TEXT, entry TEXT, ts REAL)')
+                db.execute('INSERT INTO panel_history VALUES(?,?,?,?)',('forget',project,ident,_now()))
             if not row:
                 return False
             db.execute('DELETE FROM fts WHERE rowid=?', (row[0],))

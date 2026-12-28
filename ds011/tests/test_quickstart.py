@@ -92,6 +92,25 @@ class Run(unittest.TestCase):
             self.assertEqual(list((self.state / 'work').iterdir()), [])
             self.assertFalse((self.state / 'journal.json').exists())
 
+    def test_unowned_or_modified_state_stays(self):
+        self.state.mkdir()
+        other=self.state/'keep'
+        other.write_text('mine')
+        self.assertEqual(self.cli('--uninstall')[0],5)
+        self.assertEqual(other.read_text(),'mine')
+        other.unlink()
+        self.assertEqual(self.cli('--yes')[0],0)
+        other.write_text('mine')
+        self.assertEqual(self.cli('--uninstall')[0],5)
+        self.assertTrue(other.is_file())
+
+    def test_check_does_not_consume_a_recovery_journal(self):
+        self.assertEqual(self.cli('--yes',env=dict(DOT_QUICKSTART_FAIL_AFTER='copy'))[0],9)
+        journal=self.state/'journal.json'
+        before=journal.read_bytes()
+        self.cli('--check')
+        self.assertEqual(journal.read_bytes(),before)
+
     def test_uninstall_removes_only_the_state(self):
         self.cli('--yes')
         code, out = self.cli('--uninstall')
