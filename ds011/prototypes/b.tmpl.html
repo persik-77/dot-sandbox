@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dot Sandbox dashboard — Prototype B: Pipeline</title><style>/*STYLE*/
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}.filters label{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:13px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{font-size:12px;color:var(--mute);font-weight:600;background:#fafbfc}
+td.st{text-align:center;font-size:16px}.yes{color:var(--ok)}.no{color:#c3c9d0}.not_recorded{color:#9aa3ad;font-size:12px}
+tr.proj td{background:#f0f3f7;font-weight:700}.small{font-size:12px;color:var(--mute)}.legend{font-size:13px;color:var(--mute);margin-top:10px}
+@media(max-width:760px){main{padding:12px}thead{display:none}table,tbody,tr,td{display:block;width:100%}tr{border-bottom:1px solid var(--line);padding:6px 0}
+td{border:0;padding:3px 10px}td.st{display:inline-block;width:auto;text-align:left;font-size:13px}td.st::before{content:attr(data-k) ' ';color:var(--mute)}tr.proj td{padding:8px 10px}}
+</style></head><body><main id="app"></main>
+<script type="application/json" id="model">/*FIXTURE*/</script><script>/*COMMON*/
+const app = document.getElementById('app');
+header(app, 'Pipeline — every step, every stage');
+const f = el('div', 'filters'), only = el('input'); only.type = 'checkbox'; only.id = 'only';
+const lab = el('label'); lab.append(only, document.createTextNode(' Only steps that need me')); f.append(lab); app.append(f);
+const table = el('table'), thead = el('thead'), hr = el('tr');
+['Step', 'Status', ...M.stages.map(k => STAGE[k]), 'Changes / checks', 'Updated', 'Next action'].forEach(t => hr.append(el('th', '', t)));
+thead.append(hr); table.append(thead); const body = el('tbody'); table.append(body); app.append(table);
+const MARK = {yes: '✓', no: '·', not_recorded: 'n/r'};
+function draw() {
+  body.textContent = '';
+  M.projects.forEach(p => {
+    const rows = p.plans.flatMap(pl => pl.steps.map(s => [pl, s])).filter(([, s]) => !only.checked || !['verified', 'working', 'queued'].includes(s.status));
+    if (!rows.length && only.checked) return;
+    const pr = el('tr', 'proj'), td = el('td'); td.colSpan = 11;
+    td.append(document.createTextNode(p.name + ' '));
+    p.plans.forEach(pl => td.append(el('span', 'small', ` plan ${pl.plan_id.slice(-6)}: ${pl.progress.verified}/${pl.progress.total} verified `)));
+    if (p.offline) td.append(el('span', 'offline', 'offline — last known state'));
+    p.tasks.forEach(t => td.append(el('span', 'small', ` · task ${t.task_id.slice(-6)} ${t.state}`)));
+    pr.append(td); body.append(pr);
+    rows.forEach(([pl, s]) => {
+      const r = el('tr'); const n = el('td'); n.append(el('b', '', s.id));
+      if (s.depends_on.length) n.append(el('div', 'small', 'after ' + s.depends_on.join(', ')));
+      r.append(n); const st = el('td'); st.append(el('span', 'chip ' + TONE[s.status], LABEL[s.status] || s.status)); r.append(st);
+      M.stages.forEach(k => { const c = el('td', 'st ' + s.stages[k], MARK[s.stages[k]]); c.dataset.k = STAGE[k]; c.title = STAGE[k]; r.append(c); });
+      r.append(el('td', 'small', `${s.changed_count} files${s.checks.length ? ' · ' + s.checks.join(', ') : ''}${s.actor ? ' · ' + s.actor : ''}`));
+      const u = el('td', 'small', ago(s.updated_ms)); if (s.stale) u.append(el('div', 'stale', 'stale')); r.append(u);
+      const nx = el('td'); if (s.blocker) nx.append(el('div', 'bad', s.blocker)); nx.append(el('div', 'small', s.next));
+      if (s.status !== 'verified') nx.append(commands(s)); r.append(nx);
+      body.append(r);
+    });
+  });
+}
+only.addEventListener('change', draw); draw();
+app.append(el('p', 'legend', '✓ recorded · n/r = not recorded by local receipts (review, deployment and live checks happen outside Sandbox).'));
+</script></body></html>

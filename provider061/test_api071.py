@@ -5,7 +5,10 @@ import io
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
+import time
 from typing import Any
 import unittest
 from unittest.mock import patch
@@ -33,15 +36,20 @@ class Driver:
         self.entered = asyncio.Event()
         self.wait = asyncio.Event()
         self.wait.set()
+        self.submitted_at = None
+        self.terminal = False
 
     async def turn(self, prompt, tag, cancel):
         self.sent.append(prompt)
+        self.submitted_at = time.monotonic()
+        self.terminal = False
         self.entered.set()
         await self.wait.wait()
         for item in self.answers if self.answers is not None else [tag+'|hello']:
             if isinstance(item, Exception):
                 raise item
             yield item
+        self.terminal = True
 
 
 class Local(unittest.IsolatedAsyncioTestCase):
@@ -194,18 +202,69 @@ class Local(unittest.IsolatedAsyncioTestCase):
 
     async def test_client_disconnected_after_submission(self):
         self.driver.wait.clear()
-        h = {'Idempotency-Key':'gone'}
+        h = {'Idempotency-Key':'gone','X-Dot-Conversation':'gone'}
         req = self.request('POST',URL,h,dict(model='astra-6.2-ultra',messages=[user('go')]))
-        with self.assertLogs(level='WARNING'):
-            task = asyncio.create_task(self.app._handle(req))
-            await asyncio.wait_for(self.driver.entered.wait(),1)
-            req.transport.is_closing.return_value = True
-            self.assertEqual((await asyncio.wait_for(task,1)).status,409)
+        task = asyncio.create_task(self.app._handle(req))
+        await asyncio.wait_for(self.driver.entered.wait(),1)
+        req.transport.is_closing.return_value = True
+        await asyncio.sleep(.05)
+        self.assertFalse(task.done())
         self.driver.wait.set()
-        state = await self.send('/v1/requests/gone')
-        self.assertEqual(json.loads(state.body)['stage'],'unknown')
-        self.assertEqual((await self.chat('go',h)).status,409)
+        result = await asyncio.wait_for(task,1)
+        self.assertEqual(result.status,200)
+        self.assertEqual(json.loads(result.body)['dot']['delivery'],'detached')
+        state = await self.send('/v1/requests/gone', headers=h)
+        self.assertEqual(json.loads(state.body)['stage'],'complete')
+        replay = await self.chat('go',h)
+        self.assertEqual(replay.status,200)
+        self.assertEqual(json.loads(replay.body)['dot']['delivery'],'detached')
         self.assertEqual(len(self.driver.sent),1)
+
+    async def _disconnect_before_second_submit(self, stream):
+        first_headers = {'Idempotency-Key':'first','X-Dot-Conversation':'same'}
+        self.assertEqual((await self.chat('first',first_headers)).status,200)
+        previous = self.driver.submitted_at
+        original = self.driver.turn
+        entered = asyncio.Event()
+        async def wait_before_submit(prompt, tag, cancel):
+            entered.set()
+            await cancel.wait()
+            if False:
+                yield ''
+        self.driver.turn = wait_before_submit
+        headers = {'Idempotency-Key':'second','X-Dot-Conversation':'same'}
+        body = dict(model='astra-6.2-ultra',messages=[user('second')],stream=stream)
+        req = self.request('POST',URL,headers,body)
+        task = asyncio.create_task(self.app._handle(req))
+        try:
+            await asyncio.wait_for(entered.wait(),1)
+            req.transport.is_closing.return_value = True
+            result = await asyncio.wait_for(task,1)
+        finally:
+            self.driver.turn = original
+        self.assertEqual(result.status,503)
+        self.assertEqual(self.driver.submitted_at,previous)
+        self.assertNotIn('delivery',json.loads(result.body))
+        self.assertNotIn('detached',result.body.decode())
+        self.assertEqual(len(self.driver.sent),1)
+        state = await self.send('/v1/requests/second',headers=headers)
+        self.assertEqual(json.loads(state.body)['stage'],'cancelled')
+        later = await self.chat('later',{'Idempotency-Key':'later','X-Dot-Conversation':'same'})
+        self.assertEqual(later.status,200)
+        self.assertEqual(len(self.driver.sent),2)
+
+    async def test_stream_disconnect_before_second_send_is_not_detached(self):
+        await self._disconnect_before_second_submit(True)
+
+    async def test_nonstream_disconnect_before_second_send_is_not_detached(self):
+        await self._disconnect_before_second_submit(False)
+
+    def test_server_imports_without_repo_root_when_memory_is_off(self):
+        code = ('import os,sys; sys.path.insert(0,os.getcwd()); import server; '
+                "assert 'ds011' not in sys.modules")
+        done = subprocess.run([sys.executable,'-I','-c',code],cwd=Path(server.__file__).parent,
+                              capture_output=True,text=True,timeout=20)
+        self.assertEqual(done.returncode,0,done.stderr)
 
     async def test_limit_no_dispatch_and_management_available(self):
         with patch.object(api071,'LIMIT',2):

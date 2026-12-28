@@ -4,6 +4,13 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.11.0 (unreleased candidate)
+
+- Experimental Provider: detached delivery, scoped reconciliation, validation before enqueue.
+- Opt-in project memory, context packing and experimental local search. See [the guide](docs/ds011.md).
+- Quickstart, seven regression recipes and a local dashboard. No new runner grants.
+- Windows and macOS remain Preview. No live client acceptance is implied by offline tests.
+
 ## 0.10.0 (Windows and macOS Preview)
 
 - Provider recognizes the Dot composer with separate Dictate and Send controls, including when Send has no primary-action marker. It still refuses ambiguous or unrelated buttons.

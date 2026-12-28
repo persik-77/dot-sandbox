@@ -70,8 +70,18 @@ class Ledger:
     def one(self, sql, *args):
         return self.db.execute(sql, args).fetchone()
 
-    def blocked(self):
-        return bool(self.one("SELECT 1 FROM dispatch070 WHERE stage='unknown' LIMIT 1"))
+    def blocked(self, scope=None):
+        if scope is None:
+            return bool(self.one("SELECT 1 FROM dispatch070 WHERE stage='unknown' LIMIT 1"))
+        return bool(self.one("SELECT 1 FROM dispatch070 WHERE stage='unknown' AND scope=? LIMIT 1", scope))
+
+    def blocked_ids(self, scope=None):
+        if scope is None:
+            rows = self.db.execute("SELECT k FROM dispatch070 WHERE stage IN ('unknown','sending','submitted') ORDER BY rowid")
+        else:
+            rows = self.db.execute("SELECT k FROM dispatch070 WHERE stage IN ('unknown','sending','submitted') "
+                                   "AND scope=? ORDER BY rowid", (scope,))
+        return ['chatcmpl-' + row[0] for row in rows]
 
     def status(self, k, scope):
         row = self.one('SELECT stage,attempts FROM dispatch070 WHERE k=? AND scope=?', k, scope)
@@ -85,7 +95,7 @@ class Ledger:
     def prior(self, k, d, legacy):
         if time.monotonic() >= self.next_expiry:
             self.expire()
-        row = self.one('SELECT d,result,ts,stage FROM jobs LEFT JOIN dispatch070 USING(k) WHERE k=?', k)
+        row = self.one('SELECT d,result,ts,stage,attempts FROM jobs LEFT JOIN dispatch070 USING(k) WHERE k=?', k)
         if not row:
             # Never grant access to results written before owner scoping.
             if self.one('SELECT 1 FROM jobs LEFT JOIN dispatch070 USING(k) WHERE k=? AND stage IS NULL', legacy):
@@ -94,7 +104,7 @@ class Ledger:
         if row[0] == d:
             if row[3]=='complete' and row[1] and time.time()-86400 <= row[2] <= time.time():
                 return json.loads(row[1])
-            if row[3] in ('queued','not_submitted'):
+            if row[3] in ('queued','not_submitted') and row[4]==0:
                 return None  # resupply original body after restart, no previous send
         code = ('idempotency_conflict' if row[0] != d else
                 'delivery_unknown' if row[3] in ('unknown','sending','submitted') else 'replay_unavailable')

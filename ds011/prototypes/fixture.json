@@ -1,0 +1,383 @@
+{
+ "schema": "dot-sandbox.dashboard/1",
+ "generated_ms": 1798358000000,
+ "source": "fixture",
+ "read_only": true,
+ "stages": [
+  "submitted",
+  "tests_passed",
+  "reviewed",
+  "integrated",
+  "deployed",
+  "live_verified"
+ ],
+ "projects": [
+  {
+   "name": "billing",
+   "plans": [
+    {
+     "plan_id": "000000000000000000000000000000b1",
+     "complete": false,
+     "steps": [
+      {
+       "id": "invoice-rounding",
+       "task_id": "00000000000000000000000000000004",
+       "status": "verified",
+       "stages": {
+        "submitted": "yes",
+        "tests_passed": "yes",
+        "reviewed": "not_recorded",
+        "integrated": "no",
+        "deployed": "not_recorded",
+        "live_verified": "not_recorded"
+       },
+       "depends_on": [],
+       "blocked_by": [],
+       "attempts": 2,
+       "changed_files": [
+        "billing/rounding.py",
+        "tests/test_rounding.py"
+       ],
+       "changed_count": 2,
+       "checks": [
+        "units",
+        "lint"
+       ],
+       "blocker": null,
+       "next": "Review the export and apply the patch yourself.",
+       "created_ms": 1798355600000,
+       "updated_ms": 1798357700000,
+       "stale": false,
+       "patch_sha256": "abababababababababababababababababababababababababababababababab",
+       "actor": "worker",
+       "actions": {
+        "pause": "./dot-sandbox autopilot pause 00000000000000000000000000000004",
+        "resume": "./dot-sandbox autopilot resume 00000000000000000000000000000004",
+        "cancel": "./dot-sandbox autopilot cancel 00000000000000000000000000000004",
+        "revoke": "./dot-sandbox projects STATE revoke GRANT",
+        "approve": "./dot-sandbox autopilot preview PROJECT --config PLAN.json  (then plan --approve DIGEST)"
+       }
+      },
+      {
+       "id": "refund-api",
+       "task_id": "00000000000000000000000000000005",
+       "status": "working",
+       "stages": {
+        "submitted": "yes",
+        "tests_passed": "no",
+        "reviewed": "not_recorded",
+        "integrated": "no",
+        "deployed": "not_recorded",
+        "live_verified": "not_recorded"
+       },
+       "depends_on": [],
+       "blocked_by": [],
+       "attempts": 1,
+       "changed_files": [],
+       "changed_count": 0,
+       "checks": [],
+       "blocker": null,
+       "next": "Wait. Use autopilot cancel or pause TASK_ID to stop it.",
+       "created_ms": 1798355600000,
+       "updated_ms": 1798356140000,
+       "stale": true,
+       "patch_sha256": null,
+       "actor": null,
+       "actions": {
+        "pause": "./dot-sandbox autopilot pause 00000000000000000000000000000005",
+        "resume": "./dot-sandbox autopilot resume 00000000000000000000000000000005",
+        "cancel": "./dot-sandbox autopilot cancel 00000000000000000000000000000005",
+        "revoke": "./dot-sandbox projects STATE revoke GRANT",
+        "approve": "./dot-sandbox autopilot preview PROJECT --config PLAN.json  (then plan --approve DIGEST)"
+       }
+      },
+      {
+       "id": "csv-export",
+       "task_id": "00000000000000000000000000000006",
+       "status": "waiting_for_client",
+       "stages": {
+        "submitted": "yes",
+        "tests_passed": "no",
+        "reviewed": "not_recorded",
+        "integrated": "no",
+        "deployed": "not_recorded",
+        "live_verified": "not_recorded"
+       },
+       "depends_on": [],
+       "blocked_by": [],
+       "attempts": 0,
+       "changed_files": [],
+       "changed_count": 0,
+       "checks": [],
+       "blocker": "The MCP client is not connected.",
+       "next": "Connect the client with autopilot mcp TASK_ID. Sandbox cannot start a turn of the model.",
+       "created_ms": 1798355600000,
+       "updated_ms": 1798357700000,
+       "stale": false,
+       "patch_sha256": null,
+       "actor": null,
+       "actions": {
+        "pause": "./dot-sandbox autopilot pause 00000000000000000000000000000006",
+        "resume": "./dot-sandbox autopilot resume 00000000000000000000000000000006",
+        "cancel": "./dot-sandbox autopilot cancel 00000000000000000000000000000006",
+        "revoke": "./dot-sandbox projects STATE revoke GRANT",
+        "approve": "./dot-sandbox autopilot preview PROJECT --config PLAN.json  (then plan --approve DIGEST)"
+       }
+      },
+      {
+       "id": "join",
+       "task_id": "00000000000000000000000000000007",
+       "status": "waiting_dependency",
+       "stages": {
+        "submitted": "no",
+        "tests_passed": "no",
+        "reviewed": "not_recorded",
+        "integrated": "no",
+        "deployed": "not_recorded",
+        "live_verified": "not_recorded"
+       },
+       "depends_on": [
+        "invoice-rounding",
+        "refund-api",
+        "csv-export"
+       ],
+       "blocked_by": [
+        "refund-api",
+        "csv-export"
+       ],
+       "attempts": 0,
+       "changed_files": [],
+       "changed_count": 0,
+       "checks": [],
+       "blocker": "Waits for earlier steps.",
+       "next": "Finish the earlier steps first.",
+       "created_ms": 1798355600000,
+       "updated_ms": 1798357700000,
+       "stale": false,
+       "patch_sha256": null,
+       "actor": null,
+       "actions": {
+        "pause": "./dot-sandbox autopilot pause 00000000000000000000000000000007",
+        "resume": "./dot-sandbox autopilot resume 00000000000000000000000000000007",
+        "cancel": "./dot-sandbox autopilot cancel 00000000000000000000000000000007",
+        "revoke": "./dot-sandbox projects STATE revoke GRANT",
+        "approve": "./dot-sandbox autopilot preview PROJECT --config PLAN.json  (then plan --approve DIGEST)"
+       }
+      }
+     ],
+     "progress": {
+      "verified": 1,
+      "total": 4
+     },
+     "current_blocker": "The MCP client is not connected.",
+     "next": "Connect the client with autopilot mcp TASK_ID. Sandbox cannot start a turn of the model."
+    }
+   ],
+   "tasks": [],
+   "offline": false
+  },
+  {
+   "name": "calc",
+   "plans": [
+    {
+     "plan_id": "000000000000000000000000000000a1",
+     "complete": true,
+     "steps": [
+      {
+       "id": "shout",
+       "task_id": "00000000000000000000000000000001",
+       "status": "verified",
+       "stages": {
+        "submitted": "yes",
+        "tests_passed": "yes",
+        "reviewed": "not_recorded",
+        "integrated": "yes",
+        "deployed": "not_recorded",
+        "live_verified": "not_recorded"
+       },
+       "depends_on": [],
+       "blocked_by": [],
+       "attempts": 1,
+       "changed_files": [
+        "calc/text.py",
+        "tests/test_shout.py"
+       ],
+       "changed_count": 2,
+       "checks": [
+        "units"
+       ],
+       "blocker": null,
+       "next": "Review the export and apply the patch yourself.",
+       "created_ms": 1798355600000,
+       "updated_ms": 1798357700000,
+       "stale": false,
+       "patch_sha256": "abababababababababababababababababababababababababababababababab",
+       "actor": "worker",
+       "actions": {
+        "pause": "./dot-sandbox autopilot pause 00000000000000000000000000000001",
+        "resume": "./dot-sandbox autopilot resume 00000000000000000000000000000001",
+        "cancel": "./dot-sandbox autopilot cancel 00000000000000000000000000000001",
+        "revoke": "./dot-sandbox projects STATE revoke GRANT",
+        "approve": "./dot-sandbox autopilot preview PROJECT --config PLAN.json  (then plan --approve DIGEST)"
+       }
+      },
+      {
+       "id": "mean",
+       "task_id": "00000000000000000000000000000002",
+       "status": "verified",
+       "stages": {
+        "submitted": "yes",
+        "tests_passed": "yes",
+        "reviewed": "not_recorded",
+        "integrated": "yes",
+        "deployed": "not_recorded",
+        "live_verified": "not_recorded"
+       },
+       "depends_on": [],
+       "blocked_by": [],
+       "attempts": 1,
+       "changed_files": [
+        "calc/ops.py",
+        "tests/test_mean.py"
+       ],
+       "changed_count": 2,
+       "checks": [
+        "units"
+       ],
+       "blocker": null,
+       "next": "Review the export and apply the patch yourself.",
+       "created_ms": 1798355600000,
+       "updated_ms": 1798357700000,
+       "stale": false,
+       "patch_sha256": "abababababababababababababababababababababababababababababababab",
+       "actor": "worker",
+       "actions": {
+        "pause": "./dot-sandbox autopilot pause 00000000000000000000000000000002",
+        "resume": "./dot-sandbox autopilot resume 00000000000000000000000000000002",
+        "cancel": "./dot-sandbox autopilot cancel 00000000000000000000000000000002",
+        "revoke": "./dot-sandbox projects STATE revoke GRANT",
+        "approve": "./dot-sandbox autopilot preview PROJECT --config PLAN.json  (then plan --approve DIGEST)"
+       }
+      },
+      {
+       "id": "join",
+       "task_id": "00000000000000000000000000000003",
+       "status": "verified",
+       "stages": {
+        "submitted": "yes",
+        "tests_passed": "yes",
+        "reviewed": "not_recorded",
+        "integrated": "yes",
+        "deployed": "not_recorded",
+        "live_verified": "not_recorded"
+       },
+       "depends_on": [
+        "shout",
+        "mean"
+       ],
+       "blocked_by": [],
+       "attempts": 1,
+       "changed_files": [
+        "calc/ops.py",
+        "calc/text.py",
+        "tests/test_mean.py",
+        "tests/test_shout.py"
+       ],
+       "changed_count": 4,
+       "checks": [
+        "units"
+       ],
+       "blocker": null,
+       "next": "Review the export and apply the patch yourself.",
+       "created_ms": 1798355600000,
+       "updated_ms": 1798357700000,
+       "stale": false,
+       "patch_sha256": "abababababababababababababababababababababababababababababababab",
+       "actor": "integrator",
+       "actions": {
+        "pause": "./dot-sandbox autopilot pause 00000000000000000000000000000003",
+        "resume": "./dot-sandbox autopilot resume 00000000000000000000000000000003",
+        "cancel": "./dot-sandbox autopilot cancel 00000000000000000000000000000003",
+        "revoke": "./dot-sandbox projects STATE revoke GRANT",
+        "approve": "./dot-sandbox autopilot preview PROJECT --config PLAN.json  (then plan --approve DIGEST)"
+       }
+      }
+     ],
+     "progress": {
+      "verified": 3,
+      "total": 3
+     },
+     "current_blocker": null,
+     "next": null
+    }
+   ],
+   "tasks": [],
+   "offline": false
+  },
+  {
+   "name": "docs-site",
+   "plans": [
+    {
+     "plan_id": "000000000000000000000000000000c1",
+     "complete": false,
+     "steps": [
+      {
+       "id": "link-check",
+       "task_id": "00000000000000000000000000000008",
+       "status": "ambiguous_delivery",
+       "stages": {
+        "submitted": "yes",
+        "tests_passed": "no",
+        "reviewed": "not_recorded",
+        "integrated": "not_recorded",
+        "deployed": "not_recorded",
+        "live_verified": "not_recorded"
+       },
+       "depends_on": [],
+       "blocked_by": [],
+       "attempts": 1,
+       "changed_files": [],
+       "changed_count": 0,
+       "checks": [],
+       "blocker": "Inspect the last attempt and export before retrying.",
+       "next": "Inspect the last attempt. If nothing should be repeated, cancel. Otherwise use autopilot recover TASK_ID.",
+       "created_ms": 1798355600000,
+       "updated_ms": 1798357700000,
+       "stale": false,
+       "patch_sha256": null,
+       "actor": null,
+       "actions": {
+        "pause": "./dot-sandbox autopilot pause 00000000000000000000000000000008",
+        "resume": "./dot-sandbox autopilot resume 00000000000000000000000000000008",
+        "cancel": "./dot-sandbox autopilot cancel 00000000000000000000000000000008",
+        "revoke": "./dot-sandbox projects STATE revoke GRANT",
+        "approve": "./dot-sandbox autopilot preview PROJECT --config PLAN.json  (then plan --approve DIGEST)"
+       }
+      }
+     ],
+     "progress": {
+      "verified": 0,
+      "total": 1
+     },
+     "current_blocker": "Inspect the last attempt and export before retrying.",
+     "next": "Inspect the last attempt. If nothing should be repeated, cancel. Otherwise use autopilot recover TASK_ID."
+    }
+   ],
+   "tasks": [],
+   "offline": true
+  },
+  {
+   "name": "notes",
+   "plans": [],
+   "tasks": [
+    {
+     "task_id": "00000000000000000000000000000009",
+     "state": "NEEDS_INPUT",
+     "changed_count": 0
+    }
+   ],
+   "offline": false
+  }
+ ],
+ "fixture_note": "Labeled fixture. calc mirrors a real recipe run; billing, docs-site and notes are synthetic."
+}

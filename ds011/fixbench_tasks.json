@@ -1,0 +1,60 @@
+{
+ "schema": "dot-sandbox.fixbench/1",
+ "corpus": "Dot Sandbox source at commit 578126b44a7f3507cd8ec7fdb07396fdb3b2982a (git archive)",
+ "tasks": [
+  {
+   "id": "rate-limit-off-by-one",
+   "file": "provider061/api071.py",
+   "old": "if len(self.arrivals) >= LIMIT:",
+   "new": "if len(self.arrivals) > LIMIT:",
+   "problem": "The local request rate window lets 31 chat requests through within one minute. The documented ceiling is 30 requests per 60 seconds; the 31st must be told to wait.",
+   "hidden_test": "import unittest\nimport api071\n\nclass Hidden(unittest.TestCase):\n    def test_thirty_first_waits(self):\n        w = api071.Window()\n        self.assertEqual([w.admit() for _ in range(30)], [0] * 30)\n        self.assertGreaterEqual(w.admit(), 1)\n\n    def test_regression_first_request_admitted(self):\n        self.assertEqual(api071.Window().admit(), 0)\n",
+   "import_path": "provider061"
+  },
+  {
+   "id": "reserved-binding-shared",
+   "file": "provider061/api071.py",
+   "old": "'none', 'default', 'shared', 'unknown')",
+   "new": "'none', 'default', 'unknown')",
+   "problem": "A client that sends the conversation binding header with the value \"shared\" (or \"Shared\") is accepted, so unrelated clients end up in one conversation. Placeholder names like this must be refused with an error asking for a unique conversation ID.",
+   "hidden_test": "import unittest\nimport api071\n\nclass Hidden(unittest.TestCase):\n    def test_shared_refused(self):\n        for value in ('shared', 'Shared'):\n            with self.assertRaises(ValueError):\n                api071.binding({'X-Dot-Binding': value})\n\n    def test_regression_unique_and_other_placeholders(self):\n        self.assertEqual(api071.binding({'X-Dot-Binding': 'chat-42'}), 'chat-42')\n        for value in ('default', 'null', 'unknown'):\n            with self.assertRaises(ValueError):\n                api071.binding({'X-Dot-Binding': value})\n",
+   "import_path": "provider061"
+  },
+  {
+   "id": "receipt-expiry",
+   "file": "provider061/api071.py",
+   "old": "return time.monotonic() - entry[3] <= 300",
+   "new": "return time.monotonic() - entry[3] <= 3000",
+   "problem": "A completed challenge receipt can still be consumed ten minutes after it was recorded. Receipts are supposed to be valid for five minutes only.",
+   "hidden_test": "import unittest\nfrom unittest import mock\nimport api071\n\nclass Hidden(unittest.TestCase):\n    def consume_after(self, seconds):\n        r = api071.Receipts()\n        code = 'DOT071-' + 'a' * 24\n        with mock.patch.object(api071.time, 'monotonic', return_value=1000.0):\n            r.record('hermes-' + '0' * 24, 'say ' + code, code)\n        with mock.patch.object(api071.time, 'monotonic', return_value=1000.0 + seconds):\n            return r.consume('hermes-' + '0' * 24, code)\n\n    def test_expired_after_ten_minutes(self):\n        self.assertFalse(self.consume_after(600))\n\n    def test_regression_valid_within_five_minutes(self):\n        self.assertTrue(self.consume_after(299))\n",
+   "import_path": "provider061"
+  },
+  {
+   "id": "nearest-rank-percentile",
+   "file": "sandbox_next/benchmark.py",
+   "old": "(p*len(xs) + 99)//100 - 1",
+   "new": "(p*len(xs))//100",
+   "problem": "Latency summaries report the wrong percentile. For the samples 1 to 100 the summary says p50 is 51 and p95 is 96, but nearest-rank percentiles are 50 and 95. A single sample must be its own p50 and p95.",
+   "hidden_test": "import unittest\nfrom sandbox_next import benchmark\n\nclass Hidden(unittest.TestCase):\n    def test_nearest_rank(self):\n        self.assertEqual(benchmark._dist(range(1, 101)), {'n': 100, 'p50': 50, 'p95': 95})\n\n    def test_regression_single_and_empty(self):\n        self.assertEqual(benchmark._dist([7]), {'n': 1, 'p50': 7, 'p95': 7})\n        self.assertEqual(benchmark._dist([None]), {'n': 0, 'p50': None, 'p95': None})\n",
+   "import_path": ""
+  },
+  {
+   "id": "paragraph-separator",
+   "file": "sandbox_next/audit.py",
+   "old": "if \"\\u2028\" in text or \"\\u2029\" in text:",
+   "new": "if \"\\u2028\" in text:",
+   "problem": "The conservative UTF-8 preflight accepts text that contains the Unicode paragraph separator (U+2029). Both the line separator and the paragraph separator are supposed to make the text unsafe.",
+   "hidden_test": "import unittest\nfrom sandbox_next import audit\n\nclass Hidden(unittest.TestCase):\n    def test_paragraph_separator_rejected(self):\n        self.assertFalse(audit.safe_bytes('a\\u2029b'.encode()))\n\n    def test_regression(self):\n        self.assertFalse(audit.safe_bytes('a\\u2028b'.encode()))\n        self.assertTrue(audit.safe_bytes(b'plain text\\n'))\n",
+   "import_path": ""
+  },
+  {
+   "id": "dot-dot-path-part",
+   "file": "sandbox_next/browser.py",
+   "old": "return type(x) is str and re.fullmatch(r\"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}\", x) is not None",
+   "new": "return type(x) is str and re.fullmatch(r\"[a-zA-Z0-9_.-][a-zA-Z0-9_.-]{0,127}\", x) is not None",
+   "problem": "Relative paths with parent-directory parts such as \"a/../b\" pass validation in the Browser/Desktop comparison. Path parts must not start with a dot, so traversal and hidden names are refused.",
+   "hidden_test": "import unittest\nfrom sandbox_next import browser\n\nclass Hidden(unittest.TestCase):\n    def test_traversal_refused(self):\n        self.assertFalse(browser.relpath('a/../b'))\n        self.assertFalse(browser.relpath('.hidden'))\n\n    def test_regression_normal_paths(self):\n        self.assertTrue(browser.relpath('src/app.py'))\n        self.assertTrue(browser.relpath('a/b.c/d'))\n",
+   "import_path": ""
+  }
+ ]
+}

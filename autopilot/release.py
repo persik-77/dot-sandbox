@@ -345,9 +345,11 @@ def _row(db, tid):
     return row
 
 
-def _control(db, directory, tid, action):
+def _control(db, directory, tid, action, expected=None):
     from autopilot.runtime46 import control
     row = _row(db, tid)
+    if expected is not None and (row['project'],row['version']) != expected:
+        raise ConflictError('project or task version changed')
     # Reject impossible controls without changing ownership or history; the
     # actual write is still versioned and fenced by runtime46.control.
     current = State(row["state"])
@@ -454,7 +456,7 @@ def _arguments(action, root, tid, project, goal, profile, mode):
 
 def command(action: str, *, state_root: Path, task_id: str | None = None,
             project: str | None = None, goal: str | None = None,
-            profile: str = "Standard", mode: str = "Standard", plan=None) -> dict:
+            profile: str = "Standard", mode: str = "Standard", plan=None, expected=None) -> dict:
     """Serve the existing CLI. An ok response confirms the local operation only."""
     try:
         parsed, config = _arguments(action, state_root, task_id, project, goal, profile, mode)
@@ -469,7 +471,7 @@ def command(action: str, *, state_root: Path, task_id: str | None = None,
                         'attempts_per_stage': plan['attempts'], 'stages': 1, 'workspace_bytes': 4194304}))
                 task_id = _start(db, directory, project, parsed, config, plan)
             elif action in _CONTROLS:
-                version = _control(db, directory, task_id, action)
+                version = _control(db, directory, task_id, action, expected)
             with task_journal.transaction(db):
                 if action == "status":
                     rows = db.execute("SELECT task_id, project, state, version FROM tasks "

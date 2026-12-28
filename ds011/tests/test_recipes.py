@@ -1,0 +1,76 @@
+import contextlib
+import io
+import os
+import unittest
+from unittest import mock
+
+from ds011 import recipes
+
+IMAGE = os.getenv('DOT_TEST_EXEC_IMAGE')
+
+
+class Definitions(unittest.TestCase):
+    def test_every_required_recipe_exists_and_is_labeled_scripted(self):
+        self.assertEqual(set(recipes.RECIPES), {'regression_fix', 'bounded_feature', 'review_readonly', 'integrate',
+                                                'optimize', 'recover', 'issue_fix'})
+        self.assertIn('not a model', recipes.SCRIPTED)
+        self.assertIn('SCRIPTED REFERENCE PROGRAM', recipes.__doc__)
+
+    def test_agent_command_is_passed_to_issue_fix(self):
+        seen = []
+        def fake_issue_fix(lab, agent_cmd):
+            seen.append(agent_cmd)
+            return dict(status='PASS', negative_ok=True)
+        with mock.patch.object(recipes, 'RECIPES', {'issue_fix': (fake_issue_fix, True)}), \
+             mock.patch.object(recipes, 'Lab', return_value=object()), \
+             contextlib.redirect_stdout(io.StringIO()):
+            result = recipes.main(['--image', 'sha256:test', '--only', 'issue_fix',
+                                  '--agent-cmd', 'python responder.py', '--keep'])
+        self.assertEqual(result, 0)
+        self.assertEqual(seen, ['python responder.py'])
+
+    def test_missing_image_is_refused(self):
+        self.assertEqual(recipes.main(['--image', 'latest']), 2)
+
+
+@unittest.skipUnless(IMAGE, 'requires DOT_TEST_EXEC_IMAGE and Docker')
+class Run(unittest.TestCase):
+    def run_recipe(self, name):
+        func, _ = recipes.RECIPES[name]
+        lab = recipes.Lab(IMAGE)
+        self.addCleanup(__import__('shutil').rmtree, lab.base, True)
+        result = func(lab)
+        self.assertEqual(result['status'], 'PASS', result)
+        self.assertTrue(result['negative_ok'], result)
+        return result
+
+    def test_regression_fix(self):
+        self.run_recipe('regression_fix')
+
+    def test_bounded_feature(self):
+        self.run_recipe('bounded_feature')
+
+    def test_review_readonly(self):
+        self.run_recipe('review_readonly')
+
+    def test_integrate(self):
+        self.assertTrue(self.run_recipe('integrate')['plan_complete'])
+
+    def test_optimize(self):
+        self.run_recipe('optimize')
+
+    def test_recover(self):
+        result = self.run_recipe('recover')
+        self.assertEqual((result['status_after_kill'], result['exports']), ('retry_delay', 1))
+
+    def test_issue_fix(self):
+        result = self.run_recipe('issue_fix')
+        self.assertEqual(result['agent_kind'], 'fixture')
+        self.assertEqual(result['agent'], 'fixture responder (not a model)')
+        self.assertEqual(result['model_quality'], 'UNVERIFIED: no model was called')
+        self.assertEqual(result['positive_run']['exported'], ['calc/ops.py'])
+        self.assertTrue(result['positive_run']['rollback_restored'])
+
+
+if __name__ == '__main__':
+    unittest.main()

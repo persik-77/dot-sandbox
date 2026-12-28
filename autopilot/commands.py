@@ -177,7 +177,7 @@ def _goal_file(name):
 
     # A parent symlink check followed by a full-path open races a rename.
     # Pin every hop; even a concurrent switch cannot redirect the leaf open.
-    flags = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW
+    flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
     directory = os.open("/", flags)
     try:
         for part in path.parts[1:-1]:

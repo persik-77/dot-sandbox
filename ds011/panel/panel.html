@@ -1,0 +1,217 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dot Sandbox — projects</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--mute:#55616f;--line:#d9dee5;--ok:#1d7a46;--run:#1f5fbf;--warn:#8a5300;--bad:#b3261e;--idle:#5f6773;--focus:#1f5fbf}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:var(--run)}a:focus-visible,button:focus-visible,summary:focus-visible,h1:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:#fff;padding:6px 10px;z-index:2}
+header.top{background:var(--card);border-bottom:1px solid var(--line)}header.top div{max-width:1240px;margin:0 auto;padding:12px 20px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+header.top b{font-size:16px}.meta{color:var(--mute);font-size:13px}main{max-width:1240px;margin:0 auto;padding:16px 20px 40px}
+h1{font-size:22px;margin:4px 0 4px}h1:focus{outline:none}h2{font-size:17px;margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.banner{border-radius:8px;padding:8px 12px;margin:10px 0;font-size:14px;border:1px solid}.banner.err{background:#fdecea;border-color:#f1b5b0;color:#7d1c15}
+.banner.stale{background:#fff4dc;border-color:#ecc77a;color:#5c3b00}.banner.info{background:#eef3fb;border-color:#c4d4ee;color:#1d3f73}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
+.ok{color:var(--ok)}.run{color:var(--run)}.warn{color:var(--warn)}.bad{color:var(--bad)}.idle{color:var(--idle)}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0;padding:0;list-style:none}.sum li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+.sum b{display:block;font-size:24px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;padding:0;margin:0;list-style:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}.card.attn{border-left:4px solid var(--bad)}
+.bar{height:6px;background:var(--line);border-radius:3px;margin:6px 0}.bar i{display:block;height:100%;background:var(--ok);border-radius:3px}
+.block{color:var(--bad);margin:6px 0}.small{font-size:13px;color:var(--mute)}.steps{list-style:none;padding:0;margin:6px 0 0}
+.steps li{border-top:1px solid var(--line);padding:8px 0}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.open{margin-left:auto;font-size:14px;font-weight:600;text-decoration:none;padding:4px 8px;border-radius:6px;border:1px solid var(--line)}.open:hover{background:#eef3fb}
+.dots{display:flex;gap:3px;margin-top:4px}.dots span{width:14px;height:6px;border-radius:2px;background:var(--line)}.dots .yes{background:var(--ok)}
+.dots .not_recorded{background:repeating-linear-gradient(90deg,#b9c0c8 0 2px,transparent 2px 4px)}
+.stale{color:var(--warn);font-weight:600}.offline{background:#eceff3;color:var(--idle);border-radius:4px;padding:0 6px;font-size:12px;font-weight:600}
+.back{display:inline-flex;align-items:center;gap:6px;font-weight:600;text-decoration:none;margin:4px 0 8px;padding:6px 0}
+.detail{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.panel h2{font-size:15px;margin-bottom:8px}ol.stages{list-style:none;margin:0;padding:0}ol.stages li{display:grid;grid-template-columns:28px 1fr;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+ol.stages li:first-child{border-top:0}.mark{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;border:2px solid var(--line);color:var(--idle)}
+.mark.yes{background:var(--ok);border-color:var(--ok);color:#fff}.mark.no{border-color:#9aa3ad}.mark.not_recorded{border-style:dashed}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}dt{color:var(--mute)}dd{margin:0;word-break:break-word}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#eef1f5;padding:1px 4px;border-radius:4px;word-break:break-all}
+ul.plain{margin:0;padding-left:18px}.cmd{display:flex;gap:8px;margin:4px 0;font-size:13px}.cmd b{min-width:56px}
+.empty{background:var(--card);border:1px dashed var(--line);border-radius:10px;padding:24px;text-align:center}
+@media(max-width:720px){main{padding:12px}header.top div{padding:10px 12px}.sum{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.detail{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:no-preference){.open{transition:background .15s}}
+</style></head><body>
+<a class="skip" href="#app">Skip to content</a>
+<header class="top"><div><b>Dot Sandbox</b><span class="meta" id="meta">loading…</span></div></header>
+<main id="app" tabindex="-1"></main>
+<div id="live" class="skip" aria-live="polite"></div>
+<script type="application/json" id="model">null</script>
+<script>
+'use strict';
+const SNAPSHOT = JSON.parse(document.getElementById('model').textContent);
+const REFRESH_MS = 15000, OLD_MS = 60000;
+let M = SNAPSHOT, error = null, fetchedAt = SNAPSHOT ? Date.now() : 0, lastRoute = null, prevRoute = null;
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
+const when = ms => ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '—';
+const ago = ms => { if (!ms) return 'never'; const m = Math.round((M.generated_ms - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
+const LABEL = {verified: 'Verified', working: 'Working', waiting_for_client: 'Waiting for client', waiting_dependency: 'Waiting for steps',
+  ambiguous_delivery: 'Uncertain — inspect', blocked: 'Blocked', failed: 'Failed', retry_delay: 'Retry delay', queued: 'Queued', paused: 'Paused', cancelled: 'Cancelled'};
+const TONE = {verified: 'ok', working: 'run', queued: 'run', retry_delay: 'run', waiting_for_client: 'warn', waiting_dependency: 'idle',
+  ambiguous_delivery: 'bad', blocked: 'bad', failed: 'bad', paused: 'idle', cancelled: 'idle'};
+const STAGE = {submitted: 'Submitted', tests_passed: 'Tests passed', reviewed: 'Reviewed', integrated: 'Integrated', deployed: 'Deployed', live_verified: 'Live verified'};
+const STATE = {yes: 'Recorded', no: 'Not yet', not_recorded: 'Not recorded by Sandbox'};
+const WHY = {reviewed: 'Review happens outside Sandbox; no local receipt.', deployed: 'Sandbox does not deploy.', live_verified: 'Live checks happen outside Sandbox.'};
+const NEED = ['ambiguous_delivery', 'blocked', 'failed', 'waiting_for_client'];
+const allSteps = () => (M.projects || []).flatMap(p => p.plans.flatMap(pl => pl.steps.map(s => ({p, pl, s}))));
+const chip = s => el('span', 'chip ' + (TONE[s] || 'idle'), LABEL[s] || s);
+function say(text) { document.getElementById('live').textContent = text; }
+function banners(root) {
+  if (error) root.append(el('p', 'banner err', (M ? 'Cannot refresh: ' : 'Cannot read Autopilot state: ') + error.replace(/\.?$/, '.') + (M ? ' Showing the last state read at ' + new Date(fetchedAt).toLocaleTimeString() + '.' : '')));
+  if (!M) return;
+  if (M.offline) root.append(el('p', 'banner stale', 'Autopilot is not reachable from this panel. Start it, or on Windows and macOS use the Linux VM. Nothing shown here is current.'));
+  else if (!error && Date.now() - fetchedAt > OLD_MS && !SNAPSHOT) root.append(el('p', 'banner stale', 'This view is older than a minute.'));
+  if (SNAPSHOT) root.append(el('p', 'banner info', 'Snapshot taken ' + when(M.generated_ms) + '. It does not refresh.'));
+}
+function meta() {
+  document.getElementById('meta').textContent = M ? `${M.schema} · ${M.source} · read ${when(M.generated_ms)} · ${M.control_project ? 'scoped local controls' : 'read-only, this page runs nothing'}` : 'no data';
+}
+function commands(s) {
+  const d = el('details'); d.append(el('summary', 'small', 'Owner commands (copy into your terminal)'));
+  for (const [k, v] of Object.entries(s.actions || {})) { const r = el('div', 'cmd'); r.append(el('b', '', k), el('code', '', v)); d.append(r); }
+  return d;
+}
+let filterText = '';
+function controls(parent, task) {
+  if (SNAPSHOT || !M.control_project) return;
+  const box = el('details'); box.append(el('summary', '', 'Queue controls · ' + M.control_project));
+  const key = el('input'); key.type='password'; key.placeholder='Temporary owner key'; key.autocomplete='off';
+  key.setAttribute('aria-label',key.placeholder); box.append(key);
+  const note = el('p'); note.setAttribute('role','status');
+  for (const action of ['pause','cancel','resume','revoke']) {
+    const b=el('button','',action); b.type='button';
+    b.onclick=async()=>{
+      b.disabled=true;
+      try {
+        const send=async data=>{
+          const r=await fetch('/control',{method:'POST',credentials:'omit',cache:'no-store',
+            headers:{'Content-Type':'application/json','X-Dot-Owner':key.value},body:JSON.stringify(data)});
+          if (!r.ok) throw Error('Denied, stale or unavailable. Inspect state before retrying.');
+          return r.json();
+        };
+        const p=await send({task,action});
+        if (confirm(`${p.project} · ${p.task_id} · ${p.state} v${p.version}\n${p.effect}`)) {
+          const result=await send({task,action,confirm:p.ticket});
+          note.textContent=result.state || 'Control session ended';
+        }
+      } catch(e) {note.textContent=e.message;} finally {key.value='';b.disabled=false;}
+    }; box.append(b);
+  }
+  box.append(note);parent.append(box);
+}
+function home(root) {
+  const h = el('h1', '', 'Projects'); h.tabIndex = -1; root.append(h); banners(root);
+  if (!M || (M.offline && !M.projects.length)) return;
+  const all = allSteps(), need = all.filter(x => NEED.includes(x.s.status));
+  const sum = el('ul', 'sum'); sum.setAttribute('aria-label', 'Summary');
+  [['Projects', M.projects.length], ['Need attention', need.length], ['Working', all.filter(x => x.s.status === 'working').length], ['Verified steps', all.filter(x => x.s.status === 'verified').length]]
+    .forEach(([k, v]) => { const li = el('li'); li.append(el('b', '', v), el('span', 'small', k)); sum.append(li); });
+  root.append(sum);
+  if (!M.projects.length) {
+    const e = el('div', 'empty'); e.append(el('h2', '', 'No projects yet'), el('p', 'small', 'Register a project and start a task: ./dot-sandbox quickstart --mode sandbox, then ./dot-sandbox autopilot start. Tasks appear here on the next refresh.'));
+    root.append(e); return;
+  }
+  const rank = p => p.plans.some(pl => pl.current_blocker) ? 0 : p.plans.some(pl => !pl.complete) || p.tasks.length ? 1 : 2;
+  const grid = el('ul', 'grid'); grid.setAttribute('aria-label', 'Projects');
+  const filter=el('input'); filter.placeholder='Filter projects'; filter.setAttribute('aria-label',filter.placeholder);
+  filter.value=filterText; root.append(filter);
+  const applyFilter=()=>{filterText=filter.value; for(const card of grid.children) card.hidden=!card.dataset.name.includes(filterText.toLowerCase());};
+  filter.oninput=applyFilter;
+  [...M.projects].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).forEach(p => {
+    const c = el('li', 'card' + (rank(p) === 0 ? ' attn' : '')), h2 = el('h2', '', p.name);
+    if (rank(p) === 0) h2.append(el('span', 'chip bad', 'needs you'));
+    if (p.offline) h2.append(el('span', 'offline', 'offline — last known state'));
+    c.dataset.name=p.name.toLowerCase(); c.hidden=!c.dataset.name.includes(filterText.toLowerCase()); c.append(h2);
+    p.plans.forEach(pl => {
+      const total = pl.progress.total || 1;
+      c.append(el('div', 'small', `Plan …${pl.plan_id.slice(-6)} · ${pl.progress.verified} of ${pl.progress.total} steps verified${pl.complete ? ' · complete' : ''}`));
+      const bar = el('div', 'bar'), fill = el('i'); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `${pl.progress.verified} of ${pl.progress.total} verified`);
+      fill.style.width = (100 * pl.progress.verified / total) + '%'; bar.append(fill); c.append(bar);
+      if (pl.current_blocker) c.append(el('p', 'block', 'Blocker: ' + pl.current_blocker));
+      if (pl.next) { const n = el('p'); n.append(el('b', '', 'Next: '), document.createTextNode(pl.next)); c.append(n); }
+      const ul = el('ul', 'steps');
+      pl.steps.forEach(s => {
+        const li = el('li'), r = el('div', 'row');
+        r.append(el('b', '', s.id), chip(s.status));
+        if (s.stale) r.append(el('span', 'stale', 'no update ' + ago(s.updated_ms)));
+        const a = el('a', 'open', 'Stages ›'); a.href = '#/task/' + encodeURIComponent(s.task_id); a.setAttribute('aria-label', 'Open stages of ' + s.id);
+        r.append(a); li.append(r);
+        const dots = el('div', 'dots'); dots.setAttribute('aria-hidden', 'true');
+        M.stages.forEach(k => { const x = el('span', s.stages[k]); x.title = STAGE[k] + ': ' + STATE[s.stages[k]]; dots.append(x); }); li.append(dots);
+        li.append(el('div', 'small', [s.changed_count + ' files', s.checks.length ? 'checks: ' + s.checks.join(', ') : 'no checks yet',
+          s.depends_on.length ? 'after: ' + s.depends_on.join(', ') : '', 'updated ' + ago(s.updated_ms)].filter(Boolean).join(' · ')));
+        ul.append(li);
+      });
+      c.append(ul);
+    });
+    p.tasks.forEach(t => {c.append(el('div', 'small', `Single task …${t.task_id.slice(-6)} · ${t.state} · ${t.changed_count} files`));
+      if (M.control_project === p.name) controls(c,t.task_id);});
+    grid.append(c);
+  });
+  root.append(grid);
+  root.append(el('p', 'small', 'Bars under each step: Submitted · Tests passed · Reviewed · Integrated · Deployed · Live verified. Green = recorded, hatched = not recorded by Sandbox. Open Stages for details.'));
+}
+function detail(root, tid) {
+  const back = el('a', 'back', '‹ All projects'); back.href = '#/';
+  back.addEventListener('click', e => { if (history.length > 1 && prevRoute === 'home') { e.preventDefault(); history.back(); } });
+  root.append(back);
+  const found = M && allSteps().find(x => x.s.task_id === tid);
+  if (!found) {
+    const h = el('h1', '', 'Task not found'); h.tabIndex = -1; root.append(h); banners(root);
+    if (M) root.append(el('p', 'empty', 'This task is not in the current state. It may have been removed, or the state is from another Autopilot root.'));
+    return;
+  }
+  const {p, pl, s} = found;
+  const h = el('h1', '', s.id); h.tabIndex = -1; root.append(h);
+  const sub = el('p', 'row'); sub.append(chip(s.status), el('span', 'small', `${p.name} · plan …${pl.plan_id.slice(-6)} · task ${s.task_id}`));
+  if (p.offline) sub.append(el('span', 'offline', 'offline — last known state'));
+  if (s.stale) sub.append(el('span', 'stale', 'no update ' + ago(s.updated_ms)));
+  root.append(sub); banners(root);
+  const grid = el('div', 'detail'), left = el('section', 'panel'), right = el('div');
+  left.setAttribute('aria-labelledby', 'st-h'); const sh = el('h2', '', 'Stages'); sh.id = 'st-h'; left.append(sh);
+  const ol = el('ol', 'stages');
+  M.stages.forEach((k, i) => {
+    const v = s.stages[k], li = el('li'), m = el('span', 'mark ' + v, v === 'yes' ? '✓' : String(i + 1)); m.setAttribute('aria-hidden', 'true');
+    const body = el('div'); body.append(el('b', '', STAGE[k]), el('div', v === 'yes' ? 'ok' : 'small', STATE[v]));
+    if (v === 'not_recorded' && WHY[k]) body.append(el('div', 'small', WHY[k]));
+    if (k === 'tests_passed' && s.checks.length) body.append(el('div', 'small', 'Checks: ' + s.checks.join(', ')));
+    if (k === 'submitted') body.append(el('div', 'small', `${s.attempts} attempt${s.attempts === 1 ? '' : 's'} · created ${when(s.created_ms)}`));
+    li.append(m, body); ol.append(li);
+  });
+  left.append(ol); grid.append(left);
+  const now = el('section', 'panel'); now.append(el('h2', '', 'Now'));
+  const dl = el('dl');
+  const add = (k, v) => { dl.append(el('dt', '', k)); const dd = el('dd'); if (v instanceof Node) dd.append(v); else dd.textContent = v; dl.append(dd); };
+  add('Blocker', s.blocker || 'none'); add('Next', s.next || '—'); add('Updated', when(s.updated_ms) + ' (' + ago(s.updated_ms) + ')');
+  add('After', s.depends_on.length ? s.depends_on.join(', ') : '—'); if (s.blocked_by.length) add('Blocked by', s.blocked_by.join(', '));
+  if (s.actor) add('Actor', s.actor); if (s.patch_sha256) add('Patch', el('code', '', s.patch_sha256));
+  add('Observed model',s.observed_model ?? 'unknown'); add('Reasoning',s.observed_reasoning ?? 'unknown');
+  add('Context used',s.context_utf16 ?? 'unknown'); now.append(dl); controls(now,s.task_id); if (s.status !== 'verified') now.append(commands(s)); right.append(now);
+  const files = el('section', 'panel'); files.style.marginTop = '16px'; files.append(el('h2', '', `Changed files (${s.changed_count})`));
+  if (s.changed_files.length) { const ul = el('ul', 'plain'); s.changed_files.forEach(f => ul.append(el('li', '', f))); files.append(ul); if (s.changed_count > s.changed_files.length) files.append(el('p', 'small', 'First 50 shown.')); }
+  else files.append(el('p', 'small', 'No exported changes yet. File contents are never shown here.'));
+  right.append(files); grid.append(right); root.append(grid);
+}
+function render(moveFocus) {
+  const app = document.getElementById('app'), hash = location.hash || '#/', m = hash.match(/^#\/task\/([0-9a-f]{32})$/);
+  app.textContent = ''; meta();
+  if (m) { detail(app, m[1]); document.title = 'Stages — Dot Sandbox'; } else { home(app); document.title = 'Projects — Dot Sandbox'; }
+  if (moveFocus) { const h = app.querySelector('h1'); if (h) h.focus(); }
+  return m ? 'task' : 'home';
+}
+async function refresh() {
+  try {
+    const r = await fetch('model.json', {cache: 'no-store', credentials: 'same-origin'});
+    if (!r.ok) { let why = ''; try { why = (await r.json()).error || ''; } catch (_) { /* not JSON */ } throw new Error('HTTP ' + r.status + (why ? ' — ' + why : '') + '.'); }
+    const doc = await r.json();
+    if (!doc || doc.schema !== 'dot-sandbox.dashboard/1') throw new Error('unexpected data version');
+    M = doc; error = null; fetchedAt = Date.now();
+  } catch (e) { error = e.message || 'unknown error'; }
+  const route = render(false); lastRoute = route; say(error ? 'Refresh failed' : 'Updated');
+}
+window.addEventListener('hashchange', () => { prevRoute = lastRoute; lastRoute = render(true); });
+lastRoute = render(false);
+if (!SNAPSHOT) { refresh(); setInterval(() => { if (!document.hidden && !document.querySelector('details[open],input:focus')) refresh(); }, REFRESH_MS); }
+</script></body></html>

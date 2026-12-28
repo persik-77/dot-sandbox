@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import time
 import types
 from unittest.mock import patch
 
@@ -39,12 +40,17 @@ class Driver:
         self.sent = []
         self.answer = 'ok'
         self.helper = 'h1'
+        self.submitted_at = None
+        self.terminal = False
 
     async def turn(self, prompt, tag, cancel, *, images=None):
         self.sent.append((prompt, images))
+        self.submitted_at = time.monotonic()
+        self.terminal = False
         if len(self.sent)>1 and self.helper!='ERROR' and 'Launch exactly ONE fresh built-in helper' in prompt:
             self.helper = 'h'+str(len(self.sent))
         yield self.helper+'|'+self.answer
+        self.terminal = True
 
 
 class Local(AioHTTPTestCase):
@@ -264,6 +270,22 @@ class Recovery(Local):
         self.assertEqual((await self.post(**kw)).status, 409)
         await self.ok('different')
 
+    async def test_cancelled_after_sending_is_not_reenqueued(self):
+        from core070_inputs import InputError
+        from core070_state import Ledger
+
+        with tempfile.TemporaryDirectory() as root:
+            ledger = Ledger(root)
+            k, scope, claim = 'sent-then-cancelled', 'scope', 'same-body'
+            ledger.enqueue(k, scope, claim, 'first-tag')
+            ledger.stage(k, 'sending')
+            ledger.stage(k, 'cancelled')
+            with self.assertRaises(InputError) as caught:
+                ledger.prior(k, claim, 'legacy')
+            self.assertEqual(caught.exception.code, 'replay_unavailable')
+            self.assertEqual(ledger.status(k, scope), dict(id='chatcmpl-' + k, stage='cancelled', attempts=1))
+            ledger.db.close()
+
     async def test_only_confirmed_unsent_retry(self):
         from transport import TransportError
         class BeforeClick(TransportError):
@@ -345,6 +367,8 @@ class Recovery(Local):
         calls = []
         async def stalled(*args):
             calls.append(1)
+            self.driver.submitted_at = time.monotonic()
+            self.driver.terminal = False
             await asyncio.Event().wait()
             yield ''
         setattr(self.driver,'turn',stalled)

@@ -51,6 +51,15 @@ def err(msg,status=400):
     return web.json_response({'error':error},status=status,headers={'x-should-retry':'false'})
 def conflict(message,code='context_conflict'):
     return err(inputs.InputError(message,409,code,None))
+def unknown_delivery(ledger,scope):
+    ids=ledger.blocked_ids(scope)
+    if ids:
+        message=(f'Delivery outcome for {", ".join(ids)} is unknown. Inspect the original Dot chat, then '
+                 f'DELETE /v1/requests/<id> with X-Dot-Reconcile: inspected (replace <id> with a blocked request ID: '
+                 f'{", ".join(ids)}). Do not resend.')
+    else:
+        message='The Dot transport is still pending for another request. Wait for its turn to finish; do not resend.'
+    return conflict(message,'delivery_unknown')
 def check(ok,msg):
     if not ok:raise ValueError(msg)
 
@@ -87,6 +96,18 @@ def effort(b,model,preset,title,hermes):
     return level
 
 def prepare(b,*,hermes=False,title=None,standalone=True):
+    if b.get('logprobs') is not None and b['logprobs'] is not False:
+        raise inputs.InputError('logprobs are not supported by Dot; remove logprobs/top_logprobs',
+                                400,'unsupported_parameter','logprobs')
+    if b.get('top_logprobs') is not None and (type(b['top_logprobs']) is not int or b['top_logprobs']!=0):
+        raise inputs.InputError('top_logprobs are not supported by Dot; remove top_logprobs',
+                                400,'unsupported_parameter','top_logprobs')
+    if b.get('modalities') is not None and b['modalities'] != ['text']:
+        raise inputs.InputError('modalities are not supported by Dot; remove modalities or use [\"text\"]',
+                                400,'unsupported_parameter','modalities')
+    if b.get('audio') is not None:
+        raise inputs.InputError('audio is not supported by Dot; remove audio',
+                                400,'unsupported_parameter','audio')
     m=b['model'];model,preset=api071.PRESETS.get(m,(m,None))
     if title is None:title=title_request(b)
     if m!=api071.AUTO_MODEL:
@@ -190,6 +211,25 @@ def compact(msgs,limit):
         out.append(m)
     return out if any(a is not b for a,b in zip(out,msgs)) else msgs
 
+def _pack011(messages,measure,limit):
+    """Opt-in (DOT_SANDBOX_CONTEXT_PACK=1) ds011 packer. None keeps the existing refusal."""
+    import sys
+    from pathlib import Path
+    root=str(Path(__file__).resolve().parents[1])
+    if root not in sys.path:sys.path.append(root)
+    from ds011 import context
+    try:out,info=context.pack(messages,measure,limit=limit)
+    except context.DoesNotFit:return None
+    return out,dict(packed=True,final=info.get('final'),referenced=len(info['referenced']),omitted=len(info['omitted']))
+
+def _memory_bridge011():
+    import sys
+    from pathlib import Path
+    root=str(Path(__file__).resolve().parents[1])
+    if root not in sys.path:sys.path.append(root)
+    from ds011 import memory_bridge
+    return memory_bridge
+
 def browser_prompt(prefix,data,report,*,exact_echo=True):
     # Only attach-existing compares the rendered user article. Other routes
     # keep the compact wire and the original UTF-16 budget for dense text.
@@ -224,6 +264,11 @@ def browser_prompt(prefix,data,report,*,exact_echo=True):
         if data['messages'] is not messages:
             wire=prefix+encode_wire(data)
             actual=browser_units(wire)
+        if actual>limit and envelope<=limit and os.environ.get('DOT_SANDBOX_CONTEXT_PACK')=='1':
+            packed=_pack011(messages,lambda m:browser_units(prefix+encode_wire(dict(data,messages=m))),limit)
+            if packed is not None:
+                data['messages'],info=packed;wire=prefix+encode_wire(data);actual=browser_units(wire)
+                if report is not None:report.update(context_pack=info)
         if actual>limit:
             details=dict(limit=limit,actual=actual,original=original,envelope=envelope,unit='utf16',
                          recovery='Reduce optional tools or supply a smaller complete history; no long-text upload available.')
@@ -242,13 +287,14 @@ def browser_prompt(prefix,data,report,*,exact_echo=True):
     if report is not None:report.update(compressed=data['messages'] is not messages,browser_units=actual)
     return wire
 
-def continuation(b,parts,prev):
+def continuation(b,parts,prev,memory_meta=None):
     msgs,tools,fmt,model,level=parts
     settings=[tools,fmt,b.get('tool_choice','auto'),b.get('parallel_tool_calls',True),model,level]
     if b.get('model')==api071.AUTO_MODEL:settings.append(api071.AUTO_MODEL)
+    if memory_meta:settings.append(['memory',memory_meta['project'],memory_meta['digest']])
     exact=prev and len(msgs)>prev[0] and digest(msgs[:prev[0]])==prev[1]
     resume=exact and prev[2]==digest(settings)
-    if (exact and not resume and b.get('model')==api071.AUTO_MODEL and (
+    if (not memory_meta and exact and not resume and b.get('model')==api071.AUTO_MODEL and (
             (prev[5] and all(m['role']=='tool' and m['tool_call_id'].startswith('call_d7_')
                              for m in msgs[prev[0]:])) or
             (not prev[5] and len(msgs)==prev[0]+1 and msgs[-1]['role']=='user'
@@ -389,36 +435,55 @@ def decode(raw,parts,b):
     return out
 
 class Stream:
-    def __init__(self,r,meta):self.r=r;self.meta=meta;self.response=None;self.text='';self.fragments=0
+    def __init__(self,r,meta):self.r=r;self.meta=meta;self.response=None;self.text='';self.fragments=0;self.detached=False
+    def detach(self):
+        self.detached=True
+        if 'dot' in self.meta:self.meta['dot']['delivery']='detached'
+        trace(detached=True)
     async def write(self,delta,reason=None):
-        if self.response is None:
-            self.response=web.StreamResponse(headers={'Content-Type':'text/event-stream','Cache-Control':'no-store','X-Accel-Buffering':'no'})
-            # One completion per connection. Some consumers drain the HTTP
-            # body even after receiving the application-level [DONE] marker.
-            self.response.force_close()
-            await self.response.prepare(self.r)
-            await self.write({'role':'assistant'})
-        # Send potentially large attachment metadata once, with definitive source status.
-        meta=self.meta if reason else {k:v for k,v in self.meta.items() if k!='dot'}
-        chunk=dict(meta,object='chat.completion.chunk',choices=[dict(index=0,delta=delta,finish_reason=reason)])
-        await self.response.write(('data: '+dump(chunk)+'\n\n').encode())
+        if self.detached or not self.r.transport or self.r.transport.is_closing():
+            self.detach()
+            return
+        try:
+            if self.response is None:
+                self.response=web.StreamResponse(headers={'Content-Type':'text/event-stream','Cache-Control':'no-store','X-Accel-Buffering':'no'})
+                # One completion per connection. Some consumers drain the HTTP
+                # body even after receiving the application-level [DONE] marker.
+                self.response.force_close()
+                await self.response.prepare(self.r)
+                await self.write({'role':'assistant'})
+            if self.detached:return
+            # Send potentially large attachment metadata once, with definitive source status.
+            meta=self.meta if reason else {k:v for k,v in self.meta.items() if k!='dot'}
+            chunk=dict(meta,object='chat.completion.chunk',choices=[dict(index=0,delta=delta,finish_reason=reason)])
+            await self.response.write(('data: '+dump(chunk)+'\n\n').encode())
+        except (ConnectionError,OSError):
+            self.detach()
     async def update(self,value,observed=None):
         check(value.startswith(self.text),'non-monotonic streamed answer')
         if value!=self.text:
             await self.write({'content':value[len(self.text):]});self.text=value;self.fragments+=1
+            if self.detached:return
             if value.strip() and self.meta['dot'].get('streaming')!='cached-final':perf.mark('first_write')
             if observed is not None:log_timing(observed=observed,written=time.monotonic())
     async def finish(self,obj):
         c=obj['choices'][0];msg=c['message']
+        if self.detached:
+            self.meta['dot']['text_deltas']=self.fragments
+            return self.response or web.Response(status=204)
         if msg.get('tool_calls'):await self.write({'tool_calls':[dict(t,index=i) for i,t in enumerate(msg['tool_calls'])]})
         else:await self.update(msg['content'])
         self.meta['dot']['text_deltas']=self.fragments
         await self.write({},c['finish_reason'])
+        if self.detached:return self.response or web.Response(status=204)
         assert self.response is not None
-        await self.response.write(b'data: [DONE]\n\n')
-        # Finish chunked framing before receipts, diagnostics and cleanup.
-        # Never put this in a finally: a broken source must stay incomplete.
-        await self.response.write_eof()
+        try:
+            await self.response.write(b'data: [DONE]\n\n')
+            # Finish chunked framing before receipts, diagnostics and cleanup.
+            # Never put this in a finally: a broken source must stay incomplete.
+            await self.response.write_eof()
+        except (ConnectionError,OSError):
+            self.detach()
         trace(done=True)
         return self.response
 
@@ -442,7 +507,7 @@ async def turn_slot(lock,request,cancel):
 
 TURN_TIMEOUT=160
 
-async def delivery(source,request,cancel,begin,identify):
+async def delivery(source,request,cancel,begin,identify,submitted,detach):
     # One outstanding read at a time; stop even if no more text arrives.
     deadline=time.monotonic()+TURN_TIMEOUT
     async def read(first):
@@ -461,9 +526,19 @@ async def delivery(source,request,cancel,begin,identify):
             first=False
             try:
                 while not pending.done():
-                    await asyncio.wait((pending,),timeout=.05)
-                    if time.monotonic()>deadline or cancel.is_set() or not request.transport or request.transport.is_closing():
+                    try:await asyncio.wait((pending,),timeout=.05)
+                    except asyncio.CancelledError:
+                        if cancel.is_set() or not submitted():
+                            cancel.set()
+                            raise
+                        detach()
+                    if time.monotonic()>deadline or cancel.is_set():
                         cancel.set();raise TransportError('local delivery stopped')
+                    if not request.transport or request.transport.is_closing():
+                        if not submitted():
+                            cancel.set()
+                            raise TransportError('local delivery stopped')
+                        detach()
                 try:value=pending.result()
                 except StopAsyncIteration:return
             finally:
@@ -471,7 +546,7 @@ async def delivery(source,request,cancel,begin,identify):
                 await asyncio.gather(pending,return_exceptions=True)
             yield value
 
-async def dispatch(ledger,k,driver,q,tag,event,images,r,*,media=False,target_ok,batch,identify):
+async def dispatch(ledger,k,driver,q,tag,event,images,r,*,media=False,target_ok,batch,identify,detach):
     def begin():
         if event.is_set() or not r.transport or r.transport.is_closing():
             raise inputs.InputError('cancelled before send',503,'not_submitted',None)
@@ -489,14 +564,19 @@ async def dispatch(ledger,k,driver,q,tag,event,images,r,*,media=False,target_ok,
             native=getattr(driver.turn,'__func__',None) in (Browser.turn,Desktop.turn,Accessible.turn)
             if native:options['observe']=identify
             turn=driver.turn(q,tag,event,**options)
-            async with aclosing(delivery(turn,r,event,begin,None if native else identify)) as source:
+            def submitted():
+                current=getattr(driver,'submitted_at',None)
+                return seen or current is not None and current!=before
+            async with aclosing(delivery(turn,r,event,begin,None if native else identify,submitted,detach)) as source:
                 async for value in source:
                     if not seen:ledger.stage(k,'submitted');seen=True
                     yield value
             return
         except TransportError as ex:
             if seen or perf.stats(driver).pending:raise
-            if isinstance(ex,DraftRefusal) and getattr(driver,'submitted_at',None) is None:
+            current=getattr(driver,'submitted_at',None)
+            turn_submitted=current is not None and current!=before
+            if isinstance(ex,DraftRefusal) and not turn_submitted:
                 ledger.stage(k,'unsent')
                 if ex.rolled_back:
                     raise inputs.InputError('picker refused attachment; provider draft withdrawn; not submitted',
@@ -507,7 +587,7 @@ async def dispatch(ledger,k,driver,q,tag,event,images,r,*,media=False,target_ok,
                 raise inputs.InputError('attachment unconfirmed; inspect draft and request before continuing',
                                         409,'attachment_unconfirmed') from None
             if media:raise
-            if getattr(driver,'submitted_at',None)!=before or getattr(ex,'definitely_unsent',False) is not True:raise
+            if turn_submitted or getattr(ex,'definitely_unsent',False) is not True:raise
             ledger.stage(k,'unsent')
             if attempt or event.is_set() or 'X-Dot-Benchmark' in r.headers:
                 raise inputs.InputError('not submitted; inspect transport',503) from None
@@ -765,6 +845,29 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     standalone=False
                 parts=prepare(b,hermes=hermes,title=title,standalone=standalone)
                 msgs,tools,fmt,model,level=parts
+                memory_meta=None
+                memory_project=r.headers.get('X-Dot-Memory-Project')
+                if memory_project is not None:
+                    memory_root=os.environ.get('DOT_SANDBOX_MEMORY')
+                    if not memory_root:
+                        raise inputs.InputError('project memory is disabled; remove X-Dot-Memory-Project',
+                                                400,'memory_disabled','X-Dot-Memory-Project')
+                    if not re.fullmatch('[a-f0-9]{32}',memory_project) or memory_project!=os.environ.get('DOT_SANDBOX_MEMORY_PROJECT'):
+                        raise inputs.InputError('project not authorized by owner',400,'memory_project_unknown','X-Dot-Memory-Project')
+                    if model is None or title:
+                        raise inputs.InputError('memory requires an explicit helper turn',400,'unsupported_parameter','X-Dot-Memory-Project')
+                    query=msgs[-1].get('content')
+                    if not isinstance(query,str):query=dump(query)
+                    bridge=_memory_bridge011()
+                    try:memory_block,memory_meta=bridge.select(memory_root,memory_project,query)
+                    except bridge.UnknownProject as ex:
+                        raise inputs.InputError(str(ex),400,'memory_project_unknown','X-Dot-Memory-Project') from None
+                    except (bridge.memory.MemoryError_,OSError,ValueError) as ex:
+                        raise inputs.InputError('project memory could not be read',400,'memory_unavailable',
+                                                'X-Dot-Memory-Project') from None
+                    last_user=max((i for i,msg in enumerate(msgs) if msg['role']=='user'),default=-1)
+                    if last_user<0:raise inputs.InputError('memory requires an explicit user turn',400,'invalid_request_error')
+                    msgs.insert(last_user,dict(role='user',content=memory_block))
                 routed=b['model']==api071.AUTO_MODEL
                 direct=routed and model is None
             binding=api071.binding(r.headers);user=b.get('user');client=r.headers.get('X-Dot-Client')
@@ -788,6 +891,12 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             parent_fence=parent('provider-parent-fence')
             page,peer=getattr(driver,'page',None),getattr(driver,'peer',None)
             def target_ok():
+                if memory_meta:
+                    try:
+                        if (os.environ.get('DOT_SANDBOX_MEMORY')!=memory_root or
+                            os.environ.get('DOT_SANDBOX_MEMORY_PROJECT')!=memory_project or
+                            bridge.select(memory_root,memory_project,query)[1]!=memory_meta):return False
+                    except (bridge.memory.MemoryError_,OSError,ValueError):return False
                 return (remote==parent() and getattr(driver,'page',None) is page
                         and getattr(driver,'peer',None) is peer)
             batch=None
@@ -801,6 +910,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                   nested='reasoning' in b,effort_field='reasoning_effort' in b,model=model,effort=level)
             reference=r.headers.get('X-Dot-Resume')
             claim=[original,reference,store]
+            if memory_meta is not None:claim.extend((memory_meta['project'],memory_meta['digest']))
             description=r.headers.get('X-Dot-Visual-Input')
             if description is not None:
                 if (description!=description074.MODE or not routed or title or not binding
@@ -839,7 +949,10 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 sample=perf.benchmark(driver)
                 if sample is None:return err('benchmark instrumentation unavailable',409)
             legacy=binding or user
-            prior=ledger.prior(k,d,digest([legacy,ident]) if legacy else ident)
+            try:prior=ledger.prior(k,d,digest([legacy,ident]) if legacy else ident)
+            except inputs.InputError as ex:
+                if ex.code=='delivery_unknown':return unknown_delivery(ledger,scope)
+                raise
             if joined and prior is None:
                 return conflict('original not sent; inspect status before retry','not_submitted')
         except web.HTTPRequestEntityTooLarge:
@@ -856,17 +969,34 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             if 'stream_source' in meta['dot']:
                 meta['dot'].update(stream_source='cache',direct_helper_stream='unverified')
             return await stream.finish(prior) if stream else web.json_response(prior)
-        if ledger.blocked() or perf.stats(driver).pending and not lock.locked():return conflict('unresolved send; inspect the original Dot window and GET /v1/requests before continuing. Do not resend. See provider recovery instructions.','delivery_unknown')
+        if ledger.blocked(scope):return unknown_delivery(ledger,scope)
+        if perf.stats(driver).pending and not lock.locked():return unknown_delivery(ledger,scope)
         if len(active)>=4:return err('queue full',503)
+        # No claim exists for a connection already gone at admission.
+        if not r.transport or r.transport.is_closing():
+            trace(local_stop=True)
+            return err(inputs.InputError('cancelled before queue',503,'not_submitted',None))
         tag=ledger.enqueue(k,scope,d,secrets.token_hex(6))
         pending[k]=(d,asyncio.Event())
         event=active[k]=asyncio.Event();t=time.monotonic();perf.queued()
         access=ExitStack();staged={};preparing=False;completed=False
+        detached=False;observations=0
+        dispatch_started=False
+        submitted_at_before=getattr(driver,'submitted_at',None)
+        def submitted_this_turn():
+            current=getattr(driver,'submitted_at',None)
+            return bool(observations or dispatch_started and current is not None and current!=submitted_at_before)
+        def detach():
+            nonlocal detached
+            detached=True
+            if stream:stream.detach()
+            if 'dot' in meta:meta['dot']['delivery']='detached'
+            trace(detached=True)
         try:
             async with turn_slot(lock,r,event) as acquired:
                 if not acquired or event.is_set() or not r.transport or r.transport.is_closing():
                     return err(inputs.InputError('cancelled before send',503,'not_submitted',None))
-                if ledger.blocked() or perf.stats(driver).pending:return conflict('inspect unresolved transport send','delivery_unknown')
+                if ledger.blocked(scope) or perf.stats(driver).pending:return unknown_delivery(ledger,scope)
                 if not target_ok():return conflict('paired parent changed; inspect binding')
                 perf.acquired();preparing=True
                 admitted=time.monotonic();tool_roundtrip_ms=None
@@ -881,7 +1011,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                         if not prev or reference!=prev[4] or prev[5] or msgs[0]['role']!='user':return conflict('context unavailable; supply authorized history')
                         prev=(0,digest([]),*prev[2:])
                     with perf.stage('history'):
-                        settings,resume=continuation(b,parts,prev)
+                        settings,resume=continuation(b,parts,prev,memory_meta)
                         if resume:level=settings[5]
                         bucket=(session,remote,digest(settings)) if session else None
                     if reference is not None and not resume:return conflict('context settings changed; supply authorized history')
@@ -937,6 +1067,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     meta['dot']=dict(attachments=info,requested_model=model,requested_effort=level,confirmed_effort=None,confirmed_model=None,
                                      accepted_model=None,accepted_effort=None,verification='UNVERIFIED',
                                      streaming='observed-prefixes' if stream and fmt['type']=='text' and not media and not attest and (not direct or auto073.number(msgs[0]['content']) is not None) else 'buffered')
+                    if memory_meta is not None:meta['dot']['memory']=memory_meta
                     if routed:meta['dot'].update(route='dot-direct' if direct else 'dot-helper',auto=True)
                     if routed and resume and level!=parts[-1]:meta['dot']['effort_source']='bound-context'
                     if routed and prev and not resume and not direct:
@@ -951,6 +1082,8 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     return conflict('helper generation changed before send; check the binding')
                 trace(units=meta['dot']['browser_units'])
                 raw='';helper='';first=None;launch=time.monotonic();observations=0
+                submitted_at_before=getattr(driver,'submitted_at',None)
+                dispatch_started=True
                 # The relay remains the only source of SSE. Evidence of a
                 # separate stream is not permission to read from it or switch.
                 relay=bool(routed and stream and not direct and not media and fmt['type']=='text'
@@ -994,7 +1127,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                         if helper=='ERROR':return classify_error(text)!='delivery_unknown'
                         return True
                 async with aclosing(dispatch(ledger,k,driver,q,tag,event,images,r,media=fenced,
-                                             target_ok=target_ok,batch=batch,identify=identify)) as source:
+                                             target_ok=target_ok,batch=batch,identify=identify,detach=detach)) as source:
                     async for value in source:
                         observed=timing(getattr(driver,'observed_at',None)) or time.monotonic()
                         name,bar,text=value.partition('|');name=name.strip()
@@ -1014,11 +1147,24 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                                 visible=content_prefix(raw) if b.get('tool_choice','auto')=='auto' else ''
                         if first is None and visible.strip():
                             first=observed;perf.mark('first_visible')
-                        if stream and visible:await stream.update(visible,observed)
+                        if not r.transport or r.transport.is_closing():detach()
+                        if stream and visible and not detached:
+                            try:await stream.update(visible,observed)
+                            except asyncio.CancelledError:
+                                if event.is_set() or not submitted_this_turn():
+                                    raise
+                                detach()
+                            if stream.detached:detach()
                         if (relay and helper_probe is not None and early is None and visible.strip() and not tools and session
                                 and driver.terminal is False and bound_vision(driver)):
                             early=len(raw) if helper_observation(helper_probe,scope,remote,k,tag,helper,raw,False) else 0
-                if event.is_set() or not r.transport or r.transport.is_closing():raise TransportError('local cancellation')
+                if event.is_set():
+                    if not submitted_this_turn():
+                        return err(inputs.InputError('cancelled before send',503,'not_submitted',None))
+                    raise TransportError('local cancellation')
+                if not r.transport or r.transport.is_closing():
+                    if submitted_this_turn():detach()
+                    else:return err(inputs.InputError('cancelled before send',503,'not_submitted',None))
                 if helper=='ERROR':
                     reason=classify_error(raw)
                     if reason=='encoding':
@@ -1034,6 +1180,8 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     if direct:return err('Dot could not answer directly',422)
                     return err(inputs.InputError('Dot refused this helper; check model/effort availability. Do not retry.',
                                                  422,'model_unavailable','model'))
+                if detached and getattr(driver,'terminal',False) is not True:
+                    raise TransportError('detached turn lacks terminal confirmation')
                 check(helper and raw,'missing helper or payload')
                 if attest:
                     status=capabilities.attest(epoch,scope,k,tag,helper,raw,(model,level))
@@ -1056,7 +1204,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                         proof=images.finish(helper)
                     except ValueError:
                         raise inputs.InputError('child media receipt unconfirmed; inspect request',409,'media_unconfirmed') from None
-                    if cancelled():raise TransportError('local cancellation')
+                    if event.is_set():raise TransportError('local cancellation')
                     meta['dot'].update(attachments=[proof],accepted_model=model,accepted_effort=level,
                                        verification='CONFIRMED',confirmed_model=proof['confirmed_model'],
                                        confirmed_effort=proof['confirmed_effort'])
@@ -1085,7 +1233,14 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 for doc_key,doc in staged.items():cache.put(doc_key,doc)
                 completed=True
                 trace(verification=meta['dot']['verification'],finish=obj['choices'][0]['finish_reason'])
-                response=await stream.finish(obj) if stream else web.json_response(obj)
+                if stream:
+                    try:response=await stream.finish(obj)
+                    except asyncio.CancelledError:
+                        if event.is_set() or not submitted_this_turn():
+                            raise
+                        detach()
+                        response=await stream.finish(obj)
+                else:response=web.json_response(obj)
                 if sample and sample.values is perf.stats(driver).last:
                     last_benchmark=(k,sample,dict(transport='Browser',warm=warm,start=sample.start,
                         streaming=perf.stats(driver).streaming,previous=prev[4] if resume else None,
@@ -1094,22 +1249,39 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     receipts.record(client,msgs[-1]['content'],msg['content'],b['model'])
                 finished=time.monotonic();latency.append((finished-started)*1000)
                 log_timing(started=started,queued=t,admitted=admitted,prepared=prepared,launch=launch,
-                           submitted=timing(getattr(driver,'submitted_at',None)),first=first,source_end=final,
+                           submitted=timing(getattr(driver,'submitted_at',None)) if submitted_this_turn() else None,
+                           first=first,source_end=final,
                            tool_request=final if msg.get('tool_calls') else None,
                            tool_return=started if msgs[-1]['role']=='tool' else None,
                            tool_roundtrip_ms=tool_roundtrip_ms,finished=finished)
                 return response
         except asyncio.CancelledError:
-            event.set();raise
+            if event.is_set() or not submitted_this_turn():
+                event.set()
+            else:
+                detach()
+            raise
         except inputs.InputError as ex:return err(ex)
         except Exception:
+            settled=getattr(driver,'settled',None) if type(driver) is Desktop else None
+            settled_state=settled[1] if settled and settled[0]==tag else None
+            desktop_uncertain=(type(driver) is Desktop and
+                               (bool(getattr(driver,'pasted',0)) or perf.stats(driver).pending))
+            submitted=bool(submitted_this_turn()
+                           or settled_state in ('unknown','failed') or desktop_uncertain)
+            if (not submitted and (event.is_set() or not r.transport or r.transport.is_closing())):
+                event.set()
+                return err(inputs.InputError('cancelled before send',503,'not_submitted',None))
+            state=ledger.status(k,scope)
+            if state and state['stage'] in ('sending','submitted') and settled_state is None:
+                ledger.stage(k,'unknown')
             event.set()
             last_failure='delivery interrupted'
             logging.warning('Dot delivery interrupted')
             if stream and stream.response is not None:
                 if r.transport:r.transport.close()
                 return stream.response
-            return conflict('delivery interrupted; inspect the request, do not resend','delivery_unknown')
+            return unknown_delivery(ledger,scope)
         finally:
             # A failing adapter teardown must never leave a live claim in
             # sending/submitted without the durable unknown fence.
@@ -1124,8 +1296,15 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 trace(local_stop=True)
             if stage in ('sending','submitted'):
                 settled=getattr(driver,'settled',None) if type(driver) is Desktop else None
-                ledger.stage(k,settled[1] if settled and settled[0]==tag else 'unknown')
-            elif stage=='queued':ledger.stage(k,'not_submitted')
+                if settled and settled[0]==tag:
+                    ledger.stage(k,settled[1])
+                elif (not submitted_this_turn() and stage=='sending' and event.is_set()
+                      and not perf.stats(driver).pending and not getattr(driver,'pasted',0)):
+                    ledger.stage(k,'cancelled')
+                else:ledger.stage(k,'unknown')
+            elif stage=='queued':
+                stopped=event.is_set() or not r.transport or r.transport.is_closing()
+                ledger.stage(k,'cancelled' if stopped else 'not_submitted')
             pending.pop(k)[1].set()
     async def close(_):
         cache.drop_vision();cache.entries.clear();ledger.db.close()

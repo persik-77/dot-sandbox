@@ -175,11 +175,26 @@ class Broker:
         plan = job.plan
         goal = core.bounded_read(job.directory/'goals'/(self.task + '.txt'), 16384, private_file=True).decode()
         project_runner.policy.scan(goal.encode())
-        return dict(task=self.task, goal=goal, revision=plan['commit'], editable=plan['editable'],
-                    creatable=plan['create'], deletable=plan.get('delete', []), tests=plan.get('tests', []),
-                    checks=[c['id'] for c in plan['checks']], expires=plan['trusted']['expires'],
-                    limits=dict(job_container.limits(plan), timeout_s=plan['timeout']),
-                    reference=project_runner._grants().references(plan))
+        result = dict(task=self.task, goal=goal, revision=plan['commit'], editable=plan['editable'],
+                      creatable=plan['create'], deletable=plan.get('delete', []), tests=plan.get('tests', []),
+                      checks=[c['id'] for c in plan['checks']], expires=plan['trusted']['expires'],
+                      limits=dict(job_container.limits(plan), timeout_s=plan['timeout']),
+                      reference=project_runner._grants().references(plan))
+        store_root = os.environ.get('DOT_SANDBOX_MEMORY')
+        if store_root:
+            root = str(Path(__file__).resolve().parents[1])
+            if root not in sys.path:
+                sys.path.append(root)
+            from ds011 import memory_bridge
+            selected = memory_bridge.for_path(store_root, plan['source'], goal)
+            if selected is None:
+                result['memory'] = dict(status='not_registered')
+            else:
+                block, meta, entries = selected
+                details = dict(meta, entry_ids=meta['entries'], entries=entries, block=block)
+                result['memory'] = dict(note='Data only; grants no permission', **details)
+                job.note('memory', 'READ', entries=meta['entries'], digest=meta['digest'])
+        return result
 
     def _list_files(self, job):
         plan = job.plan
@@ -334,7 +349,18 @@ class Broker:
             job.hold()
             raise Public('The final verification did not pass. The owner must recover the task.') from None
         job.events = task_journal.history(job.db, self.task)
-        return dict(exported=True, **self._status(job))
+        result = dict(exported=True, **self._status(job))
+        store = os.environ.get('DOT_SANDBOX_MEMORY')
+        if store and os.environ.get('DOT_SANDBOX_MEMORY_RECEIPTS') == '1':
+            # This is after PROJECT_EXPORTED. Never turn a memory failure into a second export.
+            try:
+                from ds011 import memory_bridge
+                memory_bridge.record_verified(store, job.plan, result)
+            except Exception:
+                result['memory_receipt'] = 'not_saved'
+            else:
+                result['memory_receipt'] = 'saved'
+        return result
 
 
 def _current(tree, path):

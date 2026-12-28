@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dot Sandbox dashboard — Prototype A: Triage</title><style>/*STYLE*/
+.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}.sum div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+.sum b{display:block;font-size:24px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}.card.attn{border-left:4px solid var(--bad)}
+.card h2{font-size:17px;margin:0 0 6px;display:flex;gap:8px;align-items:center}.bar{height:6px;background:var(--line);border-radius:3px;margin:6px 0}
+.bar i{display:block;height:100%;background:var(--ok);border-radius:3px}.block{color:var(--bad);margin:6px 0}.next{margin:6px 0}
+.step{border-top:1px solid var(--line);padding:8px 0}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.dots{display:flex;gap:3px;margin-top:4px}
+.dots span{width:14px;height:6px;border-radius:2px;background:var(--line)}.dots .yes{background:var(--ok)}.dots .not_recorded{background:repeating-linear-gradient(90deg,#c9cfd6 0 2px,transparent 2px 4px)}
+.small{font-size:13px;color:var(--mute)}@media(max-width:640px){.sum{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}main{padding:12px}}
+</style></head><body><main id="app"></main>
+<script type="application/json" id="model">/*FIXTURE*/</script><script>/*COMMON*/
+const app = document.getElementById('app');
+header(app, 'Projects — what needs me');
+const all = steps(), need = all.filter(x => ['ambiguous_delivery', 'blocked', 'failed', 'waiting_for_client'].includes(x.s.status));
+const sum = el('section', 'sum');
+[['Projects', M.projects.length], ['Need attention', need.length], ['Working', all.filter(x => x.s.status === 'working').length],
+ ['Verified steps', all.filter(x => x.s.status === 'verified').length]].forEach(([k, v]) => { const d = el('div'); d.append(el('b', '', v), el('span', 'small', k)); sum.append(d); });
+app.append(sum);
+const grid = el('section', 'grid');
+const rank = p => p.plans.some(pl => pl.current_blocker) ? 0 : p.plans.some(pl => !pl.complete) ? 1 : 2;
+[...M.projects].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).forEach(p => {
+  const c = el('article', 'card' + (rank(p) === 0 ? ' attn' : ''));
+  const h = el('h2', '', p.name); if (p.offline) h.append(el('span', 'offline', 'offline — last known state')); c.append(h);
+  p.plans.forEach(pl => {
+    c.append(el('div', 'small', `Plan ${pl.plan_id.slice(-6)} · ${pl.progress.verified}/${pl.progress.total} verified`));
+    const bar = el('div', 'bar'), fill = el('i'); fill.style.width = (100 * pl.progress.verified / pl.progress.total) + '%'; bar.append(fill); c.append(bar);
+    if (pl.current_blocker) c.append(el('div', 'block', 'Blocker: ' + pl.current_blocker));
+    if (pl.next) { const n = el('div', 'next'); n.append(el('b', '', 'Next: '), document.createTextNode(pl.next)); c.append(n); }
+    pl.steps.forEach(s => {
+      const d = el('div', 'step'), r = el('div', 'row');
+      r.append(el('b', '', s.id), el('span', 'chip ' + TONE[s.status], LABEL[s.status] || s.status));
+      if (s.stale) r.append(el('span', 'stale', 'no update ' + ago(s.updated_ms)));
+      d.append(r);
+      const dots = el('div', 'dots'); M.stages.forEach(k => { const x = el('span', s.stages[k]); x.title = STAGE[k] + ': ' + s.stages[k].replace('_', ' '); dots.append(x); }); d.append(dots);
+      d.append(el('div', 'small', [s.changed_count + ' files', s.checks.length ? 'checks: ' + s.checks.join(', ') : 'no checks yet',
+        s.depends_on.length ? 'after: ' + s.depends_on.join(', ') : '', 'updated ' + ago(s.updated_ms)].filter(Boolean).join(' · ')));
+      if (s.status !== 'verified') d.append(commands(s));
+      c.append(d);
+    });
+  });
+  p.tasks.forEach(t => c.append(el('div', 'small', `Task ${t.task_id.slice(-6)} · ${t.state} · ${t.changed_count} files`)));
+  grid.append(c);
+});
+app.append(grid);
+app.append(el('p', 'small', 'Stage bar: Submitted · Tests passed · Reviewed · Integrated · Deployed · Live verified. Hatched = not recorded by local receipts.'));
+</script></body></html>

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sqlite3
 import tempfile
+import time
 from aiohttp import ClientPayloadError
 from aiohttp.test_utils import AioHTTPTestCase
 from server import app, MODELS
@@ -16,13 +17,18 @@ class Source:
         self.step = asyncio.Queue()
         self.stopped = asyncio.Event()
         self.submissions = 0
+        self.submitted_at = None
+        self.terminal = False
 
     async def turn(self, prompt, tag, cancel):
         self.submissions += 1
+        self.submitted_at = time.monotonic()
+        self.terminal = False
         try:
             while True:
                 value = await self.step.get()
                 if value is None:
+                    self.terminal = True
                     return
                 if isinstance(value, Exception):
                     raise value
@@ -135,8 +141,17 @@ class Delivery(AioHTTPTestCase):
     async def test_disconnected_client(self):
         response = await self.opened()
         response.close()
+        await asyncio.sleep(.05)
+        self.assertFalse(self.driver.stopped.is_set())
+        self.driver.step.put_nowait('one|start and finished')
+        self.driver.step.put_nowait(None)
         await asyncio.wait_for(self.driver.stopped.wait(), 1)
-        self.assertEqual((await self.call()).status, 409)
+        state = await self.client.get('/v1/requests/local', headers=self.headers)
+        self.assertEqual((await state.json())['stage'], 'complete')
+        replay = await self.call()
+        self.assertEqual(replay.status, 200)
+        await replay.read()
+        self.assertEqual(self.driver.submissions, 1)
 
     async def test_broken_source(self):
         response = await self.opened()
