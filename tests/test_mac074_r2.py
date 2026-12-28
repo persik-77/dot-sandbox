@@ -31,6 +31,18 @@ class PresetLaunch(unittest.TestCase):
             server.prepare({'model': 'astra-6.2-ultra', 'reasoning_effort': 'medium',
                             'messages': [{'role': 'user', 'content': 'hello'}]})
 
+    def test_hermes_wire_none_preserves_only_fixed_preset(self):
+        wire = {'model': 'astra-6.2-ultra', 'reasoning_effort': 'none',
+                'stream': True, 'stream_options': {'include_usage': True},
+                'messages': [{'role': 'user', 'content': 'hello'}]}
+        self.assertEqual(server.prepare(wire)[4], 'ultra')
+        for override in ({'model': 'gpt-6.2-astra'}, {'reasoning_effort': 'max'},
+                         {'reasoning': {'effort': 'medium'}}, {'reasoning': {'effort': 'none'}}):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                server.prepare({**wire, **override})
+        with self.assertRaises(ValueError):
+            server.prepare(wire, hermes=True)
+
     def test_omitted_effort_uses_preset(self):
         parts = server.prepare({'model': 'astra-6.2-ultra',
                                 'messages': [{'role': 'user', 'content': 'hello'}]})

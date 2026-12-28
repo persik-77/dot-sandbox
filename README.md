@@ -391,7 +391,7 @@ Run `./dot-sandbox provider up` over SSH. Use the private Chrome viewer to sign 
 <details>
 <summary>Show instructions</summary>
 
-For adjustable effort select **Dot Thinking** (`custom:dot-thinking`, `/hermes/v1`) and a base model. For Ultra use **Dot** (`custom:dot-local`) and `astra-6.2-ultra` without a separate effort. The stock custom OpenAI selector can turn Ultra into Max before sending. See [compatibility and owner checks](docs/provider072.md) before upgrading an existing profile.
+For adjustable effort select **Dot Thinking** (`custom:dot-thinking`, `/hermes/v1`) and a base model. For Ultra use **Dot** (`custom:dot-local`) and `astra-6.2-ultra` without a separate effort. For a fixed preset on `/v1`, the top-level `reasoning_effort: none` sent by the Hermes launcher means no separate override: the preset still applies. The stock custom OpenAI selector can turn Ultra into Max before sending. See [compatibility and owner checks](docs/provider072.md) before upgrading an existing profile.
 
 ```sh
 ./dot-sandbox provider hermes chat -m astra-6.2-ultra

@@ -75,6 +75,10 @@ def effort(b,model,preset,title,hermes):
     def reject(message):
         raise inputs.InputError(message,400,'invalid_reasoning_effort','reasoning_effort')
     level=auto073.requested_effort(b)
+    # The isolated Hermes launcher clears the separate effort for fixed
+    # presets. Hermes 1.1.x serializes that as a top-level 'none'.
+    if preset and not hermes and not title and b.get('reasoning_effort')=='none' and 'reasoning' not in b:
+        level=preset
     if level in (None,'auto','default'):
         level=preset or ('high' if title else None)
     allowed=caps.thinking(caps.POLICY) if hermes else caps.POLICY
