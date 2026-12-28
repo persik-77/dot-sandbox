@@ -64,7 +64,8 @@ def mutate(root, task):
     text = file.read_text(encoding='utf-8')
     if text.count(task['old']) != 1:
         raise ValueError(f"{task['id']}: the original line must occur exactly once in {task['file']}")
-    file.write_text(text.replace(task['old'], task['new']), encoding='utf-8')
+    # The fixture and its unified diff must use the same LF bytes on every OS.
+    file.write_bytes(text.replace(task['old'], task['new']).encode('utf-8'))
 
 
 def hidden(root, task, only=None):

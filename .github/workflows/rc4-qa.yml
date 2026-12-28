@@ -27,7 +27,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 15a5b86024673098c2ec4c499d513e60e098d23f
+          ref: 0d4f730f122bac9c8765035c594635681f055fe1
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
@@ -78,7 +78,7 @@ jobs:
           if __name__ == '__main__':
               print(platform.platform(), platform.machine(), sys.version, flush=True)
               require(platform.machine().lower() == os.environ['EXPECT_CPU'], 'CPU mismatch')
-              require(git('rev-parse','HEAD') == '15a5b86024673098c2ec4c499d513e60e098d23f' and git('rev-parse','HEAD^{tree}') == 'e6847ae942d1c54115276bf58e39ba019b2b93a3', 'Wrong candidate')
+              require(git('rev-parse','HEAD') == '0d4f730f122bac9c8765035c594635681f055fe1' and git('rev-parse','HEAD^{tree}') == 'd89ecfff728c3532c2a52af1eb0c02ed687c24f7', 'Wrong candidate')
               require(not git('status','--porcelain'), 'Dirty checkout')
               docker = sys.platform == 'linux'
               require(bool(os.getenv('DOT_TEST_EXEC_IMAGE')) == docker, 'Unexpected Docker selection')
