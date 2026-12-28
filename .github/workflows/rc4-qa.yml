@@ -1,4 +1,4 @@
-name: Sandbox 0.11.0 exact RC4
+name: Sandbox 0.11.0 exact RC5
 on:
   push:
     branches: [qa/v0.11.0-6011790]
@@ -27,7 +27,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 0d4f730f122bac9c8765035c594635681f055fe1
+          ref: 965117ad9b576fb24006dc800b7e5fbf169bd3ce
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
@@ -74,13 +74,13 @@ jobs:
                       yield test.id()
 
           def validate(ids, skipped, docker):
-              require(len(set(ids)) == len(ids) == 147 and digest(ids) == 'e389a57330907872d99de1c97f664de31277b379822b8fd94b2441ba96d2a563', 'Unexpected discovery')
+              require(len(set(ids)) == len(ids) == 148 and digest(ids) == 'bc92d4d7658e900f2ad1d69ed6fe432f0b037fd73e813ce2c9bb42e5d8512da4', 'Unexpected discovery')
               if docker:
                   require(not skipped, 'Docker matrix must not skip tests')
               elif sys.platform == 'win32':
                   import ctypes
                   admin = ctypes.windll.shell32.IsUserAnAdmin()
-                  count, expected = (28, 'b999edb8bb53964fcf3c2369306a618c253bd44eed206bf992aeb0929e3b9c0d') if admin else (16, '138dc2bcc0a94899f730ec7c7d25ff49991665b632a150f8dee0c7a12fc12384')
+                  count, expected = (29, '31c0dd96d5e9c2c80b1c0fa01b6e7b050c2fe7c0e481ff02c20864451e7c3231') if admin else (17, '892774064fd8b24b9dfecbe7c98e41a983eda9b3c29e9acb9d0fef760812b056')
                   require(len(skipped) == count and digest(skipped) == expected, 'Unexpected Windows skips')
               else:
                   require(len(skipped) == 8 and digest(skipped) == '8a4cd785abad89ef62d2488bc4098bb9ceb3c94250584dfc9d65a83501542a21', 'Unexpected platform skips')
@@ -88,7 +88,7 @@ jobs:
           if __name__ == '__main__':
               print(platform.platform(), platform.machine(), sys.version, flush=True)
               require(platform.machine().lower() == os.environ['EXPECT_CPU'], 'CPU mismatch')
-              require(git('rev-parse','HEAD') == '0d4f730f122bac9c8765035c594635681f055fe1' and git('rev-parse','HEAD^{tree}') == 'd89ecfff728c3532c2a52af1eb0c02ed687c24f7', 'Wrong candidate')
+              require(git('rev-parse','HEAD') == '965117ad9b576fb24006dc800b7e5fbf169bd3ce' and git('rev-parse','HEAD^{tree}') == 'a99db54fc187752a0f33ff191d226d76939a4082', 'Wrong candidate')
               require(not git('status','--porcelain'), 'Dirty checkout')
               docker = sys.platform == 'linux'
               require(bool(os.getenv('DOT_TEST_EXEC_IMAGE')) == docker, 'Unexpected Docker selection')
