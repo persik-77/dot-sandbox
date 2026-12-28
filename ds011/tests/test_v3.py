@@ -1,3 +1,4 @@
+import contextlib
 import os
 import tempfile
 import unittest
@@ -7,11 +8,11 @@ from ds011 import context, retrieval, fixbench
 
 class Retrieval(unittest.TestCase):
     def test_digest_and_atomic_budget(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory() as d, contextlib.ExitStack() as stack:
             base=Path(d)
             repo=base/'src'; repo.mkdir()
             f=repo/'lookup.py';f.write_text('def pineapple(): return 123')
-            index=context.RepoIndex(repo,base/'db');self.addCleanup(index.close)
+            index=context.RepoIndex(repo,base/'db');stack.callback(index.close)
             index.sync(); original=f.stat()
             cp=context.Checkpoints(base/'record')
             m=[dict(role='user',content='find pineapple symbol')]
