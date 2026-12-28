@@ -4,7 +4,7 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
-## 0.11.0 (unreleased candidate)
+## 0.11.0 (2026-12-28)
 
 - Experimental Provider: detached delivery, scoped reconciliation, validation before enqueue.
 - Opt-in project memory, context packing and experimental local search. See [the guide](docs/ds011.md).

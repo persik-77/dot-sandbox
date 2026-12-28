@@ -1,6 +1,6 @@
 # Dot Sandbox
 
-**0.11.0 candidate, not published.** For installation use [the stable release](https://github.com/persik-77/dot-sandbox/releases/latest) until signed assets are available. The versioned release commands below are for the published tag only.
+**[Dot Sandbox 0.11.0](https://github.com/persik-77/dot-sandbox/releases/tag/v0.11.0)** is available with signed downloads. Use the full source for Provider, Native MCP and Autopilot.
 
 [Quickstart, opt-in project memory, experimental context retrieval, dashboard and recovery](docs/ds011.md). Provider remains experimental. [Trusted plans](docs/autopilot/trusted.md) can run independent steps in parallel, verify the combined changes and export one patch. This opt-in preview does not replace your existing connector.
 
