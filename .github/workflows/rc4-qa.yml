@@ -1,0 +1,84 @@
+name: Sandbox 0.11.0 exact RC4
+on:
+  push:
+    branches: [qa/v0.11.0-6011790]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {os: ubuntu-24.04, cpu: x86_64, python: '3.12'}
+          - {os: ubuntu-24.04-arm, cpu: aarch64, python: '3.12'}
+          - {os: windows-2025, cpu: amd64, python: '3.12'}
+          - {os: macos-15, cpu: arm64, python: '3.11'}
+          - {os: macos-15, cpu: arm64, python: '3.12'}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+      EXPECT_CPU: ${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 6011790b9882674ef344ee4a23890a533df4e45d
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: ${{ matrix.python }}
+      - run: 'python -m pip install --only-binary=:all: -r provider061/requirements.txt'
+      - name: Isolated Linux runner only
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --target base --iidfile "$RUNNER_TEMP/fixture-id" .
+          printf 'DOT_TEST_EXEC_IMAGE=%s\n' "$(<"$RUNNER_TEMP/fixture-id")" >> "$GITHUB_ENV"
+      - name: Exact suite and skip ledger
+        shell: python
+        run: |
+          import hashlib, os, platform, subprocess, sys, unittest
+          from pathlib import Path
+
+          def require(value, message):
+              if not value:
+                  raise SystemExit(message)
+
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True).strip()
+
+          def digest(names):
+              return hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest()
+
+          def collect(suite):
+              for test in suite:
+                  if isinstance(test, unittest.TestSuite):
+                      yield from collect(test)
+                  else:
+                      yield test.id()
+
+          def validate(ids, skipped, docker):
+              require(len(set(ids)) == len(ids) == 147 and digest(ids) == 'e389a57330907872d99de1c97f664de31277b379822b8fd94b2441ba96d2a563', 'Unexpected discovery')
+              if docker:
+                  require(not skipped, 'Docker matrix must not skip tests')
+              else:
+                  require(len(skipped) == 8 and digest(skipped) == '8a4cd785abad89ef62d2488bc4098bb9ceb3c94250584dfc9d65a83501542a21', 'Unexpected platform skips')
+
+          if __name__ == '__main__':
+              print(platform.platform(), platform.machine(), sys.version, flush=True)
+              require(platform.machine().lower() == os.environ['EXPECT_CPU'], 'CPU mismatch')
+              require(git('rev-parse','HEAD') == '6011790b9882674ef344ee4a23890a533df4e45d' and git('rev-parse','HEAD^{tree}') == '71788938f13cdce456d99644d714b271412ccb93', 'Wrong candidate')
+              require(not git('status','--porcelain'), 'Dirty checkout')
+              docker = sys.platform == 'linux'
+              require(bool(os.getenv('DOT_TEST_EXEC_IMAGE')) == docker, 'Unexpected Docker selection')
+              sys.path.insert(0, str(Path.cwd()))
+              suite = unittest.defaultTestLoader.discover('ds011/tests', top_level_dir='.')
+              ids = list(collect(suite))
+              result = unittest.TextTestRunner(verbosity=2).run(suite)
+              require(result.wasSuccessful() and result.testsRun == len(ids) and not result.expectedFailures, 'Test failures')
+              validate(ids, [t.id() for t, _ in result.skipped], docker)
+              require(not git('status','--porcelain','--untracked-files=no'), 'Tracked files changed')
