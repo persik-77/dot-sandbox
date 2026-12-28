@@ -40,6 +40,16 @@ jobs:
           set -euo pipefail
           docker build --target base --iidfile "$RUNNER_TEMP/fixture-id" .
           printf 'DOT_TEST_EXEC_IMAGE=%s\n' "$(<"$RUNNER_TEMP/fixture-id")" >> "$GITHUB_ENV"
+      - name: Use a physical private temp directory on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # /var is normally a symlink to /private/var; keep strict path checks on.
+          tmp=$(mktemp -d "$RUNNER_TEMP/dot-rc4.XXXXXXXX")
+          phys=$(cd "$tmp" && pwd -P)
+          test -d "$phys" && test "$phys" -ef "$tmp"
+          printf 'TMPDIR=%s\n' "$phys" >> "$GITHUB_ENV"
       - name: Exact suite and skip ledger
         shell: python
         run: |
