@@ -862,7 +862,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     try:memory_block,memory_meta=bridge.select(memory_root,memory_project,query)
                     except bridge.UnknownProject as ex:
                         raise inputs.InputError(str(ex),400,'memory_project_unknown','X-Dot-Memory-Project') from None
-                    except (bridge.memory.MemoryError_,OSError,ValueError) as ex:
+                    except (bridge.memory.MemoryError_,OSError,ValueError):
                         raise inputs.InputError('project memory could not be read',400,'memory_unavailable',
                                                 'X-Dot-Memory-Project') from None
                     last_user=max((i for i,msg in enumerate(msgs) if msg['role']=='user'),default=-1)
