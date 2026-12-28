@@ -186,6 +186,15 @@ def reject_reparse(path):
     return path
 
 
+class _SecurityAttributes(ctypes.Structure):
+    _fields_ = [('nLength', wintypes.DWORD), ('lpSecurityDescriptor', wintypes.LPVOID),
+                ('bInheritHandle', wintypes.BOOL)]
+
+
+kernel32.CreateDirectoryW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(_SecurityAttributes)]
+kernel32.CreateDirectoryW.restype = wintypes.BOOL
+
+
 def ensure_private_dir(path):
     path = Path(path)
     if not path.is_absolute() or path.parent == path or '..' in path.parts:
@@ -197,17 +206,27 @@ def ensure_private_dir(path):
         if not path.is_dir() or not private_ok(path):
             raise ValueError('Refusing to modify existing directory ACL')
         return path
-    path.mkdir(parents=True, exist_ok=False)
-    reject_reparse(path)
+    # Create with a protected user-only DACL. Removing inheritance later
+    # cannot undo explicit grants supplied by the creating environment.
+    if not path.parent.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+    for component in path.parents:
+        reject_reparse(component)
     sid = current_user_sid()
-    # Owner-only ACL, inheritance disabled. icacls is present on supported Windows.
-    cmd = [
-        str(Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32/icacls.exe"), str(path), "/inheritance:r",
-        "/grant:r", f"*{sid}:(OI)(CI)F",
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise OSError("icacls failed: " + (result.stderr or result.stdout))
+    descriptor = ctypes.c_void_p()
+    convert = advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
+                        ctypes.POINTER(wintypes.DWORD)]
+    convert.restype = wintypes.BOOL
+    if not convert(f'O:{sid}D:P(A;OICI;FA;;;{sid})', 1, ctypes.byref(descriptor), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
+        if not kernel32.CreateDirectoryW(str(path), ctypes.byref(attributes)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel32.LocalFree(descriptor)
+    reject_reparse(path)
     if not private_ok(path):raise ValueError('Private directory creation failed')
     return path
 

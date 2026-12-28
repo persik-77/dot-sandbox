@@ -411,7 +411,20 @@ class Browser:
         if(!footer)return !!root;
         if(!footer.matches('div[data-composer-footer-responsive][data-composer-rows]') ||
            !edit.matches('div[contenteditable=true][role=textbox][data-composer-markdown]') || !edit.isContentEditable ||
-           !button.matches('button[type=button][aria-label="Send"][data-composer-primary-action]'))return false;
+           !button.matches('button[type=button][aria-label="Send"]'))return false;
+        // Dot also renders a markerless Dictate/Send pair. Require its exact
+        // structure in addition to the shared owner and final hit-test.
+        if(!button.hasAttribute('data-composer-primary-action')){
+            const controls=button.closest('[data-composer-trailing-controls]');
+            const actions=controls?.querySelectorAll('button');
+            if(!root || !root.matches('div[data-composer-body]') || !root.contains(footer) ||
+               !edit.closest('[data-composer-input][data-composer-layout] [data-composer-input-layout]') ||
+               !button.matches('[data-state=closed]') || button.querySelectorAll('svg').length!==1 ||
+               footer.querySelector('[data-composer-primary-action]') ||
+               footer.querySelectorAll('button[aria-label="Send"]').length!==1 ||
+               actions?.length!==2 || !actions[0].matches('button[aria-label="Dictate"]') ||
+               actions[1]!==button)return false;
+        }
         const excluded='article,[role=article],[data-message-id],dialog,[role=dialog],nav,aside';
         if(edit.closest(excluded) || button.closest(excluded) || footer.querySelector(excluded) ||
            footer.matches('[role=main],[role=document],[id=app],[id=root]'))return false;
