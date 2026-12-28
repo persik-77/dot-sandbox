@@ -20,7 +20,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def bundle(*, version=b'0.9.0', extra=None):
+def bundle(*, version=b'0.10.0', extra=None):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode='w:gz') as archive:
         for name in sorted(boot.REQUIRED):
@@ -40,6 +40,14 @@ class BootstrapTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_release_matches_checkout(self):
+        root = SCRIPT.parent
+        version = (root/'VERSION').read_text().strip()
+        self.assertEqual(boot.VERSION, version)
+        self.assertEqual(boot.ARCHIVE, f'dot-sandbox-v{version}-source.tar.gz')
+        self.assertTrue(boot.BASE.endswith(f'/releases/download/v{version}/'))
+        self.assertEqual(sorted(n for n in boot.REQUIRED if not (root/n).is_file()), [])
+
     def test_check_menu_is_read_only(self):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
@@ -47,6 +55,7 @@ class BootstrapTests(unittest.TestCase):
         os.write(master, b'5\n')
         output = sp.check_output(['sh', str(SCRIPT)], stdin=slave, timeout=5,
                                  env={'PATH':'/usr/bin:/bin', 'HOME':str(self.root)})
+        self.assertIn(('Dot Sandbox ' + boot.VERSION).encode(), output)
         self.assertIn(b'Check system requirements', output)
         self.assertIn(b'Python 3.11+', output)
         self.assertFalse(list(self.root.iterdir()))
@@ -79,7 +88,8 @@ class BootstrapTests(unittest.TestCase):
         link.type = tarfile.SYMTYPE
         link.linkname = '/'
         for raw in [bundle(extra=link), bundle(extra=tarfile.TarInfo(boot.PREFIX+'/../escaped')),
-                    bundle(extra=tarfile.TarInfo(boot.PREFIX+'/VERSION')), bundle(version=b'0.7.0'), bundle(version=b'0.7.1')]:
+                    bundle(extra=tarfile.TarInfo(boot.PREFIX+'/VERSION')), bundle(version=b'0.7.0'), bundle(version=b'0.7.1'),
+                    bundle(version=b'0.9.0')]:
             with tempfile.TemporaryDirectory(dir=self.root) as d, self.assertRaises(boot.Stop):
                 boot.unpack(Path(d), raw, sha(raw))
         with self.assertRaises(boot.Stop):
@@ -100,14 +110,20 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(os.readlink(link), previous)
             boot.install(self.root, '4')
             self.assertEqual(run.call_count, 4)
+            for call in run.call_args_list:
+                script = Path(call.args[0][2]).relative_to(call.kwargs['cwd']).as_posix()
+                self.assertIn(script, boot.REQUIRED)
             self.assertEqual(run.call_args.args[0][-2:], ['autopilot', 'setup'])
-            self.assertEqual((link/'VERSION').read_bytes(), b'0.9.0')
+            self.assertEqual((link/'VERSION').read_bytes(), b'0.10.0')
             self.assertEqual((link/'dot-sandbox').stat().st_mode & 0o777, 0o700)
             self.assertEqual((link/'VERSION').stat().st_mode & 0o777, 0o600)
             (link/'dot.py').write_bytes(b'tampered')
             with self.assertRaises(boot.Stop):
                 boot.install(self.root, '1')
             self.assertEqual(run.call_count, 4)
+            for call in run.call_args_list:
+                script = Path(call.args[0][2]).relative_to(call.kwargs['cwd']).as_posix()
+                self.assertIn(script, boot.REQUIRED)
 
     def test_invalid_archive_never_dispatched(self):
         with patch.object(boot, 'anchor', return_value=(b'', '')), patch.object(boot, 'fetch', return_value=b'wrong'), \

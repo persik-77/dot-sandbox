@@ -5,7 +5,7 @@
 set -eu
 umask 077
 bootstrap() {
-    printf '%s\n' 'Dot Sandbox 0.9.0' 'What would you like to set up?' '' \
+    printf '%s\n' 'Dot Sandbox 0.10.0' 'What would you like to set up?' '' \
         '[1] Dot Provider' '[2] Dot Sandbox + MCP' '[3] Autopilot' '[4] All components' '[5] Check system requirements'
     printf '> '
     IFS= read -r choice
@@ -60,20 +60,22 @@ import tarfile
 import tempfile
 import urllib.request
 
-VERSION = '0.9.0'
+VERSION = '0.10.0'
 PREFIX = 'dot-sandbox-v' + VERSION
 ARCHIVE = PREFIX + '-source.tar.gz'
 BASE = 'https://github.com/persik-77/dot-sandbox/releases/download/v' + VERSION + '/'
 LIMIT = 128 * 1024**2
 # Paths inside the published VERSION archive. Update both together at the next release.
-REQUIRED = {'dot-sandbox', 'dot.py', 'VERSION', 'setup071.py', 'setup071_common.py',
+REQUIRED = {'dot-sandbox', 'dot.py', 'VERSION', 'host_setup/wizard.py', 'host_setup/common.py',
+            'host_setup/__init__.py',
             'provider061/setup071.py', 'provider061/setup071_runtime.py', 'provider061/manage.py',
-            'provider061/server.py', 'provider061/requirements.txt', 'autopilot/setup071.py',
-            'autopilot/project061.py', 'security071.py', 'provider061/clients071.py',
-            'autopilot/cli46.py', 'security071_mcp.py', 'policy.py', 'wire_meter.py',
+            'provider061/server.py', 'provider061/requirements.txt', 'autopilot/setup_wizard.py',
+            'autopilot/project_runner.py', 'host_setup/file_review.py', 'provider061/clients071.py',
+            'autopilot/commands.py', 'host_setup/mcp_task.py', 'policy.py', 'wire_meter.py',
             'provider061/clients071_profiles.py', 'provider061/api071.py', 'provider061/display071.py',
             'remote/connect.py', 'run.sh', 'Dockerfile', '.dockerignore', 'review.py', 'core.py',
-            'intelligence.py', 'connect_guide.py', 'sessions.py', 'storage.py', 'autopilot/box061.py',
+            'intelligence.py', 'connect_guide.py', 'sessions.py', 'storage.py', 'autopilot/job_container.py',
+            'autopilot/goal_parser.py', 'autopilot/release.py',
             'provider061/core070_state.py', 'provider061/core070_inputs.py', 'provider061/transport.py',
             'provider061/performance070.py', 'examples/demo/sums.py', 'examples/demo/test_sums.py'}
 
@@ -143,7 +145,7 @@ def verify(work, pem, pin, sums, signature):
         match = re.fullmatch(r'([a-f0-9]{64}) [ *](?:\./)?([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)', line)
         require(match and match[2] not in entries, 'Malformed or ambiguous SHA256SUMS.')
         entries[match[2]] = match[1]
-    require(ARCHIVE in entries, 'Full source archive not signed for 0.9.0.')
+    require(ARCHIVE in entries, 'Full source archive not signed for 0.10.0.')
     return entries[ARCHIVE]
 
 
@@ -210,8 +212,8 @@ def install(base, choice):
         done = json.loads(journal.read_text()) if journal.exists() else []
         require(type(done) is list and all(c in ('1','2','3') for c in done), 'Invalid resume record.')
         actions = {'1': ('Provider', 'provider061/setup071.py', 'up'),
-                   '2': ('Sandbox + MCP', 'setup071.py', 'connect'),
-                   '3': ('Autopilot', 'setup071.py', 'autopilot', 'setup')}
+                   '2': ('Sandbox + MCP', 'host_setup/wizard.py', 'connect'),
+                   '3': ('Autopilot', 'host_setup/wizard.py', 'autopilot', 'setup')}
         failed = False
         for number in ('132' if choice == '4' else choice):
             title, script, *args = actions[number]
