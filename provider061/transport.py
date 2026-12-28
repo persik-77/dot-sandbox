@@ -24,7 +24,7 @@ class UploadUnconfirmed(TransportError): pass
 def require(ok, reason):
     if not ok: raise TransportError(reason)
 
-def frame(page, tag):
+def frame(page, tag, *, observe=None):
     # The prompt never contains either full delimiter.
     start,end='B'+tag+'|','|E'+tag
     if start not in page:return None,False
@@ -32,15 +32,21 @@ def frame(page, tag):
     text,sep,_=page.split(start,1)[1].partition(end)
     require(not sep or text.strip(),'empty terminal frame')
     if not sep:
-        for n in range(len(end)-1,0,-1):
-            if text.endswith(end[:n]):text=text[:-n];break
+        # Keep the first pipe (ID boundary), never a tentative end marker
+        # in the answer. A later pipe may itself be part of the end marker.
+        bar=text.rfind('|')
+        if bar>=0 and end.startswith(text[bar:]):
+            text=text[:bar+1] if bar==text.find('|') else text[:bar]
+    # Pin before another await, even if a subsequent history/connection
+    # check discards the frame. Observation alone never validates an answer.
+    if observe is not None:observe(text)
     return text,bool(sep)
 
 
 def exclusive(source):
     """One reader and one send boundary. Never reopen a turn to recover a read."""
     @wraps(source)
-    async def turn(self,prompt,tag,cancel,**kwargs):
+    async def turn(self,prompt,tag,cancel,*,observe=None,**kwargs):
         state=perf.stats(self)
         require(not state.busy and not state.pending,'busy or verify delivery')
         require(not state.mismatch and (not state.target or perf.fingerprint(self)==state.target),'wrong parent')
@@ -56,7 +62,7 @@ def exclusive(source):
         timing=perf.begin(self,tag)
         previous='';ok=False;error='transport_failure'
         try:
-            async with aclosing(source(self,prompt,tag,cancel,**kwargs)) as stream:
+            async with aclosing(source(self,prompt,tag,cancel,observe=observe,**kwargs)) as stream:
                 async for value in stream:
                     require(not cancel.is_set(),'cancelled locally')
                     require(value.startswith(previous),'source changed during delivery')
@@ -93,7 +99,7 @@ def exclusive(source):
                 if type(self) is Desktop and cancel.is_set() and not ok:
                     # delivery() can cancel anext while this cleanup is already
                     # running. Join the one cleanup task before releasing the slot.
-                    cleanup = asyncio.create_task(self.settle_cancel(prompt, tag))
+                    cleanup = asyncio.create_task(self.settle_cancel(prompt, tag, observe))
                     try:
                         with suppress(Exception):
                             settled = await asyncio.shield(cleanup)
@@ -268,7 +274,7 @@ class Desktop:
         self.guard();self.x('key','BackSpace')
         require(not self.selected(),'withdrawal not confirmed')
 
-    async def settle_cancel(self, prompt, tag):
+    async def settle_cancel(self, prompt, tag, observe=None):
         state=perf.stats(self)
         if (not state.pending or self.before_return) and self.submitted_at is None:
             if self.pasted:
@@ -281,13 +287,17 @@ class Desktop:
         if state.marker and (state.marker.is_symlink() or not state.marker.is_file()
                 or state.marker.with_name('transport-target').read_text()!=state.target):
             return None
+        # The request owner must quarantine the observed source and resolve
+        # any ERROR before finish() can remove the independent delivery fence.
+        if observe is None:return None
         for attempt in range(self.recovery_reads):
             if attempt:await asyncio.sleep(1)
-            value,terminal=frame(await self._run(self.read),tag)
+            value,terminal=frame(await self._run(self.read),tag,observe=observe)
             if terminal:
                 helper,sep,answer=value.partition('|')
                 require(sep and answer.strip() and re.fullmatch(r'[A-Za-z0-9_./:-]{1,120}',helper),'invalid reply')
                 require(await self._run(self.locate)==self.url_hash,'wrong Dot tab after read')
+                if not observe(value,settling=True):return None
                 return 'failed'  # remote finished, client delivery failed
         return None
 
@@ -321,15 +331,18 @@ class Desktop:
         focused=await asyncio.to_thread(self.x,'getactivewindow','getwindowname')=='Dot - Google Chrome'
         state.browser=True if focused else perf.UNKNOWN
         state.ready=perf.UNKNOWN if focused else False
-    async def _run(self,fn,*args):
+    async def _run(self,fn,*args,interrupted=None):
         task=asyncio.create_task(asyncio.to_thread(fn,*args))
         try:return await asyncio.shield(task)
         except asyncio.CancelledError:
             self.cancel.set()
-            await asyncio.gather(task,return_exceptions=True)
+            result,=await asyncio.gather(task,return_exceptions=True)
+            # A cancelled full read can still have finished in the worker.
+            # Observe on the event-loop thread, never emit its result.
+            if interrupted is not None and isinstance(result,str):interrupted(result)
             raise
     @exclusive
-    async def turn(self,prompt,tag,cancel):
+    async def turn(self,prompt,tag,cancel,*,observe=None):
         self.cancel=cancel
         await self._run(self.send,prompt)
         deadline=time.monotonic()+120
@@ -348,7 +361,7 @@ class Desktop:
                     if '|E'+tag not in tail and (greeting or 'B'+tag+'|' not in tail):
                         await asyncio.sleep(.25 if greeting else .65)
                         continue
-                page=await self._run(self.read)
+                page=await self._run(self.read,interrupted=lambda value:frame(value,tag,observe=observe))
                 fallback=time.monotonic()+6
             except (subprocess.TimeoutExpired,subprocess.CalledProcessError,TransportError,UnicodeDecodeError) as exc:
                 # A busy X server may temporarily lose a clipboard read. Retry
@@ -366,7 +379,7 @@ class Desktop:
                 await asyncio.sleep(.2)
                 continue
             try:
-                text,self.terminal=frame(page,tag)
+                text,self.terminal=frame(page,tag,observe=observe)
             except TransportError:
                 self.read_fault='ambiguous-frame'
                 raise
@@ -571,9 +584,10 @@ class Browser:
         if state.error in ('browser_offline','binding_or_focus','draft','login_required'):state.error=None
 
     async def guard(self):
-        page=self.page
+        page,peer,url=self.page,self.peer,self.url
         require(self.matches(),'wrong tab')
-        require(await page.evaluate('a=>('+binding.CHECK+')(...a)',[self.url,self.bound_page is not None]),'Dot not ready')
+        require(await page.evaluate('a=>('+binding.CHECK+')(...a)',[url,self.bound_page is not None]),'Dot not ready')
+        require(self.page is page and self.peer is peer and self.url==url and self.matches(),'binding changed during guard')
 
     async def has_attachments(self):
         from vision070_ui import _CARD, _ROOT
@@ -616,7 +630,13 @@ class Browser:
         timing=perf.stats(self).active
         start=time.monotonic()
         from vision070_ui import _ROOT, _CARD, _STATE
-        page=self.page
+        page,peer,url,bound=self.page,self.peer,self.url,self.bound_page
+        def pinned_target():
+            # The foreground-only path has no stored pin. Its focus/URL guard
+            # still runs in the same renderer task as each mutation.
+            require(self.page is page and self.peer is peer and self.url==url and self.bound_page is bound
+                    and (bound is None or self.matches()),'composer target changed')
+            require(not cancel.is_set(),'cancelled before submit')
         require(not self.existing_pin or (self.boundary is not None and perf.stats(self).marker is not None),'unbound history')
         edit=page.locator(self.edit_selector)
         # A transient context loss is retryable only before touching the composer.
@@ -646,7 +666,7 @@ class Browser:
         # Pin the DOM node and check it in the same JS task as the mutation.
         lease=await composer.evaluate_handle(binding.DRAFT) if images else None
         try:
-            require(not cancel.is_set(),'cancelled before fill')
+            pinned_target()
             filled=await page.evaluate('''([edit,prompt,url,bound,scope,card,remove,mark,history,lease,boundary])=>{
             const root=edit.closest(scope);
             const safe=()=>{
@@ -670,9 +690,12 @@ class Browser:
                 if(!empty())return 'refused';
                 const range=document.createRange(); range.selectNodeContents(edit);
                 const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+                if(!safe() || document.activeElement!==edit || selection.rangeCount===0 ||
+                   (selection.anchorNode && !edit.contains(selection.anchorNode)) ||
+                   (selection.focusNode && !edit.contains(selection.focusNode)) || !empty())return false;
                 document.execCommand('insertText',false,prompt);
             }
-            if(!edit.isConnected || (edit.value ?? edit.innerText)!==prompt)return false;
+            if(!safe() || (edit.value ?? edit.innerText)!==prompt)return false;
             if(lease && root && safe())lease.arm(prompt,
                 ()=>safe() && !root.querySelector('[aria-busy=true],progress,[role=progressbar]'),empty);
             return true;
@@ -680,9 +703,10 @@ class Browser:
             if timing:timing.values['fill']=perf.ms(start,time.monotonic())
             if filled=='refused':raise DraftRefusal()
             require(filled is True,'draft mismatch')
+            pinned_target()
             if images:
                 from vision070_ui import PickerRefused, pinned
-                await self.guard();require(not cancel.is_set(),'cancelled before upload')
+                await self.guard();pinned_target()
                 try:
                     from vision070 import attach
                     with perf.stage('upload',self), pinned(lease):
@@ -721,6 +745,7 @@ class Browser:
             return true;
         }''',[composer,_ROOT,prompt,self.url,self.bound_page is not None])
         require(owned,'submit guard failed')
+        pinned_target()
         if timing or self.existing_pin:await self._open_reader(tag,prompt=prompt)
         await self.guard()
         require(not cancel.is_set(),'cancelled before submit')
@@ -732,6 +757,7 @@ class Browser:
                 validate(images)
                 names=[p['name'] for p in images]
         if timing:timing.values['send_guard']=perf.ms(start,time.monotonic())
+        pinned_target()
         perf.sending(self)
         start=time.monotonic()
         # Re-read the exact cards and editor atomically with the click. A
@@ -766,6 +792,7 @@ class Browser:
             button.click();return true;
         }''',[button,composer,prompt,self.url,_ROOT,_CARD,names,self.bound_page is not None,binding.REMOVE,'B'+tag+'|',binding.HISTORY if self.fresh else None,self._reader,self.boundary])
         require(sent,'submit guard failed')
+        pinned_target()
         self.fresh=False
         self.submitted_at=time.monotonic()
         if timing:timing.values['click_ack']=perf.ms(start,self.submitted_at)
@@ -802,11 +829,14 @@ class Browser:
             await handle.dispose()
 
     @exclusive
-    async def turn(self,prompt,tag,cancel,images=None):
+    async def turn(self,prompt,tag,cancel,images=None,*,observe=None):
+        page,peer,bound,url=self.page,self.peer,self.bound_page,self.url
         self._prior = await self._boundary()
         if self._prior is not None:self.boundary=self._prior
         try:
-            async with aclosing(self._respond(prompt,tag,cancel,images)) as source:
+            require(self.page is page and self.peer is peer and self.bound_page is bound and self.url==url,
+                    'binding changed during turn setup')
+            async with aclosing(self._respond(prompt,tag,cancel,images,observe)) as source:
                 async for value in source:yield value
         finally:
             try:await self._close_reader()
@@ -815,9 +845,13 @@ class Browser:
                     prior,self._prior,self.boundary=self._prior,None,None
                     await prior.dispose()
 
-    async def _respond(self,prompt,tag,cancel,images):
+    async def _respond(self,prompt,tag,cancel,images,observe=None):
+        page,peer=self.page,self.peer
         try:
-            await asyncio.wait_for(self._submit(prompt,images,cancel,tag),45)
+            # Do not schedule a new task between pinning and _submit: a CDP
+            # reconnect could otherwise fill a replacement page at the same URL.
+            async with asyncio.timeout(45):
+                await self._submit(prompt,images,cancel,tag)
         except TransportError:
             raise  # A definitive guard refusal is not a lost acknowledgement.
         except Exception:
@@ -827,20 +861,20 @@ class Browser:
         last=None;recoveries=0
         while time.monotonic()<deadline:
             require(not cancel.is_set(),'cancelled locally')
-            require(self.matches(),'wrong tab')
+            require(self.page is page and self.peer is peer and self.matches(),'wrong tab')
             try:
                 changed=await asyncio.wait_for(self.wait_change(tag,last,deadline-time.monotonic()),3)
             except Exception:
-                if recoveries or self.page.is_closed() or self.page.url!=self.url:raise
+                if recoveries or self.page is not page or self.peer is not peer or not self.matches():raise
                 recoveries+=1
                 await self._close_reader()
                 await self.page.wait_for_load_state('domcontentloaded',timeout=2000)
                 continue  # reattach only the reader to the same tagged response
             self.observed_at=time.monotonic()
-            require(changed is not None and self.matches(),'changed tab or ambiguous response')
+            require(changed is not None and self.page is page and self.peer is peer and self.matches(),'changed tab or ambiguous response')
             if changed is False:continue
             last=changed
-            text,self.terminal=frame(last,tag)
+            text,self.terminal=frame(last,tag,observe=observe)
             if self.terminal and self.existing_pin:
                 if __package__:
                     from . import existing073
@@ -919,7 +953,7 @@ class Accessible:
             await self.close();raise
 
     @exclusive
-    async def turn(self,prompt,tag,cancel):
+    async def turn(self,prompt,tag,cancel,*,observe=None):
         # The shipped worker uses prepare/commit. Preserve the old one-shot
         # protocol for explicitly supplied legacy helpers.
         persistent=self.proc is not None or self.command[-1].endswith('/access.py')
@@ -962,7 +996,7 @@ class Accessible:
                 elif kind=='text':
                     require((not persistent or self.submitted_at is not None) and not self.terminal,'invalid observation')
                     self.observed_at=data.get('at',time.monotonic())
-                    value,self.terminal=frame(data['value'],tag)
+                    value,self.terminal=frame(data['value'],tag,observe=observe)
                     require(value is not None,'missing frame')
                     yield value
                 elif kind=='done':

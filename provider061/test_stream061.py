@@ -102,6 +102,16 @@ class Delivery(AioHTTPTestCase):
             self.driver.step.put_nowait(None)
             self.assertIn('[DONE]', await first.text())
             await waiter
+        # An explicit cancellation is final for this key, including SDK retries.
+        for retry in ({}, {'X-Stainless-Retry-Count':'1'}):
+            with self.subTest(retry=bool(retry)):
+                self.headers.update(retry)
+                refused = await self.call(False)
+                self.assertEqual(refused.status, 409)
+                self.assertEqual((await refused.json())['error']['code'], 'replay_unavailable')
+                self.assertEqual(self.driver.submissions, 1)
+        self.headers.pop('X-Stainless-Retry-Count', None)
+        self.headers['Idempotency-Key'] = 'new-decision'
         self.driver.step.put_nowait('fresh|after')
         self.driver.step.put_nowait(None)
         self.assertEqual((await self.call(False)).status, 200)

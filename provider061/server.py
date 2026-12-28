@@ -1,6 +1,7 @@
 import os
 import asyncio, json, hmac, hashlib, re, secrets, time, logging, inspect
 from collections import deque
+from contextvars import ContextVar
 from contextlib import aclosing, asynccontextmanager, ExitStack
 from io import StringIO
 from itertools import groupby
@@ -8,9 +9,10 @@ import performance070 as perf
 from core070_state import Ledger, scoped
 from aiohttp import web
 from jsonschema import Draft202012Validator, SchemaError
-from transport import Browser, Desktop, DraftRefusal, TransportError, UploadUnconfirmed
+from transport import Accessible, Browser, Desktop, DraftRefusal, TransportError, UploadUnconfirmed
 import core070_inputs as inputs
 import api071
+import capabilities as caps
 import auto073
 import description074
 
@@ -22,6 +24,12 @@ def log_timing(**values):
     # A supervisor closing its diagnostic pipe is not a client disconnect.
     try:print(dump(values),flush=True)
     except (OSError,ValueError):pass
+
+_trace=ContextVar('provider_trace',default=None)
+
+def trace(**fields):
+    current=_trace.get()
+    if current is not None:current.update(fields)
 def digest(v):return hashlib.sha256(json.dumps(v,sort_keys=True,allow_nan=False).encode()).hexdigest()
 def err(msg,status=400):
     error=dict(type='dot_error',code=status,message=str(msg))
@@ -32,7 +40,17 @@ def err(msg,status=400):
             error['type']='invalid_request_error' if status<500 else 'dot_error'
             if msg.param:error['param']=msg.param
             if msg.details:error['details']=msg.details
+    code=error['code']
+    if code in ('idempotency_conflict','tool_conflict','delivery_unknown','replay_unavailable','retry_unverified',
+                'context_conflict','not_submitted','invalid_reasoning_effort','unknown_model',
+                'model_unverified','model_unavailable','model_mismatch','execution_unverified',
+                'discovery_unavailable','browser_schema_too_large','browser_prompt_too_large'):
+        trace(code=code)
+    if status==413 and isinstance(msg,inputs.InputError) and msg.details and msg.details.get('unit')=='utf16':
+        trace(units=msg.details['actual'])
     return web.json_response({'error':error},status=status,headers={'x-should-retry':'false'})
+def conflict(message,code='context_conflict'):
+    return err(inputs.InputError(message,409,code,None))
 def check(ok,msg):
     if not ok:raise ValueError(msg)
 
@@ -49,36 +67,27 @@ def title_request(b,header=None):
     # Do not infer the operation from user text or system prompt templates.
     meta=b.get('metadata')
     tasks=[header,b.get('task'),meta.get('task') if isinstance(meta,dict) else None]
-    return api071.TITLE_TASK in tasks and all(t in (None,api071.TITLE_TASK) for t in tasks)
+    if api071.TITLE_TASK not in tasks:return False
+    check(all(t in (None,api071.TITLE_TASK) for t in tasks),'conflicting title task markers')
+    return True
 
 def effort(b,model,preset,title,hermes):
     def reject(message):
         raise inputs.InputError(message,400,'invalid_reasoning_effort','reasoning_effort')
-    # Check both spellings before applying a default. Never silently replace Max
-    # with Ultra, or resolve an ordinary base-model Auto by guessing a task.
-    nested=b.get('reasoning')
-    if nested is not None and not isinstance(nested,dict):reject('expected reasoning object')
-    levels=[]
-    for source,key in ((b,'reasoning_effort'),(nested,'effort')):
-        if not isinstance(source,dict) or key not in source:continue
-        value=source[key]
-        if isinstance(value,str):value=value.lower()
-        if title and value in (None,'auto'):continue
-        if not isinstance(value,str):reject('concrete reasoning_effort required')
-        levels.append(value)
-    if len(set(levels))>1:reject('conflicting reasoning efforts')
-    level=levels[0] if levels else preset or ('high' if title else None)
-    if level is None:reject('concrete reasoning_effort required')
-    allowed=api071.HERMES_EFFORTS if hermes else EFFORTS
-    if level not in allowed[model]:reject('unsupported reasoning_effort for model; set a concrete effort')
+    level=auto073.requested_effort(b)
+    if level in (None,'auto','default'):
+        level=preset or ('high' if title else None)
+    allowed=caps.thinking(caps.POLICY) if hermes else caps.POLICY
+    if level not in allowed[model]:reject('choose a named preset or set reasoning_effort: '+', '.join(allowed[model]))
     if preset is not None and level!=preset:reject('reasoning_effort conflicts with profile')
     return level
 
 def prepare(b,*,hermes=False,title=None,standalone=True):
-    m=b['model'];model,preset=MODELS.get(m,(m,None))
+    m=b['model'];model,preset=api071.PRESETS.get(m,(m,None))
     if title is None:title=title_request(b)
     if m!=api071.AUTO_MODEL:
-        check(model in EFFORTS,'unknown model or profile')
+        if model not in caps.POLICY:
+            raise inputs.InputError('unknown model or profile; check the authenticated models catalog',400,'unknown_model','model')
         level=effort(b,model,preset,title,hermes)
     check(b.get('n',1)==1,'only n=1')
     check(all(type(b.get(k,False)) is bool for k in ('stream','parallel_tool_calls','store')),'expected boolean flag')
@@ -190,16 +199,19 @@ def browser_prompt(prefix,data,report,*,exact_echo=True):
     limit=api071.BROWSER_LIMIT_UTF16
     wire=prefix+encode_wire(data)
     actual=browser_units(wire)
-    # Only compact optional tool descriptions when complete schemas are
-    # available. Keep the validation map and mandatory input untouched.
+    original=actual
+    # Never discard tool instructions. Encode only exact single-symbol runs,
+    # outside the original specs, with a reversible mapping by function name.
     tools=data.get('tools')
     if actual>limit and tools and all(isinstance(t.get('parameters'),dict) for t in tools.values()):
-        slim={name:{k:v for k,v in spec.items() if k!='description'} for name,spec in tools.items()}
-        candidate: dict=dict(data,tools=slim)
+        runs={name:[len(text),text[0]] for name,spec in tools.items()
+              if isinstance(text:=spec.get('description'),str) and len(text)>=128 and text.count(text[0])==len(text)}
+        slim={name:{k:v for k,v in spec.items() if k!='description' or name not in runs} for name,spec in tools.items()}
+        candidate: dict=dict(data,tools=slim,tool_descriptions_by_name_repeat_count_character=runs)
         short=prefix+encode_wire(candidate)
-        if browser_units(short)<=limit:
+        if runs and browser_units(short)<=limit:
             data,wire,actual=candidate,short,browser_units(short)
-            if report is not None:report['tool_descriptions_omitted']=True
+            if report is not None:report.update(tool_descriptions_omitted=True,tool_descriptions_encoding='lossless-runs')
     if actual>limit:
         envelope=browser_units(prefix+encode_wire(dict(data,messages=[])))
         if envelope<=limit:
@@ -209,10 +221,11 @@ def browser_prompt(prefix,data,report,*,exact_echo=True):
             wire=prefix+encode_wire(data)
             actual=browser_units(wire)
         if actual>limit:
-            details=dict(limit=limit,actual=actual,envelope=envelope,unit='utf16')
+            details=dict(limit=limit,actual=actual,original=original,envelope=envelope,unit='utf16',
+                         recovery='Reduce optional tools or supply a smaller complete history; no long-text upload available.')
             if envelope>limit:
                 field=max((k for k in ('tools','response_format','prior_assistant_call_mapping') if k in data),
-                          key=lambda k:browser_units(encode_wire(data[k])))
+                          key=lambda k:browser_units(encode_wire(data[k])),default='messages')
                 raise inputs.InputError(f'Browser capacity {limit} UTF-16 units exceeded by request envelope; reduce {field}',
                                         413,'browser_schema_too_large',field,details)
             if any(inputs.image_in_text(m['content']) for m in messages if m['role']=='user'):
@@ -348,7 +361,10 @@ def check_calls(msgs,scope):
             if ident.startswith('call_d7_'):
                 expected=signed_call(scope,ident[8:24],c['function'])
                 if not hmac.compare_digest(ident.encode(),expected.encode()):
-                    raise inputs.InputError('call does not belong to this conversation',409)
+                    raise inputs.InputError('call does not belong to this conversation',409,'tool_conflict')
+
+def tool_batch(scope,remote,calls):
+    return scoped(scope,'stateless-tool-batch',remote,sorted(c['id'] for c in calls))
 
 def decode(raw,parts,b):
     _,tools,fmt,_,_=parts;out:dict=dict(role='assistant',content=raw)
@@ -399,6 +415,7 @@ class Stream:
         # Finish chunked framing before receipts, diagnostics and cleanup.
         # Never put this in a finally: a broken source must stay incomplete.
         await self.response.write_eof()
+        trace(done=True)
         return self.response
 
 @asynccontextmanager
@@ -421,12 +438,23 @@ async def turn_slot(lock,request,cancel):
 
 TURN_TIMEOUT=160
 
-async def delivery(source,request,cancel):
+async def delivery(source,request,cancel,begin,identify):
     # One outstanding read at a time; stop even if no more text arrives.
     deadline=time.monotonic()+TURN_TIMEOUT
+    async def read(first):
+        # Pin the target inside the scheduled task, without yielding between
+        # the last queue check and entering the transport's own turn guard.
+        if first:begin()
+        value=await anext(source)
+        if not isinstance(value,str):raise TransportError('invalid source observation')
+        # A simultaneous disconnect can discard the payload, never its ID.
+        if identify is not None:identify(value)
+        return value
     async with aclosing(source):
+        first=True
         while True:
-            pending=asyncio.ensure_future(anext(source))
+            pending=asyncio.create_task(read(first))
+            first=False
             try:
                 while not pending.done():
                     await asyncio.wait((pending,),timeout=.05)
@@ -437,17 +465,27 @@ async def delivery(source,request,cancel):
             finally:
                 if not pending.done():pending.cancel()
                 await asyncio.gather(pending,return_exceptions=True)
-            if not isinstance(value,str):raise TransportError('invalid source observation')
             yield value
 
-async def dispatch(ledger,k,driver,q,tag,event,images,r,*,media=False):
+async def dispatch(ledger,k,driver,q,tag,event,images,r,*,media=False,target_ok,batch,identify):
+    def begin():
+        if event.is_set() or not r.transport or r.transport.is_closing():
+            raise inputs.InputError('cancelled before send',503,'not_submitted',None)
+        if not target_ok():
+            raise inputs.InputError('target changed; not submitted',409,'context_conflict',None)
+        ledger.stage(k,'sending',batch=batch)
+        trace(attempts=attempt+1)
     for attempt in range(2):
-        if event.is_set() or not r.transport or r.transport.is_closing():return
         before=getattr(driver,'submitted_at',None)
-        ledger.stage(k,'sending');seen=False
+        seen=False
         try:
-            turn=driver.turn(q,tag,event,images=images) if images else driver.turn(q,tag,event)
-            async with aclosing(delivery(turn,r,event)) as source:
+            # Native readers can observe an ID even when cancellation prevents
+            # anext() from returning, including during Desktop settlement.
+            options={'images':images} if images else {}
+            native=getattr(driver.turn,'__func__',None) in (Browser.turn,Desktop.turn,Accessible.turn)
+            if native:options['observe']=identify
+            turn=driver.turn(q,tag,event,**options)
+            async with aclosing(delivery(turn,r,event,begin,None if native else identify)) as source:
                 async for value in source:
                     if not seen:ledger.stage(k,'submitted');seen=True
                     yield value
@@ -469,6 +507,16 @@ async def dispatch(ledger,k,driver,q,tag,event,images,r,*,media=False):
             ledger.stage(k,'unsent')
             if attempt or event.is_set() or 'X-Dot-Benchmark' in r.headers:
                 raise inputs.InputError('not submitted; inspect transport',503) from None
+
+def model_refusal(reason,model,level):
+    # Match the entire refusal, not words in an account of a lost response.
+    # Bare 'unavailable' is the legacy dispatcher's no-launch sentinel.
+    named = re.escape(model or 'direct')
+    if level:named+=r'(?: '+re.escape(level)+r')?'
+    subject = r'model|effort|reasoning_effort|helper|(?:model )?'+named
+    return re.fullmatch(r'(?:(?:requested )?(?:'+subject+r')(?: is|:)? )?'
+                        r'(?:unavailable|unsupported|refused|not supported|not available)'
+                        r'(?:[.;] no helper was launched)?\.?',reason.strip(),re.I) is not None
 
 def requires_media(msgs,routed):
     # Text-only arrays have been normalized. For Auto all remaining batches
@@ -524,11 +572,26 @@ def helper_observation(probe,scope,remote,job,tag,helper,text,final):
                 all(type(event[k]) is type(v) and event[k]==v for k,v in expected.items()))
     except Exception:return False
 
-def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=None):
+def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=None,capability_source=None):
     check(len(key)>=32,'short key')
     if description_grant is not None:
         check(re.fullmatch('[a-f0-9]{64}',description_grant),'invalid parent description approval')
     ledger=Ledger(root);active={};lock=asyncio.Lock();cache=inputs.Cache()
+    pending={}
+    trace_salt=secrets.token_hex(32)
+    capabilities=caps.Capabilities(capability_source)
+    def parent(namespace=None):
+        return scoped(namespace or key,type(driver).__name__,getattr(driver,'url_hash',None),getattr(driver,'url',None))
+    def admit_model(remote,helper,model,level,routed):
+        pairs,status,epoch=capabilities.discover(remote,helper)
+        if status=='TEMPORARY':
+            raise inputs.InputError('capability discovery offline; inspect the local adapter',503,'discovery_unavailable','model')
+        if (routed and not caps.auto_available(pairs)) or (model is not None and level not in pairs.get(model,())):
+            refused=(epoch,model,level) in capabilities.denied
+            code='model_unavailable' if refused else 'model_unverified'
+            reason='refused by this provider' if refused else 'not verified for this helper mode'
+            raise inputs.InputError(f'Model/effort {reason}; check the catalog and select explicitly. No fallback.',422,code,'model')
+        return epoch
     latency=deque(maxlen=100);last_failure=None
     window=api071.Window();receipts=api071.Receipts();admitted_requests=0
     last_benchmark=None
@@ -537,6 +600,22 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 and perf.stats(driver).marker is not None and hasattr(driver,'provider_profiles'))
     @web.middleware
     async def auth(request,handler):
+        if os.environ.get('DOT_PROVIDER_TRACE')!='1' or request.path not in api071.CHAT_PATHS:
+            return await authenticated(request,handler)
+        headers=request.headers
+        fields=dict(provider_trace=1,hermes=request.path==api071.CHAT_PATHS[1],
+                    client='X-Dot-Client' in headers,binding='X-Dot-Binding' in headers,
+                    conversation='X-Dot-Conversation' in headers,claim='Idempotency-Key' in headers,
+                    resume='X-Dot-Resume' in headers,status=None,attempts=0,done=False)
+        token=_trace.set(fields)
+        try:
+            result=await authenticated(request,handler)
+            fields['status']=result.status
+            return result
+        finally:
+            _trace.reset(token)
+            log_timing(**fields)
+    async def authenticated(request,handler):
         nonlocal admitted_requests
         headers=request.headers
         if ('Origin' in headers or len(headers.getall('Host',[]))!=1 or
@@ -544,7 +623,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             len(headers.getall('Authorization',[]))!=1 or
             not hmac.compare_digest(headers['Authorization'].encode(),('Bearer '+key).encode())):
             return err('unauthorized',401)
-        if any(len(headers.getall(h))!=1 for h in headers if h.lower().startswith('x-dot-') or h.lower()=='idempotency-key'):
+        if any(len(headers.getall(h))!=1 for h in headers if h.lower().startswith('x-dot-') or h.lower() in ('idempotency-key','x-stainless-retry-count')):
             return err('duplicate request headers')
         try:api071.binding(headers)
         except ValueError as ex:return err(str(ex))
@@ -568,21 +647,31 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
         return web.Response(status=204,headers={'Cache-Control':'no-store'})
     async def client_check(r):
         ok=receipts.consume(r.headers.get('X-Dot-Client'),r.headers.get('X-Dot-Check'),
-                            r.headers.get('X-Dot-Check-Model','astra-6.2-ultra'))
+                            r.headers.get('X-Dot-Check-Model',caps.DEFAULT))
         return web.Response(status=204 if ok else 404,headers={'Cache-Control':'no-store'})
     async def models(r):
-        catalog=api071.HERMES_EFFORTS if r.path=='/hermes/v1/models' else MODELS
-        dot=dict(browser_limit_utf16=api071.BROWSER_LIMIT_UTF16,image_transport=inputs.vision_capable(driver))
-        data:list[dict]=[dict(id=m,object='model',created=0,owned_by='dot',dot=dot) for m in catalog]
-        if r.headers.get('X-Dot-Include-Auto','1')=='1':
+        available,status,_=capabilities.discover(parent())
+        thinking=r.path=='/hermes/v1/models'
+        catalog=caps.thinking(available) if thinking else caps.presets(available)
+        dot=dict(browser_limit_utf16=api071.BROWSER_LIMIT_UTF16,image_transport=inputs.vision_capable(driver),
+                 discovery=status,mode='new',confirmed_model=None,confirmed_effort=None)
+        data=[]
+        for name,value in catalog.items():
+            model,levels=(name,list(value)) if thinking else (value[0],[value[1]])
+            data.append(dict(id=name,object='model',created=0,owned_by='dot',
+                             dot=dict(dot,base_model=model,reasoning_efforts=levels)))
+        if r.headers.get('X-Dot-Include-Auto','1')=='1' and caps.auto_available(available):
             capable=media_capable(media_route,driver)
             data.append(dict(id=api071.AUTO_MODEL,name=api071.AUTO_LABEL,object='model',created=0,owned_by='dot',
                              dot=dict(dot,image_transport=bool(capable),requires_child_receipt=True,direct='greetings-and-bounded-numeric',confirmed_model=None)))
-        return web.json_response(dict(object='list',data=data))
+        return web.json_response(dict(object='list',data=data,discovery=status,
+                                      accepted_pairs=caps.thinking(available) if thinking else available),
+                                 headers={'Cache-Control':'no-store'})
     async def health(r):
         blocked=ledger.blocked()
+        available,status,_=capabilities.discover(parent())
         core=dict(queue_length=max(0,len(active)-int(lock.locked())),busy=lock.locked(),
-                  reconciliation_required=blocked,requested_profiles=EFFORTS,confirmed_profiles=None,
+                  reconciliation_required=blocked,requested_profiles=available,confirmed_profiles=None,discovery=status,
                   image_transport=inputs.vision_capable(driver),browser_limit_utf16=api071.BROWSER_LIMIT_UTF16,tools='client-executed',
                   streaming='observed prefixes; structured calls buffered',last_error=last_failure,
                   mean_latency_ms=sum(latency)/len(latency) if latency else None,samples=len(latency))
@@ -593,7 +682,8 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             if not isinstance(report,dict) or not report or key in public or re.search(
                     r'https?://|Bearer |"(?:cookie|cookies|token|key|password|prompt|messages)":',public,re.I):
                 raise ValueError('unsafe health response')
-            report:dict=dict(api071.public_health(report,perf,MODELS),server=True,core=core,benchmark073=benchmark_capable())
+            report:dict=dict(api071.public_health(report,perf,caps.presets(available)),server=True,core=core,benchmark073=benchmark_capable())
+            report['profiles']=list(caps.presets(available))
             report.update(queue_length=core['queue_length'],busy=core['busy'] or report.get('busy',perf.UNKNOWN),
                           queue_source='turn_queue',pending_verification=blocked or report.get('pending_verification',perf.UNKNOWN))
             if type(driver) is Desktop and getattr(driver,'read_fault',None):report['desktop_read_fault']=driver.read_fault
@@ -603,7 +693,8 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             return web.json_response(dict(server=True,ready=False,core=core,error='transport health unavailable'),status=503)
 
     def owner(r,user=None):
-        return api071.owner(key,r.headers,user)
+        scope=api071.owner(key,r.headers,user)
+        return scoped(key,'title',scope) if r.headers.get('X-Dot-Task')==api071.TITLE_TASK else scope
 
     async def requests(r):
         scope=owner(r);ident=r.match_info.get('id')
@@ -625,9 +716,11 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             ledger.stage(k,'inspected')
             return web.json_response(dict(reconciled=True,remote_cancelled=False))
         if state['stage'] not in ('queued','sending','submitted'):return err('not active',404)
+        # Acknowledge DELETE only after durably retiring the queued claim.
+        # Once sending has begun, the normal uncertainty fence still applies.
+        if state['stage']=='queued':ledger.stage(k,'cancelled')
+        elif k not in active:return err('not active',404)
         if k in active:active[k].set()
-        elif state['stage']=='queued':ledger.stage(k,'cancelled')
-        else:return err('not active',404)
         return web.json_response({'local_cancelled':True,'remote_cancelled':False})
 
     async def forget(r):
@@ -660,6 +753,9 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                             'X-Dot-Task','X-Dot-Resume','X-Dot-Benchmark','X-Dot-Visual-Input')):
                         b=auto073.quick(b)
                 title=title_request(b,r.headers.get('X-Dot-Task'))
+                if auto073.session_title(b):title=True
+                if title and ('X-Dot-Resume' in r.headers or b.get('tools')):
+                    return conflict('titles cannot resume a chat or request tools')
                 standalone='X-Dot-Resume' not in r.headers and 'X-Dot-Task' not in r.headers
                 if api071.binding(r.headers) is not None and auto073.new_greeting(b):
                     standalone=False
@@ -669,22 +765,36 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 direct=routed and model is None
             binding=api071.binding(r.headers);user=b.get('user');client=r.headers.get('X-Dot-Client')
             check(user is None or isinstance(user,str) and user and r.headers.get('X-Dot-User',user)==user,'invalid user')
-            scope=owner(r,user);store=r.headers.get('X-Dot-Store','').lower()!='none' and b.get('store') is not False
+            scope=api071.owner(key,r.headers,user)
+            if title:scope=scoped(key,'title',scope)
+            store=r.headers.get('X-Dot-Store','').lower()!='none' and b.get('store') is not False
             # Preserve explicit legacy replay claims. Auto profiles without a
             # stable chat ID must never share stored answers or pending tools.
             auto=routed or client or r.headers.get('X-Dot-Binding')==api071.AUTO
             if not binding:
                 if auto or 'Idempotency-Key' not in r.headers:store=False
-                if 'X-Dot-Resume' in r.headers or auto and any(m['role']=='tool' for m in msgs):
-                    return err('continuation requires a unique X-Dot-Binding or X-Dot-Conversation',409)
-            if auto and not store and msgs[-1]['role']=='tool':
-                return err('tool continuation requires stored conversation state',409)
+                if 'X-Dot-Resume' in r.headers:
+                    return conflict('resume requires a unique X-Dot-Binding or X-Dot-Conversation')
             check_calls(msgs,scope)
             # Auxiliary titles must not consume or replace a resumable chat or
             # pending tool exchange when the client reuses its chat binding.
             if title and msgs[-1]['role']=='tool':return err('title generation requires a user turn')
             session=scope if binding and store and not title and not direct else None
-            remote=scoped(key,type(driver).__name__,getattr(driver,'url_hash',None),getattr(driver,'url',None))
+            remote=parent()
+            parent_fence=parent('provider-parent-fence')
+            page,peer=getattr(driver,'page',None),getattr(driver,'peer',None)
+            def target_ok():
+                return (remote==parent() and getattr(driver,'page',None) is page
+                        and getattr(driver,'peer',None) is peer)
+            batch=None
+            if not session and msgs[-1]['role']=='tool':
+                # Return the whole signed batch, never look up or resume a chat by its contents.
+                calls=next(m for m in reversed(msgs) if m['role']!='tool')['tool_calls']
+                # Adding a first idempotency key may enable legacy reply caching.
+                # Bind the actual body, not that derived cache policy, on unsent.
+                batch=(tool_batch(scope,remote,calls),scoped(scope,'tool-result',digest(original)))
+            trace(bound=bool(binding),title=title,stream=bool(b.get('stream')),tool_result=msgs[-1]['role']=='tool',
+                  nested='reasoning' in b,effort_field='reasoning_effort' in b,model=model,effort=level)
             reference=r.headers.get('X-Dot-Resume')
             claim=[original,reference,store]
             description=r.headers.get('X-Dot-Visual-Input')
@@ -700,7 +810,20 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             ident=r.headers.get('Idempotency-Key',secrets.token_hex(16));check(re.fullmatch('[a-zA-Z0-9._:-]{1,128}',ident),'invalid request id')
             check(not re.fullmatch('chatcmpl-[a-f0-9]{64}',ident),'reserved request id')
             k=scoped(key,scope,ident)
-            if k in active:return err('in progress',409)
+            if _trace.get() is not None:
+                # The aliases cannot follow a client between process starts.
+                if binding:trace(scope_ref=scoped(trace_salt,'scope',scope)[:16])
+                if 'Idempotency-Key' in r.headers:trace(claim_ref=scoped(trace_salt,'claim',k)[:16])
+            retry=r.headers.get('X-Stainless-Retry-Count','0')
+            check(re.fullmatch('[0-9]{1,6}',retry),'invalid retry count')
+            if int(retry) and ('Idempotency-Key' not in r.headers or not ledger.status(k,scope)):
+                return conflict('cannot identify original delivery; inspect status, do not resend','retry_unverified')
+            joined=k in pending
+            if joined:
+                existing,finished=pending[k]
+                if existing!=d:return conflict('key already in use for different content','idempotency_conflict')
+                try:await asyncio.wait_for(finished.wait(),TURN_TIMEOUT)
+                except TimeoutError:return err(inputs.InputError('original still active; inspect its status',503,'in_progress'))
             sample=None
             previous=r.headers.get('X-Dot-Benchmark-Previous')
             if 'X-Dot-Benchmark' in r.headers or previous is not None:
@@ -713,6 +836,8 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 if sample is None:return err('benchmark instrumentation unavailable',409)
             legacy=binding or user
             prior=ledger.prior(k,d,digest([legacy,ident]) if legacy else ident)
+            if joined and prior is None:
+                return conflict('original not sent; inspect status before retry','not_submitted')
         except web.HTTPRequestEntityTooLarge:
             return err(inputs.InputError('request exceeds 32 MiB including encoded attachments',413,'request_body_too_large','body'))
         except inputs.InputError as e:return err(e)
@@ -720,40 +845,57 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
         except ValueError as e:return err(str(e)[:120])
         meta:dict=dict(id='chatcmpl-'+k,created=int(time.time()),model=b['model']);stream=Stream(r,meta) if b.get('stream') else None
         if prior:
+            trace(replayed=True,finish=prior['choices'][0]['finish_reason'],resumed=prior['dot'].get('resumed',False),
+                  verification=prior['dot'].get('verification','UNVERIFIED'))
             if requires_media(msgs,routed):return err('media results cannot be replayed',409)
             meta.update(created=prior['created'],dot=dict(prior['dot'],streaming='cached-final'))
             if 'stream_source' in meta['dot']:
                 meta['dot'].update(stream_source='cache',direct_helper_stream='unverified')
             return await stream.finish(prior) if stream else web.json_response(prior)
-        if ledger.blocked() or perf.stats(driver).pending and not lock.locked():return err('unresolved send; inspect the original Dot window and GET /v1/requests before continuing. Do not resend. See provider recovery instructions.',409)
+        if ledger.blocked() or perf.stats(driver).pending and not lock.locked():return conflict('unresolved send; inspect the original Dot window and GET /v1/requests before continuing. Do not resend. See provider recovery instructions.','delivery_unknown')
         if len(active)>=4:return err('queue full',503)
         tag=ledger.enqueue(k,scope,d,secrets.token_hex(6))
+        pending[k]=(d,asyncio.Event())
         event=active[k]=asyncio.Event();t=time.monotonic();perf.queued()
         access=ExitStack();staged={};preparing=False;completed=False
         try:
             async with turn_slot(lock,r,event) as acquired:
-                if not acquired or ledger.blocked() or event.is_set() or not r.transport or r.transport.is_closing():return err('cancelled or offline',503)
-                if perf.stats(driver).pending:return err('inspect unresolved transport send',409)
+                if not acquired or event.is_set() or not r.transport or r.transport.is_closing():
+                    return err(inputs.InputError('cancelled before send',503,'not_submitted',None))
+                if ledger.blocked() or perf.stats(driver).pending:return conflict('inspect unresolved transport send','delivery_unknown')
+                if not target_ok():return conflict('paired parent changed; inspect binding')
                 perf.acquired();preparing=True
                 admitted=time.monotonic();tool_roundtrip_ms=None
                 prev=ledger.previous(session,remote) if session else None
+                generation=''
+                if prev:
+                    # Old compatibility records have just the settings digest.
+                    generation,_,settings_hash=prev[2].rpartition(':')
+                    prev=(*prev[:2],settings_hash,*prev[3:])
                 try:
                     if reference is not None:
-                        if not prev or reference!=prev[4] or prev[5] or msgs[0]['role']!='user':return err('context unavailable; supply authorized history',409)
+                        if not prev or reference!=prev[4] or prev[5] or msgs[0]['role']!='user':return conflict('context unavailable; supply authorized history')
                         prev=(0,digest([]),*prev[2:])
                     with perf.stage('history'):
                         settings,resume=continuation(b,parts,prev)
                         if resume:level=settings[5]
                         bucket=(session,remote,digest(settings)) if session else None
-                    if reference is not None and not resume:return err('context settings changed; supply authorized history',409)
+                    if reference is not None and not resume:return conflict('context settings changed; supply authorized history')
+                    epoch=admit_model(remote,prev[3] if resume else None,model,level,routed)
+                    attest=not direct and capability_source is not None
+                    current_generation=scoped(key,'runtime',epoch[1]) if attest else ''
+                    if resume and generation!=current_generation:
+                        return conflict('helper generation changed; start a fresh chat with authorized history')
+                    trace(resumed=bool(resume),effort=level)
                     if sample:
                         if (previous is not None and (not resume or prev[4]!=previous or prev[5])
                                 or previous is None and prev):
                             return err('benchmark context mismatch',409)
                         warm=perf.stats(driver).warm
-                    if session and msgs[-1]['role']=='tool' and msgs[-1]['tool_call_id'].startswith('call_d7_'):
-                        if not prev or not prev[5] or not resume or msgs[prev[0]]['role']!='tool':
-                            return err('tool result needs the exact pending conversation and settings',409)
+                    if session and msgs[-1]['role']=='tool':
+                        if (not prev or not prev[5] or not resume or msgs[prev[0]]['role']!='tool' or
+                                not all(m['role']=='tool' and m['tool_call_id'].startswith('call_d7_') for m in msgs[prev[0]:])):
+                            return conflict('tool result needs the exact pending conversation and settings','tool_conflict')
                         elapsed=time.time()-float(prev[7])-(admitted-started)
                         if elapsed>=0:tool_roundtrip_ms=elapsed*1000
                     samples=json.loads(str(prev[6])) if prev and resume else {}
@@ -789,7 +931,8 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                         raise inputs.InputError('Auto CSV must be text only',422)
                     prepared=time.monotonic()
                     meta['dot']=dict(attachments=info,requested_model=model,requested_effort=level,confirmed_effort=None,confirmed_model=None,
-                                     streaming='observed-prefixes' if stream and fmt['type']=='text' and not media and (not direct or auto073.number(msgs[0]['content']) is not None) else 'buffered')
+                                     accepted_model=None,accepted_effort=None,verification='UNVERIFIED',
+                                     streaming='observed-prefixes' if stream and fmt['type']=='text' and not media and not attest and (not direct or auto073.number(msgs[0]['content']) is not None) else 'buffered')
                     if routed:meta['dot'].update(route='dot-direct' if direct else 'dot-helper',auto=True)
                     if routed and resume and level!=parts[-1]:meta['dot']['effort_source']='bound-context'
                     if routed and prev and not resume and not direct:
@@ -799,7 +942,10 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                                                  exact_echo=bool(getattr(driver,'existing_pin',None)))
                 except inputs.InputError as ex:return err(ex)
                 except ValueError:return err('invalid request during preparation')
-                if event.is_set() or not r.transport or r.transport.is_closing():return err('cancelled before send',503)
+                if event.is_set() or not r.transport or r.transport.is_closing():return err(inputs.InputError('cancelled before send',503,'not_submitted',None))
+                if not target_ok() or capability_source is not None and epoch!=admit_model(remote,expected,model,level,routed):
+                    return conflict('helper generation changed before send; check the binding')
+                trace(units=meta['dot']['browser_units'])
                 raw='';helper='';first=None;launch=time.monotonic();observations=0
                 # The relay remains the only source of SSE. Evidence of a
                 # separate stream is not permission to read from it or switch.
@@ -807,28 +953,54 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                            and isinstance(driver,Browser))
                 early=None
                 content_prefix=ContentPrefix()
-                async with aclosing(dispatch(ledger,k,driver,q,tag,event,images,r,media=fenced)) as source:
+                def classify_error(reason):
+                    # The normal and cancelled readers must agree on whether
+                    # an ERROR proves no launch. A lost result proves nothing.
+                    if 'invalid escape' in reason.lower() and re.search(r'\bno helper was launched\.?$',reason.strip(),re.I):
+                        return 'encoding'
+                    if not model_refusal(reason,model,level):return 'delivery_unknown'
+                    if not direct:capabilities.refuse(epoch,model,level)
+                    return 'model_unavailable'
+
+                observed_frame=''
+                def identify(value,*,settling=False):
+                    nonlocal helper,observed_frame
+                    name,bar,text=value.partition('|');name=name.strip()
+                    if not bar:return False
+                    if helper and name!=helper:
+                        if name!='ERROR' and re.fullmatch(r'[A-Za-z0-9_./:-]{1,120}',name):
+                            ledger.quarantine_helper(remote,name,parent_fence)
+                        raise TransportError('source changed during delivery')
+                    if not helper and name!='ERROR':
+                        check(re.fullmatch(r'[A-Za-z0-9_./:-]{1,120}',name),'helper mismatch')
+                        if direct:check(name=='DIRECT:'+tag,'direct source mismatch')
+                        else:check(not perf.direct_frame(name),'unexpected direct reply')
+                        check(name.casefold() not in ('unknown','error','helper_id','none','null','undefined','n/a','unavailable'),
+                              'unproved source')
+                        if not ledger.accept_helper(session,remote,name,expected,claim=k,parent=parent_fence):
+                            raise TransportError('helper mismatch')
+                        check(not expected or name==expected,'helper mismatch')
+                    helper=name
+                    # The cleanup reader may receive more than one snapshot.
+                    # Never let a rewritten error become proof of no launch.
+                    if not value.startswith(observed_frame):raise TransportError('source changed during delivery')
+                    observed_frame=value
+                    if settling:
+                        if not target_ok() or not text.startswith(raw):return False
+                        if helper=='ERROR':return classify_error(text)!='delivery_unknown'
+                        return True
+                async with aclosing(dispatch(ledger,k,driver,q,tag,event,images,r,media=fenced,
+                                             target_ok=target_ok,batch=batch,identify=identify)) as source:
                     async for value in source:
                         observed=timing(getattr(driver,'observed_at',None)) or time.monotonic()
                         name,bar,text=value.partition('|');name=name.strip()
                         if helper and (not bar or helper!=name or not text.startswith(raw)):
                             raise TransportError('source changed during delivery')
-                        if not bar or not text:continue
-                        if raw==text:continue
-                        observations+=1
-                        helper,raw=name,text
+                        if not bar or raw==text:continue
+                        raw=text
                         if helper=='ERROR':continue
-                        check(re.fullmatch(r'[A-Za-z0-9_./:-]{1,120}',helper),'helper mismatch')
-                        if direct:
-                            check(helper=='DIRECT:'+tag,'direct source mismatch')
-                        else:check(not perf.direct_frame(helper),'unexpected direct reply')
-                        if (sample or routed) and observations==1:
-                            check(helper.casefold() not in ('unknown','error','helper_id','none','null','undefined','n/a','unavailable'),
-                                  'unproved source')
-                        if observations==1 and not ledger.accept_helper(session,remote,helper,expected):
-                            raise TransportError('helper mismatch')
-                        check(not expected or helper==expected,'helper mismatch')
-                        if media or fmt['type']!='text':continue
+                        observations+=1
+                        if media or attest or fmt['type']!='text':continue
                         if direct:
                             allowed=auto073.answers(msgs[0]['content'])
                             if len(allowed)!=1 or not allowed[0].startswith(raw):continue
@@ -844,12 +1016,29 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                             early=len(raw) if helper_observation(helper_probe,scope,remote,k,tag,helper,raw,False) else 0
                 if event.is_set() or not r.transport or r.transport.is_closing():raise TransportError('local cancellation')
                 if helper=='ERROR':
+                    reason=classify_error(raw)
+                    if reason=='encoding':
+                        ledger.stage(k,'failed')
+                        return err('Dot rejected the message encoding before launch',422)
+                    if reason=='delivery_unknown':
+                        # Opaque legacy error codes retain their HTTP status,
+                        # but never lift the unknown fence or poison discovery.
+                        status=422 if re.fullmatch(r'[A-Z][A-Z0-9_]* unavailable',raw) else 409
+                        return err(inputs.InputError('helper outcome unknown; inspect the original turn, do not resend',
+                                                     status,'delivery_unknown',None))
                     ledger.stage(k,'failed')
                     if direct:return err('Dot could not answer directly',422)
-                    if 'invalid escape' in raw.lower() and 'no helper was launched' in raw.lower():
-                        return err('Dot rejected the message encoding before launch',422)
-                    return err('Dot could not dispatch the requested helper',422)
+                    return err(inputs.InputError('Dot refused this helper; check model/effort availability. Do not retry.',
+                                                 422,'model_unavailable','model'))
                 check(helper and raw,'missing helper or payload')
+                if attest:
+                    status=capabilities.attest(epoch,scope,k,tag,helper,raw,(model,level))
+                    if status!='CONFIRMED' or getattr(driver,'terminal',False) is not True or parent()!=remote:
+                        if status=='MISMATCH':capabilities.refuse(epoch,model,level)
+                        raise inputs.InputError('execution receipt missing or mismatched; inspect the original helper. Do not resend.',
+                                                409,'model_mismatch' if status=='MISMATCH' else 'execution_unverified','model')
+                    meta['dot'].update(accepted_model=model,accepted_effort=level,confirmed_model=model,
+                                       confirmed_effort=level,verification='CONFIRMED')
                 if direct:
                     check(getattr(driver,'terminal',False) is True and raw in auto073.answers(msgs[0]['content']),
                           'unconfirmed direct answer')
@@ -864,7 +1053,8 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     except ValueError:
                         raise inputs.InputError('child media receipt unconfirmed; inspect request',409,'media_unconfirmed') from None
                     if cancelled():raise TransportError('local cancellation')
-                    meta['dot'].update(attachments=[proof],confirmed_model=proof['confirmed_model'],
+                    meta['dot'].update(attachments=[proof],accepted_model=model,accepted_effort=level,
+                                       verification='CONFIRMED',confirmed_model=proof['confirmed_model'],
                                        confirmed_effort=proof['confirmed_effort'])
                 try:msg=decode(raw,parts,b)
                 except Exception:
@@ -882,12 +1072,15 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 obj=dict(meta,object='chat.completion',choices=[dict(index=0,message=msg,finish_reason='tool_calls' if msg.get('tool_calls') else 'stop')])
                 final=time.monotonic()
                 history=digest(msgs+[msg]) if session and (reference is None or msg.get('tool_calls')) else None
+                if current_generation:config=current_generation+':'+config
                 context=(session,len(msgs)+1,history,config,helper,meta['id'],remote,bool(msg.get('tool_calls')),dump(samples)) if session else None
                 save=sample is None and store and 'Idempotency-Key' in r.headers and not requires_media(msgs,routed)
                 with perf.stage('ledger_complete'):
-                    ledger.complete(k,dump(obj) if save else None,context,helper,remote)
+                    issued=tool_batch(scope,remote,msg['tool_calls']) if not session and msg.get('tool_calls') else None
+                    ledger.complete(k,dump(obj) if save else None,context,helper,remote,batch=issued)
                 for doc_key,doc in staged.items():cache.put(doc_key,doc)
                 completed=True
+                trace(verification=meta['dot']['verification'],finish=obj['choices'][0]['finish_reason'])
                 response=await stream.finish(obj) if stream else web.json_response(obj)
                 if sample and sample.values is perf.stats(driver).last:
                     last_benchmark=(k,sample,dict(transport='Browser',warm=warm,start=sample.start,
@@ -912,7 +1105,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             if stream and stream.response is not None:
                 if r.transport:r.transport.close()
                 return stream.response
-            return err('delivery interrupted; check request status before retry',409)
+            return conflict('delivery interrupted; inspect the request, do not resend','delivery_unknown')
         finally:
             # A failing adapter teardown must never leave a live claim in
             # sending/submitted without the durable unknown fence.
@@ -923,10 +1116,13 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             state=ledger.status(k,scope)
             assert state is not None
             stage=state['stage']
+            if event.is_set() or stage=='queued' and (not r.transport or r.transport.is_closing()):
+                trace(local_stop=True)
             if stage in ('sending','submitted'):
                 settled=getattr(driver,'settled',None) if type(driver) is Desktop else None
                 ledger.stage(k,settled[1] if settled and settled[0]==tag else 'unknown')
-            elif stage=='queued':ledger.stage(k,'cancelled')
+            elif stage=='queued':ledger.stage(k,'not_submitted')
+            pending.pop(k)[1].set()
     async def close(_):
         cache.drop_vision();cache.entries.clear();ledger.db.close()
     api.on_cleanup.append(close)

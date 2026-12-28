@@ -147,16 +147,27 @@ def discover(home):
     return found, extensions
 
 
+class CatalogStatus(int):
+    """Keep the numeric status contract for key rotation and older listeners."""
+    pairs: dict
+
+
 def status(port, key, method='GET', path='/v1/models', headers=None):
     # Never use an inherited proxy, follow a redirect or print a response body.
     conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
     try:
         from ntboot import user_home
-        root = Path(os.environ.get('DOT_HOME',user_home()/'.local/share/dot061')).absolute()
+        root = (Path(os.environ['DOT_HOME']) if 'DOT_HOME' in os.environ else user_home()/'.local/share/dot061').absolute()
         runtime.connect_owned(conn,root,port)
         conn.request(method, path, headers={**(headers or {}), 'Authorization':'Bearer '+key})
-        return conn.getresponse().status
-    except (OSError, http.client.HTTPException):
+        response = conn.getresponse()
+        if method=='GET' and path=='/v1/models' and response.status==200:
+            data = parse(response.read(65537))
+            result = CatalogStatus(response.status)
+            result.pairs = api071.caps.sanitized(data.get('accepted_pairs'))
+            return result
+        return response.status
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
         return 0
     finally:
         conn.close()
@@ -165,13 +176,13 @@ def status(port, key, method='GET', path='/v1/models', headers=None):
 def confirm(record, key):
     # Only the agent sends a model request. The operator must also see its answer.
     name = record['client'].split('-')[0]
-    model = record['model'] if name=='cline' else MODEL
+    model = api071.caps.select_preset(api071.PRESETS,record.get('model',MODEL))
     # Older providers ignore the model header and only recognize DOT071.
     code = ('DOT071-' if model==MODEL else 'DOT072-') + secrets.token_hex(12)
     if name!='cline':
-        print(f'Restart the selected client with the current {ENV} and select Dot / {MODEL}.')
+        print(f'Restart the selected client with the current {ENV} and select Dot / {model}.')
     if name == 'hermes':
-        print('For Ultra, choose dot-local / astra-6.2-ultra without a separate reasoning_effort. '
+        print(f'Choose dot-local / {model} without a separate reasoning_effort. '
               'The standard Hermes Thinking menu may replace Ultra with Max.')
         print(f'Browser limit: {api071.BROWSER_LIMIT_UTF16} UTF-16 units including instructions and schemas. '
               'Send images as image_url parts, not inline text.')
@@ -204,7 +215,7 @@ def choose(found):
 
 
 def manual(port):
-    print(f'Chat Completions: http://127.0.0.1:{port}/v1, {MODEL}; key from {ENV}.')
+    print(f'Chat Completions: http://127.0.0.1:{port}/v1; choose an exact preset from provider models; key from {ENV}.')
     print('X-Dot-Binding: unique chat ID. If unavailable, omit the header.')
 
 
@@ -216,7 +227,7 @@ def cline_check(root, port, path, remove):
         require(set(previous)=={'client','port','model'} and (_nt_private(path) if os.name=='nt' else not path.lstat().st_mode & 0o077)
                 and api071.CLIENT.fullmatch(previous['client']) and previous['client'].startswith('cline-')
                 and type(previous['port']) is int and 1 <= previous['port'] <= 65535
-                and (previous['model'] in MODELS or previous['model'] in ('sol-6.2-high','sol-6.2-max','sol-6.2-ultra')))
+                and (previous['model'] in api071.PRESETS or previous['model'] in ('sol-6.2-high','sol-6.2-max','sol-6.2-ultra')))
     yes = ('\u0434\u0430','\u0434','y','yes')
     if remove:
         print('Restore the previous IDE profile. Remove only the separate Dot profile and its secret. '
@@ -232,16 +243,20 @@ def cline_check(root, port, path, remove):
     if previous and previous['port']!=port:
         print('Port changed. Check DOT_PORT or run disconnect --cline first.')
         return False
-    default = previous['model'] if previous and previous['model'] in MODELS else MODEL
+    default = previous['model'] if previous and previous['model'] in api071.PRESETS else MODEL
+    default = os.environ.get(api071.caps.PRESET_ENV,default)
+    require(default in api071.PRESETS)
     print('Use only a separate IDE profile on the Dot host with OpenAI Compatible, custom headers and SecretStorage. '
           'Cancel if any requirement is missing. Make one IDE request; Dot saves only the ID, port and preset.')
-    print('Model ID (effort already set):', ', '.join(MODELS))
+    print('Offline preset syntax:', ', '.join(MODELS),
+          '· For other exact IDs see provider models. Selection requires current catalog membership.')
     choice = input(f'Verify a separate Cline profile? yes = {default}; enter an exact Model ID to confirm that choice [No]: ').strip().lower()
     model = default if choice in yes else choice
-    if model not in MODELS:
+    if model not in api071.PRESETS:
         return False
     key = api071.private_key(root/'key')
-    if status(port,key)!=200:
+    response = status(port,key)
+    if response!=200 or model not in api071.caps.presets(getattr(response,'pairs',api071.EFFORTS)):
         print('Could not verify /v1/models. Run provider doctor.')
         return False
     client = previous['client'] if previous else 'cline-'+secrets.token_hex(12)
@@ -251,7 +266,7 @@ def cline_check(root, port, path, remove):
     print(f'OpenAI Compatible · Base URL: http://127.0.0.1:{port}/v1 · Model ID: {model}')
     print('Chat Completions, no reasoning_effort override. Enter the API key from DOT_HOME/key only in the secure IDE field.')
     print('Custom headers: X-Dot-Binding: dot-auto; X-Dot-Client: '+client)
-    print('Without a unique task ID, only independent requests work; tool results cannot be returned.')
+    print('Without a unique task ID, use complete signed tool batches and full history; no helper resume.')
     print('If cancelled or unsuccessful, restore the previous settings of the separate profile or delete the new one in the IDE.')
     if not confirm(record,key):
         print('Cline response not confirmed. Do not retry a request with an uncertain outcome.')
@@ -266,6 +281,7 @@ def cline_check(root, port, path, remove):
 class Profiles:
     def __init__(self, root, port, home, state):
         self.root, self.port, self.home = root, port, home
+        self.pairs = api071.EFFORTS
         self.registry = state/'profiles.json'
         self.cline = state/'cline.json'
         self.raw = read(self.registry) if os.path.lexists(self.registry) else None
@@ -285,24 +301,31 @@ class Profiles:
         mode = path.stat().st_mode & 0o777
         records = self.records.copy()
         record = records.get(str(path))
+        options = dict(include_auto=api071.caps.auto_available(self.pairs), catalog073=True,
+                       pairs100={name:list(levels) for name,levels in self.pairs.items()})
+        if not remove:
+            requested = os.environ.get(api071.caps.PRESET_ENV,(record or {}).get('model',MODEL))
+            options['model'] = api071.caps.select_preset(api071.caps.presets(self.pairs),requested)
         if record:
             require(record['client'].startswith(name+'-'))
             new = edit(old, path, record, MODELS, remove=True)
             if remove:
                 del records[str(path)]
-            elif record.get('catalog073') is True:
+            elif (record.get('catalog073') is True and
+                  record.get('model',MODEL)==options['model'] and
+                  api071.caps.sanitized(record.get('pairs100',api071.EFFORTS))==self.pairs):
                 require(record['port']==self.port and confirm(record, key) and read(path)==old)
                 print(name, 'verified, already registered')
                 return
             else:
                 # edit(remove=True) above checked the exact managed profile.
                 require(record['port']==self.port and read(path)==old)
-                record = dict(record,include_auto=True,catalog073=True)
+                record = dict(record,**options)
                 new = edit(new,path,record,MODELS)
                 records[str(path)] = record
         else:
             require(not remove)
-            record = {'client':name+'-'+secrets.token_hex(12), 'port':self.port, 'include_auto':True, 'catalog073':True}
+            record = {'client':name+'-'+secrets.token_hex(12), 'port':self.port, **options}
             new = edit(old, path, record, MODELS)
             records[str(path)] = record
         data = encode(records)
@@ -407,7 +430,15 @@ class Profiles:
             print('Removal cancelled: select all managed connections to proceed.')
             return 1
         if chosen and not remove:
-            require(status(self.port,api071.private_key(self.root/'key'))==200)
+            response=status(self.port,api071.private_key(self.root/'key'))
+            require(response==200)
+            self.pairs=api071.caps.sanitized(getattr(response,'pairs',api071.EFFORTS))
+            catalog=api071.caps.presets(self.pairs)
+            for _,path in chosen:
+                previous = self.records.get(str(path),{}).get('model',MODEL)
+                if os.environ.get(api071.caps.PRESET_ENV,previous) not in catalog:
+                    print('Selected preset unavailable. Check provider models and set',api071.caps.PRESET_ENV)
+                    return 1
         failed = bool(missing and not remove)
         for name,path in chosen:
             try:

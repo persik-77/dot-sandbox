@@ -8,8 +8,10 @@ import stat
 import subprocess as sp
 import sys
 import tempfile
+import threading
 import time
-from contextlib import nullcontext
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import contextmanager, nullcontext
 
 import core
 import policy
@@ -123,12 +125,18 @@ def _unique(pairs):
     return dict(pairs)
 
 
-def configure(raw, config_path, state_root, profile, mode):
+def configure(raw, config_path, state_root, profile, mode, merge=False):
     plan: dict = json.loads(raw.decode(), object_pairs_hook=_unique)
     required = {'source', 'image', 'files', 'editable', 'executor', 'checks'}
     require(type(plan) is dict and required <= plan.keys() <= required | {
         'create', 'prepare', 'build', 'attempts', 'timeout', 'regression', 'display_hash', 'source_kind', 'trusted',
-        'delete', 'tests'})
+        'delete', 'tests', 'resources'})
+    # Only a plan can add its own integration step.
+    require(merge or plan['executor'] != 'merge')
+    if 'resources' in plan:
+        require('trusted' in plan)
+        plan['resources'] = job_container.expand(plan['resources'])
+    bounds = job_container.limits(plan)
     require(plan.get('source_kind', 'git') in ('git', 'folder'))
     require(mode in ('Standard', 'Custom'))
     repo = Path(plan['source'])
@@ -149,6 +157,7 @@ def configure(raw, config_path, state_root, profile, mode):
     require(set(tests) <= set(plan['editable'] + plan['create']) and (not tests or 'trusted' in plan))
     require(not set(plan['files']).intersection(plan['create']))
     workspace_tree._check_tree(tuple(plan['files'] + plan['create']), ())
+    require(len(plan['files']) + len(plan['create']) <= bounds['files'] or 'resources' not in plan)
     direct = plan['executor'] == 'direct'
     if plan['executor'] == 'mcp':
         require('trusted' in plan and 'display_hash' not in plan)
@@ -156,7 +165,8 @@ def configure(raw, config_path, state_root, profile, mode):
         require(re.fullmatch('[a-f0-9]{64}', plan['display_hash']))
     else:
         require('display_hash' not in plan)
-        _argv(plan['executor'])
+        if not merge:
+            _argv(plan['executor'])
     for key in ('prepare', 'build'):
         require(type(plan[key]) is list and len(plan[key]) <= 8)
         for step in plan[key]:
@@ -178,7 +188,7 @@ def configure(raw, config_path, state_root, profile, mode):
             if key in check:
                 require(type(check[key]) is str and check[key].strip())
     cap = direct_config.effective_limits(profile, {})['attempts_per_stage']
-    for name, limit in [('attempts', cap), ('timeout', 300)]:
+    for name, limit in [('attempts', cap), ('timeout', bounds['timeout_s'])]:
         require(type(plan.setdefault(name, limit)) is int and 1 <= plan[name] <= limit)
     require(type(plan.setdefault('regression', False)) is bool)
     policy.scan(json.dumps(plan, ensure_ascii=False).encode())
@@ -187,6 +197,7 @@ def configure(raw, config_path, state_root, profile, mode):
         for arg in value:
             policy.scan(arg.encode())
     commit, tree = _snapshot(plan)
+    require(sum(len(body) for _, body, _ in tree) <= bounds['source_bytes'])
     if 'trusted' in plan:
         plan['trusted'] = _grants().bind(plan, tree)
     return dict(plan, commit=commit, baseline=_patch.fingerprint(tree))
@@ -407,6 +418,16 @@ class Job:
             self.phase = 'grant'
             raise
 
+    def inherit(self, original):
+        """Start from the verified results of earlier steps."""
+        self.phase = 'dependency'
+        try:
+            return _start_tree(self.directory, self.plan, original)
+        except MergeConflict as exc:
+            self.phase = 'conflict'
+            self.note('integrate', 'DENIED', reason='conflict', paths=exc.args[0])
+            raise
+
     def options(self, detail):
         return dict(self.guarded, detail=detail) if self.trusted else {}
 
@@ -436,8 +457,11 @@ class Job:
         if self.trusted:
             self.phase = 'isolation'
             job_container.inspect_host(self.deadline)
-            job_container.probe(self.plan['image'], self.deadline, self.active, self.tid)
-            self.note('isolation', 'VERIFIED', limits=dict(job_container.LIMITS))
+            self.phase = 'capacity'
+            job_container.capacity(self.plan, self.deadline)
+            self.phase = 'isolation'
+            job_container.probe(self.plan['image'], self.deadline, self.active, self.tid, self.plan)
+            self.note('isolation', 'VERIFIED', limits=job_container.limits(self.plan))
 
     def verify(self, tree, phase, failures=None):
         failed = []
@@ -492,7 +516,8 @@ class Job:
         if self.trusted:
             report.update(status='PASSED', checks=list(checks), tests=self.counts, grant=_grants().summary(plan),
                           deleted=sorted({p for p, _, _ in original} - {p for p, _, _ in candidate}),
-                          limits=dict(job_container.LIMITS, timeout_s=plan['timeout'], attempts=plan['attempts']))
+                          limits=dict(job_container.limits(plan), timeout_s=plan['timeout'],
+                                      attempts=plan['attempts']))
             self.allowed()
         self.phase = 'export'
         frozen = dict(writers_stopped=True, frozen=True)
@@ -513,7 +538,7 @@ class Job:
 
     def hold(self):
         # Before the first attempt nothing was handed out, so a lost runtime is not an uncertain result.
-        if (self.trusted and not self.attempts and self.phase in ('reconciliation', 'image', 'isolation', 'verification')
+        if (self.trusted and not self.attempts and self.phase in ('reconciliation', 'image', 'isolation', 'capacity', 'verification')
                 and not job_container.reachable()):
             self.phase = 'runtime'
         self.move(State.NEEDS_INPUT, 'PROJECT_HOLD', {'attempts': self.attempts, 'phase': self.phase})
@@ -525,6 +550,10 @@ class Job:
 
     def summary(self):
         return dict(**release._summary(release._row(self.db, self.tid)), attempts=self.attempts)
+
+
+class MergeConflict(ValueError):
+    """Unrelated steps changed one path in different ways."""
 
 
 GRANT_REFUSED = ('The grant is revoked, expired or no longer matches the source. '
@@ -540,8 +569,9 @@ def _recovered(events):
     return last == 'PROJECT_RECOVERED'
 
 
-def _run(db, directory, tid, share=False):
+def _run(db, directory, tid, share=False, cancelled=lambda: False):
     job = Job(db, directory, tid)
+    job.cancelled = cancelled
     pins = [e.payload for e in job.events if e.kind == 'PROJECT_PIN']
     require(len(pins)==1 and pins[0]['direct'] is share)
     if job.state not in (State.CREATED, State.ANALYZING, State.PLANNING, State.PREPARING,
@@ -577,8 +607,11 @@ def _run(db, directory, tid, share=False):
         job.isolate()
         work = None
         if job.trusted:
-            job.phase = 'dependency'
-            start = _start_tree(directory, plan, original)
+            start = job.inherit(original)
+            merged = start
+            if plan['executor'] == 'merge':
+                # The integration owns every change of the plan, so it is checked against the source.
+                start = original
             work = _work(directory, tid, create=True)
             work.start(start)
         base = work.tree() if work else original
@@ -618,6 +651,8 @@ def _run(db, directory, tid, share=False):
             if share:
                 from autopilot.direct_share import propose
                 files = propose(_driver, plan, original, request, job.deadline, job.active)
+            elif plan['executor'] == 'merge':
+                files = {p: (b, m) for p, b, m in merged}
             else:
                 job.note('execute', 'STARTED', attempt=job.attempts)
                 detail: dict = {}
@@ -627,7 +662,7 @@ def _run(db, directory, tid, share=False):
                     if detail.get('oom'):
                         job.phase = 'limits'
                     raise
-            candidate = _patch.freeze(files, job_container.MAX_BYTES)
+            candidate = _patch.freeze(files, job_container.limits(plan)['source_bytes'])
             for name, body, _ in candidate:
                 (_check_source(body, name) if work else policy.scan_file(name, body))
             job.phase = 'verification'
@@ -648,7 +683,7 @@ def _run(db, directory, tid, share=False):
                     failed = ['reproduction']
             if failed:
                 signature = (_patch.fingerprint(candidate), tuple(failed))
-                if work and signature in seen:
+                if work and (signature in seen or plan['executor'] == 'merge'):
                     job.note('retry', 'DENIED', reason='no progress', failed=failed)
                     job.move(State.FAILED, 'PROJECT_FAILED', {'checks': failed})
                     break
@@ -681,26 +716,68 @@ def blockers(db, directory, plan):
     return waiting
 
 
+def _result(directory, tid):
+    done = _work(directory, tid).tree()
+    report = json.loads(core.bounded_read(directory/'exports'/tid/'result.json', policy.MAX_FILE,
+                                          owner=os.getuid(), private_file=True))
+    require(_patch.fingerprint(done) == report['candidate_digest'])
+    return {p: (b, m) for p, b, m in done}
+
+
+def _earlier(directory, plan):
+    """Direct prerequisites of one step, from the pinned plans."""
+    release._private_directory(directory/'plans')
+    return {tid: json.loads(core.bounded_read(directory/'plans'/(tid + '.json'), 131072, owner=os.getuid(),
+                                              private_file=True)) for tid in plan.get('operator', {}).get('after', ())}
+
+
 def _start_tree(directory, plan, original):
     """Add the verified results of earlier steps to the source copy."""
     base = {p: (b, m) for p, b, m in original}
-    tree, owners = dict(base), {}
-    for tid in plan.get('operator', {}).get('after', ()):
-        done = _work(directory, tid).tree()
-        report = json.loads(core.bounded_read(directory/'exports'/tid/'result.json', policy.MAX_FILE,
-                                              owner=os.getuid(), private_file=True))
-        require(_patch.fingerprint(done) == report['candidate_digest'])
-        result = {p: (b, m) for p, b, m in done}
-        for path in base.keys() | result.keys():
-            if result.get(path) == base.get(path):
-                continue
-            # Two steps may not change one file independently. Make one step depend on the other.
-            require(path not in owners or owners[path] == result.get(path))
-            owners[path] = result.get(path)
-            if path in result:
-                tree[path] = result[path]
-            else:
+    trees, above, writers = {}, {}, {}
+
+    def merge(tids):
+        """Apply each step's own changes in plan order. A later writer must depend on the earlier ones."""
+        if not tids:
+            return base
+        if len(tids) == 1:
+            return trees[tids[0]][1]
+        known = set(tids).union(*(above[t] for t in tids))
+        tree = dict(base)
+        for path in {p for t in known for p in writers[t]}:
+            touched = [t for t in trees if t in known and path in writers[t]]
+            last = [t for t in touched if not any(t in above[other] for other in touched)]
+            values = [trees[t][1].get(path) for t in last]
+            if any(value != values[0] for value in values):
+                conflicts.append(path)
+            elif values[0] is None:
                 tree.pop(path, None)
+            else:
+                tree[path] = values[0]
+        if conflicts:
+            raise MergeConflict(sorted(set(conflicts))[:20])
+        return tree
+
+    def visit(tid, step):
+        if tid in trees:
+            return
+        earlier = _earlier(directory, step)
+        for key, value in earlier.items():
+            visit(key, value)
+        first = base if step['executor'] == 'merge' else merge(list(earlier))
+        done = _result(directory, tid)
+        above[tid] = set(earlier).union(*(above[key] for key in earlier))
+        writers[tid] = {p for p in first.keys() | done.keys() if first.get(p) != done.get(p)}
+        trees[tid] = (first, done)
+
+    conflicts: list = []
+    earlier = _earlier(directory, plan)
+    if len(earlier) < 2:
+        tree = next((_result(directory, tid) for tid in earlier), base)
+    else:
+        for tid, step in earlier.items():
+            visit(tid, step)
+        tree = merge(list(earlier))
     return _patch.freeze(tree, job_container.MAX_BYTES)
 
 
@@ -711,11 +788,81 @@ def ready(db, directory, plan):
     return registered(directory, plan['operator']) and not blockers(db, directory, plan)
 
 
+@contextmanager
+def _exclusive(path, message):
+    """Refuse a second holder. A status command may hold the lock for a moment, so try briefly."""
+    for left in range(5, -1, -1):
+        lock = core.locked(path, wait=False)
+        try:
+            lock.__enter__()
+            break
+        except BlockingIOError:
+            if not left:
+                raise release.ReleaseError('conflict', message) from None
+            time.sleep(.05)
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def runner(directory):
+    return _exclusive(directory/'run.lock', 'Another runner is active. It continues every eligible step by itself.')
+
+
+def session(directory, tid):
+    return _exclusive(core.private(directory/'work')/(tid + '.lock'), 'Another session is using this task.')
+
+
+@contextmanager
+def slot(directory, plan):
+    """Hold one of the approved places of a plan. Queue runs and Native MCP sessions share them."""
+    link = plan.get('operator', {})
+    if 'parallel' not in link:
+        yield
+        return
+    root = core.private(directory/'work')
+    for number in range(link['parallel']):
+        lock = core.locked(root/f"{link['plan']}.slot{number}", wait=False)
+        try:
+            lock.__enter__()
+        except BlockingIOError:
+            continue
+        try:
+            yield
+        finally:
+            lock.__exit__(None, None, None)
+        return
+    raise release.ReleaseError('conflict', 'The plan already runs its approved number of parallel steps.')
+
+
 def recover(root, tid):
     """Return an interrupted Trusted task to the queue after proving that nothing still runs."""
-    # A connected Native MCP client holds the second lock, so live work is never "recovered".
-    with (release._database(root) as (db, directory), core.locked(directory/'run.lock', wait=False),
-          core.locked(core.private(directory/'work')/(tid + '.lock'), wait=False)):
+    with release._database(root) as (db, directory), runner(directory):
+        return _recover(db, directory, tid)
+
+
+def retry_at(plan, state, events):
+    """When an approved plan may continue an interrupted offline step by itself, or None.
+
+    Only offline containers qualify: they cannot have sent anything, and each attempt starts from the
+    saved copy. A connected client or Dot is never replayed.
+    """
+    budget = plan.get('operator', {}).get('recover', 0)
+    used = sum(e.kind == 'PROJECT_RECOVERED' and e.payload.get('auto', False) for e in events)
+    attempts = sum(e.kind == 'PROJECT_INTENT' for e in events)
+    last = next((e for e in reversed(events) if e.kind.startswith('PROJECT_')), None)
+    if last is None or _manual(plan) or used >= budget or attempts >= plan['attempts']:
+        return None
+    lost = state == State.NEEDS_INPUT and last.kind == 'PROJECT_HOLD' and last.payload.get('phase') == 'runtime'
+    killed = (state in (State.PREPARING, State.RUNNING, State.VERIFYING)
+              and last.kind in ('PROJECT_INTENT', 'PROJECT_ACK'))
+    return events[-1].at_ms + 1000 * 2 ** (used + 1) if lost or killed else None
+
+
+def _recover(db, directory, tid, auto=False):
+    # A connected Native MCP client holds this lock, so live work is never "recovered".
+    with session(directory, tid):
         job = Job(db, directory, tid)
         job.load()
         if (not job.trusted or job.state in (State.COMPLETED, State.FAILED, State.CANCELLED, State.CREATED)
@@ -740,8 +887,9 @@ def recover(root, tid):
         target = (State.VERIFYING if origin in (State.RUNNING, State.VERIFYING)
                   else State.PLANNING if origin == State.PLANNING else State.ANALYZING)
         facts = dict(writers_stopped=True, frozen=True) if target == State.VERIFYING else {}
-        job.move(target, 'PROJECT_RECOVERED', {'attempts': job.attempts}, reconciled=True, **facts)
-        job.note('recover', 'ALLOWED', attempt=job.attempts)
+        job.move(target, 'PROJECT_RECOVERED', dict(attempts=job.attempts, **(dict(auto=True) if auto else {})),
+                 reconciled=True, **facts)
+        job.note('recover', 'ALLOWED', attempt=job.attempts, automatic=auto)
         return dict(ok=True, action='recover', **job.summary())
 
 
@@ -764,9 +912,106 @@ def checkpoints(root, tid, number=None):
         return dict(result, restored=restored) if restored else result
 
 
+def _queue(db, directory, skip, later):
+    """Return tasks that may start now, blocked ones, and when the next automatic retry is due."""
+    found, blocked, due = [], {}, None
+    for key, state in db.execute(
+            "SELECT task_id,state FROM tasks WHERE state IN ('CREATED','ANALYZING','PLANNING','PREPARING','RUNNING',"
+            "'VERIFYING','NEEDS_INPUT') AND EXISTS (SELECT 1 FROM events WHERE task_id=tasks.task_id "
+            "AND kind='PROJECT_PIN') ORDER BY created_ms,rowid").fetchall():
+        events = task_journal.history(db, key)
+        if key in skip or not any(e.kind == 'PROJECT_PIN' and e.payload.get('direct') is False for e in events):
+            continue
+        plan: dict = {}
+        try:
+            plan = _load(directory, key, events)
+        except HOLDS:
+            pass  # _run records why this task cannot continue.
+        when = retry_at(plan, State(state), events) if plan else None
+        if when is None and state == 'NEEDS_INPUT':
+            continue
+        if when is not None and max(when, later.get(key, 0)) > release._clock():
+            due = min(due or 1 << 62, max(when, later.get(key, 0)))
+        elif not ready(db, directory, plan):
+            blocked[key] = blockers(db, directory, plan)
+        else:
+            found.append((key, plan, when is not None))
+    return found, blocked, due
+
+
+def _advance(root, key, plan, retry, cancelled=lambda: False):
+    """Run one step on its own connection. Return its summary and whether an approved retry may follow."""
+    with release._database(root) as (db, directory):
+        def now():
+            return dict(**release._summary(release._row(db, key)), attempts=0)
+        try:
+            with slot(directory, plan):
+                if retry:
+                    try:
+                        _recover(db, directory, key, auto=True)
+                    except release.ReleaseError as exc:
+                        if exc.code == 'unavailable':
+                            return now(), True
+                    except HOLDS:
+                        pass  # _run holds the task and records the reason.
+                result = _run(db, directory, key, cancelled=cancelled)
+        except (ConflictError, release.ReleaseError):
+            # Stopped from another terminal, or a session holds the place. Independent tasks still run.
+            return now(), False
+        events = task_journal.history(db, key)
+        return result, bool(plan) and retry_at(plan, State(result['state']), events) is not None
+
+
+def _drain(root, db, directory):
+    """Run every eligible task. Look again after each one: it may have unblocked the next step."""
+    tasks: dict = {}
+    done: set = set()
+    later: dict = {}
+    tries: dict = {}
+    running: dict = {}
+    active = None
+    halted = threading.Event()
+
+    def record(key, plan, outcome):
+        tasks[key], again = outcome
+        tries[key] = tries.get(key, 0) + 1
+        if again and tries[key] <= plan['operator']['recover']:
+            later[key] = release._clock() + 1000 * 2 ** tries[key]
+        else:
+            done.add(key)
+
+    with ThreadPoolExecutor(job_container.MAX_PARALLEL) as pool:
+        while True:
+            try:
+                found, blocked, due = _queue(db, directory, done | {key for key, _ in running.values()}, later)
+                if halted.is_set():
+                    found = []
+                key, plan, retry = found[0] if found else (None, {}, False)
+                if not running and found and plan.get('operator', {}).get('parallel', 1) == 1:
+                    record(key, plan, _advance(root, key, plan, retry))
+                    continue
+                for key, plan, retry in found:
+                    link = plan.get('operator', {})
+                    # Steps of one approved plan share its limit. Other work waits until they finish.
+                    if link.get('parallel', 1) > len(running) and (not running or link['plan'] == active):
+                        active = link['plan']
+                        running[pool.submit(_advance, root, key, plan, retry, halted.is_set)] = key, plan
+                if running:
+                    for finished in wait(running, return_when=FIRST_COMPLETED).done:
+                        record(*running.pop(finished), finished.result())
+                elif halted.is_set() or due is None:
+                    break
+                else:
+                    time.sleep(max(0, due - release._clock()) / 1000)
+            except KeyboardInterrupt:
+                halted.set()
+    return [*tasks.values(), *(dict(**release._summary(release._row(db, key)), attempts=0, blocked_by=waiting)
+                               for key, waiting in blocked.items())]
+
+
 def run(root, tid, share=False):
     require(not share or tid)
-    with release._database(root) as (db, directory), core.locked(directory/'run.lock', wait=False):
+    with release._database(root) as (db, directory), runner(directory):
         if tid:
             row, plan = release._row(db, tid), {}
             try:
@@ -778,37 +1023,9 @@ def run(root, tid, share=False):
                                                        'Use: dot-sandbox autopilot mcp TASK_ID')
             if row['state'] == 'CREATED' and not ready(db, directory, plan):
                 raise release.ReleaseError('conflict', 'An earlier step of this plan has no verified result yet.')
-            tasks = [_run(db, directory, tid, share)]
+            with slot(directory, plan):
+                tasks = [_run(db, directory, tid, share)]
         else:
-            tasks, done, blocked = [], set(), {}
-            while True:
-                # Look again after each task: it may have unblocked the next step.
-                queued = db.execute("SELECT task_id FROM tasks WHERE state IN ('CREATED','ANALYZING','PLANNING',"
-                                    "'PREPARING','RUNNING','VERIFYING') AND EXISTS (SELECT 1 FROM events "
-                                    "WHERE task_id=tasks.task_id AND kind='PROJECT_PIN') ORDER BY created_ms,rowid")
-                blocked = {}
-                for (key,) in queued.fetchall():
-                    events = task_journal.history(db, key)
-                    if key in done or not any(e.kind=='PROJECT_PIN' and e.payload.get('direct') is False
-                                              for e in events):
-                        continue
-                    plan = {}
-                    try:
-                        plan = _load(directory, key, events)
-                    except HOLDS:
-                        pass  # _run records why this task cannot continue.
-                    if ready(db, directory, plan):
-                        break
-                    blocked[key] = blockers(db, directory, plan)
-                else:
-                    break
-                done.add(key)
-                try:
-                    tasks.append(_run(db, directory, key))
-                except ConflictError:
-                    # Stopped from another terminal. Independent tasks still run.
-                    tasks.append(dict(**release._summary(release._row(db, key)), attempts=0))
-            tasks += [dict(**release._summary(release._row(db, key)), attempts=0, blocked_by=waiting)
-                      for key, waiting in blocked.items()]
+            tasks = _drain(root, db, directory)
         ok = all(task['state'] == 'COMPLETED' for task in tasks)
         return dict(ok=ok, action='run', **(tasks[0] if tid else {'tasks': tasks}))

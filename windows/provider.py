@@ -53,7 +53,7 @@ def prepare_home(home):
         with (home / 'key').open('xb') as key:
             key.write(secrets.token_hex(32).encode('ascii'))
     checked_key(home)
-    for name in ('instance.json', 'provider.log', 'browser-target071', 'transport-target', 'serve.lock'):
+    for name in ('instance.json', 'starting.json', 'provider.log', 'browser-target071', 'transport-target', 'serve.lock'):
         target = home / name
         if os.path.lexists(target) and name != 'serve.lock':private_file(target)
         elif name == 'serve.lock':reject_reparse(target)
@@ -82,6 +82,27 @@ class State:
         self.loop = None
         self.driver = None
         self.runner = None
+
+
+async def _remove_record(path, nonce):
+    """While holding serve.lock, let concurrent status/stop readers close their handles."""
+    import asyncio
+    for delay in (0, 0.05, 0.1, 0.2, 0.4, 0.8, 1.2):
+        if delay:
+            await asyncio.sleep(delay)
+        try:
+            if not os.path.lexists(path):
+                return
+            record = json.loads(private_file(path).read_text(encoding='utf-8'))
+            if record.get('nonce') != nonce:
+                raise RuntimeError('Provider generation changed during cleanup')
+            path.unlink(missing_ok=True)
+            return
+        except OSError as exc:
+            if getattr(exc, 'winerror', None) not in (5, 32, 33):
+                raise
+            busy = exc
+    raise busy
 
 
 def start(home, port, page_url=None, chrome_exe=None):
@@ -113,11 +134,37 @@ def start(home, port, page_url=None, chrome_exe=None):
     def runner():
         import asyncio
         from aiohttp import web
+        from .win_os import process_start_token
+
+        pending = home / 'starting.json'
+        launch = os.environ.pop('DOT_WIN_LAUNCH_NONCE', None)
+        nonce = launch or secrets.token_hex(16)
+        cancelled = False
 
         async def main():
+            nonlocal cancelled
+            request = stop_request(home, nonce)
             driver = transport.Browser()
             state.driver = driver
-            await driver.start(home)
+            if launch:
+                # The child holds serve.lock, but is not yet a usable Provider.
+                # Never publish a listener or give clients a key during sign-in.
+                identity = dict(nonce=nonce, launcher=str(Path(sys.argv[0]).resolve()),
+                                start=process_start_token(os.getpid()), pid=os.getpid(), home=str(home))
+                if not identity['start']:
+                    raise RuntimeError('Cannot identify the starting Provider')
+                atomic_write(pending, json.dumps(identity))
+                opening = asyncio.create_task(driver.start(home))
+                while not opening.done() and not state.finish.is_set() and not request.exists():
+                    await asyncio.wait([opening], timeout=0.25)
+                if state.finish.is_set() or request.exists():
+                    opening.cancel()
+                    await asyncio.gather(opening, return_exceptions=True)
+                    cancelled = True
+                    raise RuntimeError('Provider sign-in cancelled')
+                await opening
+            else:
+                await driver.start(home)
             import performance070 as perf
             perf.bind_state(driver, home)
             api = server.app(home, state.key, driver)
@@ -132,9 +179,6 @@ def start(home, port, page_url=None, chrome_exe=None):
             bound = site._server.sockets[0].getsockname()[1]
             state.port = int(bound)
             state.runner = runner_app
-            from .win_os import process_start_token
-            nonce = os.environ.pop('DOT_WIN_LAUNCH_NONCE', None) or secrets.token_hex(16)
-            request = stop_request(state.home, nonce)
             require_unique_loopback(bound, pid=os.getpid())
             atomic_write(state.home / "instance.json", json.dumps({
                 "nonce": nonce,
@@ -146,13 +190,18 @@ def start(home, port, page_url=None, chrome_exe=None):
                 "transport": transport.__file__,
                 "submit": transport.Browser._submit.__qualname__,
             }))
-            ready.set()
-            while not state.finish.is_set() and not request.exists():
-                await asyncio.sleep(0.25)
-            await runner_app.cleanup()
-            if (load_instance(state.home) or {}).get("nonce") == nonce:
-                (state.home / "instance.json").unlink(missing_ok=True)
-            request.unlink(missing_ok=True)
+            try:
+                if launch:
+                    await _remove_record(pending, nonce)
+                ready.set()
+                while not state.finish.is_set() and not request.exists():
+                    await asyncio.sleep(0.25)
+            finally:
+                try:
+                    await runner_app.cleanup()
+                finally:
+                    await _remove_record(home / 'instance.json', nonce)
+                    request.unlink(missing_ok=True)
 
         loop = asyncio.new_event_loop()
         state.loop = loop
@@ -161,13 +210,19 @@ def start(home, port, page_url=None, chrome_exe=None):
             loop.run_until_complete(main())
         except Exception as exc:
             error["exc"] = exc
-            ready.set()
         finally:
             try:
                 if state.driver:loop.run_until_complete(state.driver.close())
+                if cancelled:
+                    stop_request(home, nonce).unlink(missing_ok=True)
             finally:
-                loop.close()
-                guard.release()
+                try:
+                    if launch and pending.exists():
+                        loop.run_until_complete(_remove_record(pending, nonce))
+                finally:
+                    loop.close()
+                    guard.release()
+                    ready.set()
 
     thread = threading.Thread(target=runner, daemon=True)
     state.thread = thread
@@ -200,7 +255,7 @@ def load_instance(home):
     return json.loads(private_file(path).read_text(encoding="utf-8"))
 
 
-def validate_instance(home, inst, launcher=None):
+def _validate_process(home, inst, launcher=None):
     from .win_os import process_command_line, process_image, process_start_token
     import subprocess
     script = (Path(launcher) if launcher else ROOT / 'windows' / 'cli.py').resolve()
@@ -214,8 +269,14 @@ def validate_instance(home, inst, launcher=None):
     cmd = process_command_line(pid) or ''
     args = ['-I','-B',str(script),'provider','serve','--home', str(home.resolve())]
     interpreters = {sys.executable, getattr(sys, '_base_executable', sys.executable)}
-    if not any(cmd == subprocess.list2cmdline([exe, *args]) for exe in interpreters):
+    # Virtual environment launchers quote the interpreter even when its path has no spaces.
+    if not any(cmd in (subprocess.list2cmdline([exe, *args]), f'"{exe}" {subprocess.list2cmdline(args)}') for exe in interpreters):
         raise RuntimeError('Wrong Provider command')
+    return pid
+
+
+def validate_instance(home, inst, launcher=None):
+    pid = _validate_process(home, inst, launcher)
     require_unique_loopback(inst['port'], pid=pid)
     return pid
 
@@ -286,16 +347,50 @@ def spawn_background(home, port, cli_path):
     raise RuntimeError("provider did not become ready: " + detail)
 
 
+def _starting(home):
+    path = Path(home) / 'starting.json'
+    if not os.path.lexists(path):
+        return None
+    try:
+        data = private_file(path).read_text(encoding='utf-8')
+    except (FileNotFoundError, ValueError):
+        # A successful launch publishes instance.json before removing this file.
+        if not os.path.lexists(path):
+            return None
+        raise
+    return json.loads(data)
+
+
 def stop_background(home):
-    from .win_os import process_start_token, same_process_exited
-    inst = load_instance(home)
+    from .win_os import ExclusiveLock, process_start_token, reject_reparse, same_process_exited
+    pending = _starting(home)
+    inst = pending or load_instance(home)
     if not inst:
         return {"stopped": False, "reason": "no instance"}
     pid = int(inst["pid"])
     start = inst.get("start")
     if not start or start != process_start_token(pid):
         raise RuntimeError("Stale provider record; no process was stopped")
-    require_unique_loopback(inst["port"], pid=pid)
+    if pending:
+        _validate_process(home, pending)
+        lock = ExclusiveLock(reject_reparse(Path(home) / 'serve.lock'))
+        try:
+            lock.acquire()
+        except BlockingIOError:
+            current = _starting(home)
+            if current is None:
+                ready = load_instance(home)
+                identity = ('pid', 'start', 'nonce', 'home', 'launcher')
+                if not ready or any(ready.get(k) != pending[k] for k in identity):
+                    raise RuntimeError('Provider changed during sign-in')
+                validate_instance(home, ready)
+            elif current != pending:
+                raise RuntimeError('Provider changed during sign-in')
+        else:
+            lock.release()
+            raise RuntimeError('Stale Provider launch')
+    else:
+        require_unique_loopback(inst["port"], pid=pid)
     # Only the owning Provider can consume this per-launch stop request.
     request = stop_request(home, inst["nonce"])
     atomic_write(request, b"stop")

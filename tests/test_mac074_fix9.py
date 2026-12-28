@@ -85,6 +85,34 @@ class ForegroundStop(unittest.TestCase):
                 serve.send_signal(signal.SIGTERM)
                 serve.wait(timeout=10)
 
+    def test_sigterm_before_sign_in_closes_chrome(self):
+        home = Path(tempfile.mkdtemp(prefix='fix9-term-', dir='/tmp')).resolve()
+        os.chmod(home, 0o700)
+        env = dict(os.environ, DOT_HOME=str(home), DOT_PORT=str(18000 + os.getpid() % 1000))
+        command = [str(ROOT / '.venv074/bin/python'), '-IB', str(ROOT / 'provider061/manage.py')]
+        subprocess.run([*command, 'setup'], env=env, check=True, capture_output=True, timeout=30)
+
+        def chrome():
+            return subprocess.run(['pgrep', '-f', 'user-data-dir=' + str(home)], capture_output=True).returncode == 0
+        serve = subprocess.Popen([*command, 'serve'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.time() + 30
+            while not chrome():
+                self.assertLess(time.time(), deadline)
+                time.sleep(.2)
+            time.sleep(3)
+            self.assertIsNone(serve.poll())
+            serve.send_signal(signal.SIGTERM)
+            serve.wait(timeout=20)
+            deadline = time.time() + 8
+            while chrome() and time.time() < deadline:
+                time.sleep(.2)
+            self.assertFalse(chrome())
+        finally:
+            if serve.poll() is None:
+                serve.kill()
+            subprocess.run(['pkill', '-f', 'user-data-dir=' + str(home)])
+
     def test_foreign_lock_holder_is_not_signalled(self):
         from darwin074.runtime import stop_foreground
         home = Path(tempfile.mkdtemp(prefix='fix9-foreign-', dir='/tmp')).resolve()

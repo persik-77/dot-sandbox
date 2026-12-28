@@ -67,7 +67,10 @@ READER = r'''([mark,end,url,bound,recover,measure,boundary,prompt]) => {
         const tail=result.slice(mark.length);
         if(!tail.includes(end)) {
             const bar=tail.lastIndexOf('|');
-            if(bar>=0 && end.startsWith(tail.slice(bar))) stable=result.slice(0,mark.length+bar);
+            if(bar>=0 && end.startsWith(tail.slice(bar))) {
+                const keep=bar===tail.indexOf('|') ? bar+1 : bar;
+                stable=result.slice(0,mark.length+keep);
+            }
             const payload=stable.slice(mark.length);
             if(!first && /^[^|]+\|\s*\S/.test(payload)) first=result;
             // A tool-capable client can still receive plain answer text. The

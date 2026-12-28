@@ -47,7 +47,7 @@ def private(path):
 
 
 def state_root():
-    path = Path(os.environ.get("DOT_HOME", Path.home() / ".local/state/dot-sandbox"))
+    path = Path(os.environ['DOT_HOME']) if 'DOT_HOME' in os.environ else Path.home() / '.local/state/dot-sandbox'
     if not path.is_absolute():
         raise ValueError("DOT_HOME must be absolute")
     return private(path)

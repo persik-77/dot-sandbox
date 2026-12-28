@@ -30,6 +30,34 @@ class ProviderTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
+    @unittest.skipIf(os.name=='nt', 'POSIX lifecycle')
+    def test_stop_during_startup(self):
+        item = dict(pid=1234, generation='a'*32, start=1, port=19999)
+        with service.core.locked(self.home/'lifecycle.lock', wait=False), \
+             service.core.locked(self.home/'launch071.lock', wait=False), \
+             patch.object(service.runtime, 'record', side_effect=[item, item, None]), \
+             patch.object(service.runtime, 'idle'), patch.object(service.boot071, 'stop') as boot, \
+             patch('os.kill') as kill:
+            self.assertEqual(service.run(['stop']), 0)
+            self.assertEqual(json.loads((self.home/'stop071.json').read_text()), item)
+            boot.assert_not_called()
+            kill.assert_not_called()
+
+    @unittest.skipIf(os.name=='nt', 'POSIX lifecycle')
+    def test_stop_other_lifecycle_is_busy(self):
+        with service.core.locked(self.home/'lifecycle.lock', wait=False), \
+             patch.object(service.runtime, 'record', return_value=None):
+            with self.assertRaises(service.Problem):
+                service.run(['stop'])
+            self.assertFalse((self.home/'stop071.json').exists())
+
+    def test_stop_does_not_cancel_next_generation(self):
+        item = dict(pid=1234, generation='a'*32, start=1, port=19999)
+        with patch.object(service.runtime, 'record', return_value=dict(item, generation='b'*32)):
+            with self.assertRaises(service.Problem):
+                service.runtime.stop(self.home, 19999, expected=item)
+            self.assertFalse((self.home/'stop071.json').exists())
+
     def test_no_key_redirect(self):
         self.assertNotEqual(service.main(['key']), 0)
         self.assertNotIn(self.sample, self.out.getvalue())

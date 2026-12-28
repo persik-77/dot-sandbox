@@ -54,6 +54,10 @@ _REASONS = {
         "Docker is unavailable or a leftover container could not be removed. No new attempt was started. "
         "Restore access, then use autopilot recover TASK_ID.",
         "The container was stopped by its memory limit.",
+        "The host has less CPU or memory than the approved limits need. Nothing was started. "
+        "Free resources and use autopilot recover TASK_ID, or approve a smaller profile.",
+        "Unrelated steps changed the same file in different ways. Nothing was dropped or exported. "
+        "Create a new plan in which one step depends on the other.",
         "The verified result of an earlier step is missing or changed.",
         "Inspect the last attempt and export before retrying. Do not resend an uncertain turn.",
         "Which single goal should be planned first?",
@@ -416,8 +420,9 @@ def _human(result):
         return json.dumps(result['preview'], indent=2)
     if action in ('plan', 'progress'):
         return '\n'.join([f"Plan {result['plan_id']}  {result['project']}"] + [
-            f"{s['id']}  {s['task_id']}  {s['state']}" + ('  verified' if s['verified'] else '')
-            + ('  waits for ' + ', '.join(s['blocked_by']) if s['blocked_by'] else '') for s in result['steps']])
+            f"{s['id']}  {s['task_id']}  {s['state']}  {s['status']}"
+            + ('  waits for ' + ', '.join(s['blocked_by']) if s['blocked_by'] else '') for s in result['steps']]
+            + [f"Next: {result['next']}"])
     if action == 'checkpoints':
         return '\n'.join(f"{p['checkpoint']}  {p['label']}  {p['sha256']}" for p in result['checkpoints'])
     if action == 'recover':

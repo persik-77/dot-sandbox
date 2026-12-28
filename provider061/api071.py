@@ -10,12 +10,15 @@ import stat
 import time
 
 # Shared lightweight registry: CLI discovery must not import a browser or aiohttp.
-MODELS = {f'{name}-6.2-{level}': (f'gpt-6.2-{name}', level)
-          for name, levels in [('astra', 'ultra max xhigh high')]
-          for level in levels.split()}
-EFFORTS = {'gpt-6.2-astra': ('low', 'medium', 'high', 'xhigh', 'max', 'ultra')}
-HERMES_EFFORTS = {model: tuple(level for level in levels if (model, level) in MODELS.values())
-                  for model, levels in EFFORTS.items()}
+if __package__:
+    from . import capabilities as caps
+else:
+    import capabilities as caps
+
+EFFORTS = caps.COMPAT
+MODELS = caps.presets(EFFORTS)
+HERMES_EFFORTS = caps.thinking(EFFORTS)
+PRESETS = caps.presets(caps.POLICY)
 CHAT_PATHS = ('/v1/chat/completions', '/hermes/v1/chat/completions')
 # Capacity of the serialized composer string, not a model token window.
 BROWSER_LIMIT_UTF16 = 45000
@@ -60,8 +63,9 @@ def binding(headers):
     elif conversation is not None:
         raise ValueError('ambiguous binding')
     if value is not None and (not value.strip() or value.strip() != value or not value.isprintable()
-            or value.casefold() in (AUTO, 'undefined', 'null') or '${' in value or '{env:' in value
-            or 'DOT_CHAT_BINDING' in value or len(value) > 512):
+            or value.casefold() in (AUTO, 'undefined', 'null', 'none', 'default', 'shared', 'unknown')
+            or CLIENT.fullmatch(value.casefold()) or re.search(r'[{}$<>%]', value)
+            or 'DOT_CHAT_BINDING' in value.upper() or len(value) > 512):
         raise ValueError('invalid binding; use a unique conversation ID')
     return value
 
@@ -78,12 +82,12 @@ class Receipts:
     def __init__(self):
         self.seen = deque(maxlen=64)
 
-    def record(self, client, question, answer, model='astra-6.2-ultra'):
-        if (client and model in MODELS and isinstance(answer, str) and CHALLENGE.fullmatch(answer.strip())
+    def record(self, client, question, answer, model=caps.DEFAULT):
+        if (client and model in PRESETS and isinstance(answer, str) and CHALLENGE.fullmatch(answer.strip())
                 and isinstance(question, str) and answer.strip() in question):
             self.seen.append((client, answer.strip(), model, time.monotonic()))
 
-    def consume(self, client, code, model='astra-6.2-ultra'):
+    def consume(self, client, code, model=caps.DEFAULT):
         for entry in self.seen:
             if entry[:3] == (client, code, model):
                 self.seen.remove(entry)

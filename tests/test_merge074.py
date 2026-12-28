@@ -199,7 +199,7 @@ class PortMerge(unittest.TestCase):
             sandbox = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(sandbox)
             with tempfile.TemporaryDirectory() as name:
-                root = Path(name)
+                root = Path(name).resolve()
                 for n in ('a','b','out'):(root/n).mkdir()
                 f = root/'b'/'example.txt'
                 f.write_bytes(b'code')
@@ -232,6 +232,11 @@ class PortMerge(unittest.TestCase):
             api.process_command_line = lambda pid: subprocess.list2cmdline([sys.executable,*args])
             self.assertEqual(subject.validate_instance(home,inst),12345)
             api.process_command_line = lambda pid: subprocess.list2cmdline([sys.executable,'-c','pass',*args])
+            with self.assertRaises(RuntimeError):subject.validate_instance(home,inst)
+            # Python 3.12 virtual environments always quote the interpreter.
+            api.process_command_line = lambda pid: f'"{sys.executable}" ' + subprocess.list2cmdline(args)
+            self.assertEqual(subject.validate_instance(home,inst),12345)
+            api.process_command_line = lambda pid: f'"{sys.executable}" -c pass ' + subprocess.list2cmdline(args)
             with self.assertRaises(RuntimeError):subject.validate_instance(home,inst)
 
     def test_record_owner_with_extra_reader(self):

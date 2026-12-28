@@ -42,7 +42,6 @@ TOOLS = {
 _OPTIONAL = {'run_checks': ('operation_id',)}
 _CLOSED = ('task_status', 'export_task')
 _ENDED = 'The task has ended or was stopped by the owner. Read task_status.'
-MAX_RUNS = 64
 
 
 class Broker:
@@ -100,8 +99,7 @@ class Broker:
             job.phase = 'image'
             job_container.inspect_image(plan['image'], job.deadline)
             job.isolate()
-            job.phase = 'dependency'
-            start = project_runner._start_tree(job.directory, plan, original)
+            start = job.inherit(original)
             project_runner._work(job.directory, tid, create=True).start(start)
             job.phase = 'verification'
             if job.state == State.ANALYZING:
@@ -180,7 +178,7 @@ class Broker:
         return dict(task=self.task, goal=goal, revision=plan['commit'], editable=plan['editable'],
                     creatable=plan['create'], deletable=plan.get('delete', []), tests=plan.get('tests', []),
                     checks=[c['id'] for c in plan['checks']], expires=plan['trusted']['expires'],
-                    limits=dict(job_container.LIMITS, timeout_s=plan['timeout']),
+                    limits=dict(job_container.limits(plan), timeout_s=plan['timeout']),
                     reference=project_runner._grants().references(plan))
 
     def _list_files(self, job):
@@ -221,13 +219,13 @@ class Broker:
                 require(len(body) <= 256 * 1024)
                 project_runner._check_source(body, path)
                 tree[path] = (body, tree[path][1] if path in tree else False)
-            candidate = _patch.freeze(tree, job_container.MAX_BYTES)
+            candidate = _patch.freeze(tree, job_container.limits(job.plan)['source_bytes'])
             if candidate != original:
                 project_runner._changes(job.plan, original, candidate, start)
             work._put(db, candidate)
             return dict(path=path, sha256=sha256(body) if body is not None else '')
         try:
-            result = work.once(operation_id, digest(request), change)
+            result = work.once(operation_id, digest(request), change, job_container.limits(job.plan)['edits'])
         except (ValueError, KeyError):
             job.note('change', 'DENIED', operation=request['name'])
             raise Public('Refused. Check the path, its scope and its current sha256.') from None
@@ -270,7 +268,7 @@ class Broker:
 
     def _verify(self, job, start, candidate, operation_id=None):
         work = self._work(job)
-        if not work.bump('checks', MAX_RUNS):
+        if not work.bump('checks', job_container.limits(job.plan)['checks']):
             raise Public('The check limit of this task is used up.')
         failures: dict = {}
         failed = job.verify(candidate, 'candidate', failures)
@@ -309,7 +307,8 @@ class Broker:
         require(checkpoint.isascii() and checkpoint.isdigit() and len(checkpoint) < 10)
         work = self._work(job)
         result = work.once(operation_id, digest(dict(name='restore_checkpoint', checkpoint=checkpoint)),
-                           lambda db: work.restore(int(checkpoint), db))
+                           lambda db: work.restore(int(checkpoint), db),
+                           job_container.limits(job.plan)['edits'])
         job.note('restore', 'ALLOWED', **result)
         return result
 
@@ -350,10 +349,11 @@ def serve(root: Path, task: str, adapter: bool = False):
             raise Public('--legacy-tunnel works only on the private pipes of a local tunnel client.')
         with release._database(root) as (db, directory):
             release._row(db, task)
-        with core.locked(core.private(directory/'work')/(task + '.lock'), wait=False):
+            plan = project_runner._load(directory, task, task_journal.history(db, task))
+        with project_runner.session(directory, task), project_runner.slot(directory, plan):
             Session(Broker(root, task), adapter).run()
         return 0
-    except Public as exc:
+    except (Public, release.ReleaseError) as exc:
         print(str(exc), file=sys.stderr)
         return 5
     except (OSError, ValueError, TypeError, RecursionError, KeyError, ContractError, sp.SubprocessError, sqlite3.Error):

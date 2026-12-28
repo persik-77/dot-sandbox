@@ -4,14 +4,14 @@ from copy import deepcopy
 from typing import Any
 
 if __package__:
-    from .api071 import AUTO_MODEL, AUTO_LABEL, HERMES_EFFORTS
+    from .api071 import AUTO_MODEL, AUTO_LABEL, HERMES_EFFORTS, caps
 else:
-    from api071 import AUTO_MODEL, AUTO_LABEL, HERMES_EFFORTS
+    from api071 import AUTO_MODEL, AUTO_LABEL, HERMES_EFFORTS, caps
 
 
 NAMES = ('hermes', 'opencode', 'openclaw', 'cline', 'continue')
 PROVIDER = 'dot-local'
-MODEL = 'astra-6.2-ultra'
+MODEL = caps.DEFAULT
 ENV = 'DOT_LOCAL_API_KEY'
 
 
@@ -56,7 +56,7 @@ def yaml_map(raw):
     return doc
 
 
-def entries(name, client, port, models, legacy=False, *, include_auto=False, old=False) -> Any:
+def entries(name, client, port, models, legacy=False, *, include_auto=False, old=False, preset=MODEL) -> Any:
     url = f'http://127.0.0.1:{port}/v1'
     headers = {'X-Dot-Client': client, 'X-Dot-Binding': 'dot-auto'}
     catalog = {m: {'name': 'Dot ' + m} for m in models}
@@ -65,7 +65,7 @@ def entries(name, client, port, models, legacy=False, *, include_auto=False, old
         catalog[AUTO_MODEL] = {'name': 'Dot Auto (direct greetings / Astra helper)' if old else AUTO_LABEL}
     if name == 'hermes':
         return {'name':'Dot', 'base_url':url, 'key_env':ENV, 'extra_headers':headers,
-                'transport':'chat_completions', 'default_model':MODEL,
+                'transport':'chat_completions', 'default_model':caps.select_preset(catalog,preset),
                 'models':{m:dict(v, supports_tools=True) for m,v in catalog.items()}}
     if name == 'opencode':
         return {'npm':'@ai-sdk/openai-compatible', 'name':'Dot', 'models':catalog,
@@ -79,16 +79,19 @@ def entries(name, client, port, models, legacy=False, *, include_auto=False, old
              'requestOptions':{'headers':headers}} for m,v in catalog.items()]
 
 
-def thinking(port, headers, *, old=False):
-    efforts = dict(HERMES_EFFORTS)
+def thinking(port, headers, *, old=False, pairs=None, preset=MODEL):
+    efforts = dict(HERMES_EFFORTS) if pairs is None else caps.thinking(pairs)
+    efforts = {m:levels for m,levels in efforts.items() if any(v not in ('ultra','persistent') for v in levels)}
+    require(bool(efforts))
     if old: efforts['gpt-6.2-sol'] = ('high','max','ultra')
+    selected = caps.presets(caps.POLICY)[preset][0]
     # Stock custom OpenAI profiles normalize Ultra to Max. Offer Ultra only
     # by explicit preset in dot-local; never reinterpret an incoming Max.
     return {'name':'Dot Thinking', 'base_url':f'http://127.0.0.1:{port}/hermes/v1',
             'key_env':ENV, 'extra_headers':headers, 'transport':'chat_completions',
-            'default_model':next(iter(HERMES_EFFORTS)),
+            'default_model':selected if selected in efforts else next(iter(efforts)),
             'models':{m:dict(name='Dot '+m, supports_tools=True,
-                             reasoning_efforts=[v for v in levels if v!='ultra'])
+                             reasoning_efforts=[v for v in levels if v not in ('ultra','persistent')])
                       for m,levels in efforts.items()}}
 
 
@@ -136,9 +139,15 @@ def edit(raw, path, record, models, remove=False):
     if name != 'continue' or legacy:
         require('version' not in doc and 'schema' not in doc)
     old = remove and 'catalog073' not in record and 'sol-6.2-high' in raw.decode()
+    # Rollback always uses the exact catalog installed, never today's discovery.
+    pairs = None
+    if 'pairs100' in record:
+        pairs = caps.sanitized(record['pairs100'])
+        models = caps.presets(pairs)
+    preset = caps.select_preset(models,record.get('model',MODEL))
     if old: models = [*models, 'sol-6.2-ultra','sol-6.2-max','sol-6.2-high']
     entry = entries(name, record['client'], record['port'], models, legacy,
-                    include_auto=record.get('include_auto',False), old=old)
+                    include_auto=record.get('include_auto',False), old=old, preset=preset)
     if not remove:
         record['created'] = []
         record['enabled'] = False
@@ -192,9 +201,9 @@ def edit(raw, path, record, models, remove=False):
         if name == 'hermes':
             # A pre-0.7.2 record owns only dot-local. Never adopt another entry.
             if not remove:
-                record['thinking'] = True
+                record['thinking'] = pairs is None or any(v in ('high','xhigh','max') for levels in pairs.values() for v in levels)
             if record.get('thinking') is True:
-                entry['dot-thinking'] = thinking(record['port'],entry[PROVIDER]['extra_headers'],old=old)
+                entry['dot-thinking'] = thinking(record['port'],entry[PROVIDER]['extra_headers'],old=old,pairs=pairs,preset=preset)
         if remove:
             for label,value in entry.items():
                 require(current.pop(label,None) == value)

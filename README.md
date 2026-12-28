@@ -1,6 +1,6 @@
 # Dot Sandbox
 
-**0.9.0.** [Trusted tasks](docs/autopilot/trusted.md) let you grant a working copy to a local MCP client, require a regression test and export the verified patch. This opt-in preview does not replace your existing connector.
+**0.10.0.** [Trusted plans](docs/autopilot/trusted.md) can run independent steps in parallel, verify the combined changes and export one patch. This opt-in preview does not replace your existing connector.
 
 [🐧 Install on Linux](#quick-install) · [🪟 Windows Preview](windows/README.md) · [🍎 macOS Preview](docs/darwin074.md) · [Requirements](#requirements)
 
@@ -8,7 +8,7 @@
 
 Connect Hermes, OpenCode or Cline to Dot. Or give Dot a copy of selected files, run your tests and decide which changes to keep.
 
-[Get started](docs/start.md) · [Install with AI](#install-with-chatgpt-or-claude) · [Usage limits](#does-it-consume-usage-limits) · [Download 0.9.0](https://github.com/persik-77/dot-sandbox/releases/tag/v0.9.0)
+[Get started](docs/start.md) · [Install with AI](#install-with-chatgpt-or-claude) · [Usage limits](#does-it-consume-usage-limits) · [Download 0.10.0](https://github.com/persik-77/dot-sandbox/releases/tag/v0.10.0)
 
 > **No visible Codex/Work usage in our Dot subagent workflows.** [What we observed](#does-it-consume-usage-limits)
 
@@ -208,7 +208,7 @@ Without terminal access, guide me one step at a time.
 
 ## Requirements
 
-| Platform | What works in 0.9.0 | Where to start |
+| Platform | What works in 0.10.0 | Where to start |
 | --- | --- | --- |
 | **Linux** | Main platform. Managed Provider on amd64; Docker Sandbox on amd64 and arm64. Linux isolation is required for Native MCP workers and MP4 decoding. | [Linux setup](#quick-install) |
 | **Windows** | Provider preview: setup and profile checks. Full Windows 11 support is not certified. | [Windows port notes](windows/README.md), [Linux VM for Sandbox, Autopilot, MCP and MP4](docs/vm-hosts.md), or a Linux VPS |
@@ -248,15 +248,15 @@ In a reviewed **full checkout** use `./dot-sandbox --version` and `./dot-sandbox
 
 *Check the Linux setup, then spot why one running task shows up as two.* [Animated walkthrough · 25s · 1080p MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/quick-install.mp4)
 
-**Linux terminal, as your regular user.** Run this in a fresh directory, not in ChatGPT. On a VPS, use SSH. This downloads the complete 0.9.0 source; it does not install dependencies or start services.
+**Linux terminal, as your regular user.** Run this in a fresh directory, not in ChatGPT. On a VPS, use SSH. This downloads the complete 0.10.0 source; it does not install dependencies or start services.
 
 ```sh
-git clone --branch v0.9.0 --depth 1 https://github.com/persik-77/dot-sandbox.git
+git clone --branch v0.10.0 --depth 1 https://github.com/persik-77/dot-sandbox.git
 cd dot-sandbox
 ./dot-sandbox --version
 ```
 
-Expect `Dot Sandbox 0.9.0`. Stay in this directory. Prefer a signed download? Use the [source archive instructions](#verify-the-source-archive) instead. Core updater ZIPs **do not contain Provider or Autopilot**.
+Expect `Dot Sandbox 0.10.0`. Stay in this directory. Prefer a signed download? Use the [source archive instructions](#verify-the-source-archive) instead. Core updater ZIPs **do not contain Provider or Autopilot**.
 
 **Next:** [Connect a coding agent](#set-up-dot-provider) · [Try the offline demo](#try-a-local-demo) · [Set up a queue](#set-up-autopilot)
 
@@ -286,7 +286,13 @@ Already built it? `sh ./dot-sandbox setup --check` checks the existing installat
 
 </details>
 
-## What's new in 0.9.0
+## What's new in 0.10.0
+
+[Trusted plans](docs/autopilot/trusted.md#plans-with-several-steps) can run up to four independent steps in parallel and join their changes into one verified patch. Set resource limits before approval. If a check fails, bounded recovery stops at the configured limit. Trusted mode is still opt-in and does not change your current connector.
+
+Use `./dot-sandbox autopilot progress PLAN_ID` to see the last verified step and what needs attention. On Linux and macOS, `provider stop` also supports cancelling a managed sign-in wait once the supervisor is registered.
+
+### Also available since 0.9.0
 
 Use [Trusted tasks](docs/autopilot/trusted.md) to work on several files in a disposable copy. Native MCP now handles clients that send protocol metadata on each request. When switching an existing tunnel, refresh the connector’s tools before starting a new chat. See the [changelog](CHANGELOG.md) for recovery and platform support.
 
@@ -405,7 +411,7 @@ Ask for a short reply, then ask a follow-up in the same conversation. This start
 In a disposable project, use the absolute path to the launcher in your extracted copy:
 
 ```sh
-/path/to/dot-sandbox-v0.9.0/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
+/path/to/dot-sandbox-v0.10.0/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
 ```
 
 If the JSON client produces no stdout for 300 seconds, the launcher stops it and exits 124. On Linux with `/usr/bin/setpriv`, the client also stops if the wrapper dies. This does not cancel a request already submitted to Dot. Check the original session before taking further action.
@@ -598,7 +604,7 @@ Use [the runnable offline example](docs/autopilot/project061.md) to queue a Git 
 
 ### Experimental single-file repair
 
-Version 0.9.0 includes a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
+Version 0.10.0 includes a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
 
 ### Try a local task
 
@@ -630,13 +636,13 @@ In a separate experiment, four Dot sessions produced 24 start files. That confir
 
 **What can Dot see?** With Provider, client instructions, history and tool output can reach Dot. With Sandbox, review the selected files before sharing. Leave out credentials, private data and unrelated code. Check the patch and test logs before applying changes.
 
-Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.9.0) for independent verification. Review [which files to share](docs/security071.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
+Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.10.0) for independent verification. Review [which files to share](docs/security071.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
 
 ### Verify the source archive
 
 ### Signing key change for 0.8.0
 
-0.9.0 uses the same signing key as 0.8.0. The release key changed in 0.8.0. **Stop before updating** if you cannot authenticate the new fingerprint independently. This is a manual trust change, not a transition signed by the old key. Keep your previous key and installation for rollback. The SHA-256 of the exact new `public.pem` file is:
+The release key changed in 0.8.0. **Stop before updating** if you cannot authenticate the new fingerprint independently. This is a manual trust change, not a transition signed by the old key. Keep your previous key and installation for rollback. The SHA-256 of the exact new `public.pem` file is:
 
 `12196ff6163ec6686a2cee559e7ee0ede90fb42a71b34b003bb8893ca92b6af4`
 
@@ -662,19 +668,19 @@ To go back, run `dot-sandbox rollback --apply` and check the version again. The 
 <details>
 <summary>Show instructions</summary>
 
-In a new directory, place `dot-sandbox-v0.9.0-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
+In a new directory, place `dot-sandbox-v0.10.0-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
 
 ```sh
 set -eu
 openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
-grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.9\.0-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
-test ! -e dot-sandbox-v0.9.0 && test ! -L dot-sandbox-v0.9.0 || exit 1
-tar -xzf dot-sandbox-v0.9.0-source.tar.gz
-cd dot-sandbox-v0.9.0
+grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.10\.0-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
+test ! -e dot-sandbox-v0.10.0 && test ! -L dot-sandbox-v0.10.0 || exit 1
+tar -xzf dot-sandbox-v0.10.0-source.tar.gz
+cd dot-sandbox-v0.10.0
 sh ./dot-sandbox --version
 ```
 
-Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.9.0`. Keep this terminal in the `dot-sandbox-v0.9.0` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
+Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.10.0`. Keep this terminal in the `dot-sandbox-v0.10.0` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
 
 </details>
 

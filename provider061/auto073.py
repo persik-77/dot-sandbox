@@ -3,9 +3,10 @@ import hashlib
 import re
 
 from core070_inputs import InputError
+from capabilities import BASE
 
 
-MODEL = 'gpt-6.2-astra'
+MODEL = BASE
 # Match whole phrases only. Never normalize lookalikes, control characters,
 # multiple parts, punctuation runs or extra instructions into a greeting.
 _GREETINGS = {'ку','hi','hello','hey','привет','здравствуйте','добрый день','доброе утро','добрый вечер'}
@@ -129,11 +130,27 @@ def quick(b):
     return slim if standalone(slim) else b
 
 
+def requested_effort(b):
+    """Resolve spellings, not defaults. An explicit level cannot mask another field."""
+    nested = b.get('reasoning')
+    def reject(message):
+        raise InputError(message,400,'invalid_reasoning_effort','reasoning_effort')
+    if nested is not None and (not isinstance(nested,dict) or nested.keys() != {'effort'}):
+        reject('expected reasoning object with effort only')
+    levels = []
+    for fields, key in ((b,'reasoning_effort'), (nested or {},'effort')):
+        if key in fields:
+            value = fields[key]
+            if value is not None and (not isinstance(value,str) or not value):
+                reject('use a concrete level or omit the effort for a named preset')
+            levels.append(value.lower() if value is not None else None)
+    if len(set(levels)) > 1:
+        reject('conflicting reasoning efforts; supply just one field')
+    return levels[0] if levels else None
+
+
 def select(b, direct, title):
-    nested = b.get('reasoning',{})
-    if (not isinstance(nested,dict) or not nested.keys() <= {'effort'} or
-            any(not isinstance(v,str) or v.lower()!='auto'
-                for v in (b.get('reasoning_effort','auto'),nested.get('effort','auto')))):
+    if requested_effort(b) not in (None,'auto','default'):
         raise InputError('use a manual model for concrete effort',400,'invalid_reasoning_effort','reasoning_effort')
     if title:
         return MODEL,'high'

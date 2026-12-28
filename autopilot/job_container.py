@@ -5,7 +5,9 @@ from pathlib import Path
 import re
 import resource
 import subprocess as sp
+import sys
 import tempfile
+import threading
 import time
 
 import core
@@ -46,6 +48,19 @@ MAX_BYTES = 4 * 1024 * 1024
 _LABEL = 'dot.trusted.job'
 LIMITS = dict(memory_bytes=512 * 1024 * 1024, cpus=1, processes=128, tmp_bytes=128 * 1024 * 1024,
               output_bytes=MAX_BYTES, network='none')
+_GIB = 1024 ** 3
+# Small is the 0.9.0 default. Large is also the ceiling of every custom value.
+RESOURCES = {
+    'small': dict(cpus=1, memory_bytes=_GIB // 2, processes=128, tmp_bytes=_GIB // 8, output_bytes=MAX_BYTES,
+                  files=256, source_bytes=MAX_BYTES, timeout_s=300, checks=64, edits=512),
+    'medium': dict(cpus=2, memory_bytes=2 * _GIB, processes=256, tmp_bytes=_GIB // 2, output_bytes=MAX_BYTES,
+                   files=256, source_bytes=MAX_BYTES, timeout_s=900, checks=128, edits=1024),
+    'large': dict(cpus=4, memory_bytes=8 * _GIB, processes=512, tmp_bytes=2 * _GIB, output_bytes=MAX_BYTES,
+                  files=256, source_bytes=MAX_BYTES, timeout_s=1800, checks=256, edits=2048),
+}
+_LEAST = dict(cpus=1, memory_bytes=_GIB // 16, processes=16, tmp_bytes=1024 * 1024, output_bytes=1024, files=1,
+              source_bytes=1, timeout_s=1, checks=1, edits=1)
+MAX_PARALLEL = 4
 
 # Runs inside the container before any project code. It checks effective kernel state, not Docker flags.
 _PROBE = '''
@@ -56,8 +71,8 @@ cgroup=P('/sys/fs/cgroup')
 quota,period=(cgroup/'cpu.max').read_text().split()
 ok=(os.getuid()==os.getgid()==65532 and os.listdir('/sys/class/net')==['lo'] and int(status['CapEff'],16)==0
     and int(status['CapBnd'],16)==0 and status['NoNewPrivs']=='1' and status['Seccomp']=='2'
-    and (cgroup/'memory.max').read_text()=='536870912\\n' and (cgroup/'memory.swap.max').read_text()=='0\\n'
-    and (cgroup/'pids.max').read_text()=='128\\n' and int(quota)==int(period)
+    and (cgroup/'memory.max').read_text()==sys.argv[1]+'\\n' and (cgroup/'memory.swap.max').read_text()=='0\\n'
+    and (cgroup/'pids.max').read_text()==sys.argv[2]+'\\n' and int(quota)==int(sys.argv[3])*int(period)
     and not any(P(p).exists() for p in ('/var/run/docker.sock','/run/docker.sock')))
 for path in ('/workspace/x','/x','/usr/x'):
     try: P(path).write_text('x'); ok=False
@@ -106,6 +121,36 @@ def require(value):
         raise ValueError('Unsafe or unavailable project operation')
 
 
+def expand(value):
+    """Return the finite limits of a named profile, or of a custom one based on small."""
+    if type(value) is str:
+        require(value in RESOURCES)
+        return dict(profile=value, **RESOURCES[value])
+    require(type(value) is dict and value and value.keys() <= _LEAST.keys())
+    for key, number in value.items():
+        require(type(number) is int and _LEAST[key] <= number <= RESOURCES['large'][key])
+    result = dict(RESOURCES['small'], **value)
+    # Temporary files live in memory, so they must fit in it.
+    require(result['tmp_bytes'] <= result['memory_bytes'])
+    return dict(profile='custom', **result)
+
+
+def limits(plan):
+    """Effective limits of one worker. A plan without a profile keeps the 0.9.0 limits."""
+    return dict(plan.get('resources') or expand('small'), swap_bytes=0, network='none')
+
+
+def capacity(plan, deadline=None):
+    """The host must fit every worker that the plan may run at once."""
+    workers = plan.get('operator', {}).get('parallel', 1)
+    if 'resources' not in plan and workers == 1:
+        return
+    info = json.loads(sp.check_output(['docker', 'info', '--format', '{{json .}}'], env=_ENV,
+                                      stderr=sp.DEVNULL, timeout=time_left(deadline)))
+    need = limits(plan)
+    require(info['NCPU'] >= workers * need['cpus'] and info['MemTotal'] >= workers * need['memory_bytes'])
+
+
 def time_left(deadline):
     if deadline is None:
         return 5
@@ -135,8 +180,14 @@ def materialize(root, tree):
             p.chmod(0o755)
 
 
-def _limit():
-    resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_BYTES + 1, MAX_BYTES + 1))
+_CAPPED = 'import os,resource as r,sys; n=int(sys.argv[1]); r.setrlimit(r.RLIMIT_FSIZE,(n,n)); os.execvp(sys.argv[2],sys.argv[2:])'
+
+
+def _capped(args, size):
+    """Bound the output file. preexec_fn is unsafe with threads, so parallel steps use a small wrapper."""
+    if threading.current_thread() is threading.main_thread():
+        return dict(args=args, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (size + 1, size + 1)))
+    return dict(args=[sys.executable, '-ISB', '-c', _CAPPED, str(size + 1), *args])
 
 
 def inspect_host(deadline=None):
@@ -150,17 +201,17 @@ def inspect_host(deadline=None):
 def _attest(cid, plan, source):
     item, = json.loads(sp.check_output(['docker', 'inspect', '--type=container', cid], env=_ENV,
                                        stderr=sp.DEVNULL, timeout=5))
-    host = item['HostConfig']
+    host, limit = item['HostConfig'], limits(plan)
     mount, = item['Mounts']
     require(item['Id'] == cid and item['Image'] == plan['image'] and item['State']['Status'] == 'created'
             and item['Config']['User'] == '65532:65532' and not host['Privileged']
             and host['ReadonlyRootfs'] and host['NetworkMode'] == 'none' and host['IpcMode'] == 'private'
             and host['PidMode'] != 'host' and host['CapDrop'] == ['ALL'] and not host['CapAdd']
-            and host['SecurityOpt'] == ['no-new-privileges'] and host['PidsLimit'] == LIMITS['processes']
-            and host['Memory'] == host['MemorySwap'] == LIMITS['memory_bytes']
-            and host['NanoCpus'] == LIMITS['cpus'] * 10**9 and host['LogConfig']['Type'] == 'none'
+            and host['SecurityOpt'] == ['no-new-privileges'] and host['PidsLimit'] == limit['processes']
+            and host['Memory'] == host['MemorySwap'] == limit['memory_bytes']
+            and host['NanoCpus'] == limit['cpus'] * 10**9 and host['LogConfig']['Type'] == 'none'
             and not host.get('Binds') and not host.get('Devices') and list(host['Tmpfs']) == ['/tmp']
-            and 'size=128m' in host['Tmpfs']['/tmp'].split(',')
+            and f"size={limit['tmp_bytes']}" in host['Tmpfs']['/tmp'].split(',')
             and mount['Type'] == 'bind' and not mount['RW']
             and (mount['Source'], mount['Destination']) == (str(source), '/workspace'))
 
@@ -191,10 +242,13 @@ def reachable():
         return False
 
 
-def probe(image, deadline, guard, tid):
+def probe(image, deadline, guard, tid, plan=None):
     """Refuse unless a real container shows the isolation and limits that Trusted relies on."""
-    require(run(dict(image=image, prepare=[], build=[]), (('probe.txt', b'probe\n', False),), deadline,
-                check=dict(argv=['python', '-ISB', '-c', _PROBE], stdout='isolated\n'), guard=guard, tid=tid))
+    given = {k: v for k, v in (plan or {}).items() if k == 'resources'}
+    limit = limits(given)
+    argv = ['python', '-ISB', '-c', _PROBE, *(str(limit[k]) for k in ('memory_bytes', 'processes', 'cpus'))]
+    require(run(dict(given, image=image, prepare=[], build=[]), (('probe.txt', b'probe\n', False),), deadline,
+                check=dict(argv=argv, stdout='isolated\n'), guard=guard, tid=tid))
 
 
 def _guarded(args, plan, source, data, output, deadline, guard, tid, detail):
@@ -208,8 +262,8 @@ def _guarded(args, plan, source, data, output, deadline, guard, tid, detail):
             stdin.write(data)
             stdin.seek(0)
             guard()
-            with sp.Popen(['docker', 'start', '-ai', cid], env=_ENV, stdin=stdin, stdout=output,
-                          stderr=sp.DEVNULL, preexec_fn=_limit) as proc:
+            with sp.Popen(**_capped(['docker', 'start', '-ai', cid], limits(plan)['output_bytes']), env=_ENV,
+                          stdin=stdin, stdout=output, stderr=sp.DEVNULL) as proc:
                 try:
                     while True:
                         guard()
@@ -231,7 +285,7 @@ def _guarded(args, plan, source, data, output, deadline, guard, tid, detail):
 
 def run(plan, tree, deadline, *, request=None, check=None, guard=None, tid=None, detail=None):
     """Return edited files or a check result. detail receives raw output and test counts."""
-    editing = request is not None
+    editing, limit = request is not None, limits(plan)
     detail = {} if detail is None else detail
     if check is None:
         require(editing)
@@ -249,16 +303,18 @@ def run(plan, tree, deadline, *, request=None, check=None, guard=None, tid=None,
         require(remaining > 0)
         args = ['--pull=never', '-i', '--network=none', '--ipc=private', '--read-only', '--cap-drop=ALL',
                 '--security-opt=no-new-privileges', '--user=65532:65532', '--log-driver=none',
-                '--memory=512m', '--memory-swap=512m', '--pids-limit=128', '--cpus=1',
-                '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=128m', '--workdir=/workspace',
+                f"--memory={limit['memory_bytes']}", f"--memory-swap={limit['memory_bytes']}",
+                f"--pids-limit={limit['processes']}", f"--cpus={limit['cpus']}",
+                f"--tmpfs=/tmp:rw,noexec,nosuid,nodev,size={limit['tmp_bytes']}", '--workdir=/workspace',
                 '--mount', f'type=bind,src={source},dst=/workspace,readonly',
                 '--env=HOME=/tmp', '--env=PYTHONDONTWRITEBYTECODE=1', '--entrypoint=/usr/bin/timeout',
                 plan['image'], '-k', '1', str(math.ceil(remaining)), 'python', '-ISB', '-c', _BOOT]
         data = json.dumps(job).encode()
         try:
             if guard is None:
-                status = sp.run(['docker', 'run', '--rm', '--cidfile', str(cid), *args], env=_ENV, input=data,
-                                timeout=remaining, stdout=output, stderr=sp.DEVNULL, preexec_fn=_limit).returncode
+                status = sp.run(**_capped(['docker', 'run', '--rm', '--cidfile', str(cid), *args],
+                                          limit['output_bytes']), env=_ENV, input=data,
+                                timeout=remaining, stdout=output, stderr=sp.DEVNULL).returncode
             else:
                 status = _guarded(args, plan, source, data, output, deadline, guard, tid, detail)
         except BaseException:
@@ -268,7 +324,7 @@ def run(plan, tree, deadline, *, request=None, check=None, guard=None, tid=None,
                     sp.run(['docker', 'stop', '-t', '1', ident], env=_ENV, timeout=8,
                            stdout=sp.DEVNULL, stderr=sp.DEVNULL)
             raise
-        require(time.monotonic() <= deadline and output.tell() <= MAX_BYTES)
+        require(time.monotonic() <= deadline and output.tell() <= limit['output_bytes'])
         output.seek(0)
         data = output.read()
         if parse:
@@ -289,5 +345,5 @@ def run(plan, tree, deadline, *, request=None, check=None, guard=None, tid=None,
             return data == check['stdout'].encode()
         require(status == 0)
         result: dict = json.loads(data)
-        require(type(result) is dict and len(result) <= 256)
+        require(type(result) is dict and len(result) <= limit['files'])
         return {key: (text.encode(), mode) for key, (text, mode) in result.items()}

@@ -2,54 +2,57 @@
 from __future__ import annotations
 
 import json
+import os
+import secrets
 from pathlib import Path
 
+from provider061 import api071
+from provider061.clients071_profiles import entries, thinking
 from .win_os import atomic_write, ensure_private_dir
 
 CLIENTS = ("hermes", "opencode", "openclaw", "continue", "cline")
 
 
-def write_disposable(root, client, port, key_env="DOT_LOCAL_API_KEY"):
+def write_disposable(root, client, port, key_env="DOT_LOCAL_API_KEY", *, pairs=None, preset=None):
     if client not in CLIENTS:
         raise ValueError("unknown client")
+    # Offline setup has compatibility syntax only, never implied 6.3 access.
+    levels = api071.EFFORTS if pairs is None else api071.caps.sanitized(pairs)
+    models = api071.caps.presets(levels)
+    if preset is None:
+        preset = os.environ.get(api071.caps.PRESET_ENV, api071.caps.DEFAULT)
+    preset = api071.caps.select_preset(models, preset)
+    if key_env != "DOT_LOCAL_API_KEY":
+        raise ValueError("Unsupported credential reference")
+    namespace = client + '-' + secrets.token_hex(12)
     root = ensure_private_dir(root)
     base = f"http://127.0.0.1:{int(port)}/v1"
     if client == "hermes":
         path = root / "config.yaml"
-        text = (
-            "providers:\n"
-            "  dot-local:\n"
-            f"    base_url: {base}\n"
-            "    key_env: DOT_LOCAL_API_KEY\n"
-            "    model: astra-6.2-ultra\n"
-        )
-        atomic_write(path, text)
+        local = entries(client, namespace, port, models, preset=preset)
+        providers = {"dot-local": local}
+        if any(v in ("high", "xhigh", "max") for values in levels.values() for v in values):
+            providers["dot-thinking"] = thinking(port, local["extra_headers"], pairs=levels, preset=preset)
+        atomic_write(path, json.dumps({"providers": providers}, indent=2))
     elif client == "opencode":
         path = root / "opencode.json"
-        atomic_write(path, json.dumps({
-            "provider": {
-                "dot-local": {
-                    "npm": "@ai-sdk/openai-compatible",
-                    "options": {"baseURL": base, "apiKey": "{env:DOT_LOCAL_API_KEY}"},
-                    "models": {"astra-6.2-ultra": {}},
-                }
-            }
-        }, indent=2))
+        local = entries(client, namespace, port, models)
+        atomic_write(path, json.dumps({"provider": {"dot-local": local}}, indent=2))
     elif client == "openclaw":
         path = root / "openclaw.json"
-        atomic_write(path, json.dumps({
-            "models": {"providers": {"dot-local": {"baseUrl": base, "apiKey": "${DOT_LOCAL_API_KEY}"}}}
-        }, indent=2))
+        local = entries(client, namespace, port, models)
+        atomic_write(path, json.dumps({"models": {"providers": {"dot-local": local}}}, indent=2))
     elif client == "continue":
         path = root / "config.yaml"
-        atomic_write(path, f"schema: v1\nmodels:\n  - name: dot\n    provider: openai\n    apiBase: {base}\n    apiKey: ${{{{ secrets.DOT_LOCAL_API_KEY }}}}\n")
+        local = entries(client, namespace, port, models)
+        atomic_write(path, json.dumps({"schema": "v1", "models": local}, indent=2))
     else:
         path = root / "cline.json"
         atomic_write(path, json.dumps({
             "apiProvider": "openai",
             "openAiBaseUrl": base,
-            "openAiModelId": "astra-6.2-ultra",
-            "headers": {"X-Dot-Client": "cline-disposable", "X-Dot-Binding": "dot-auto"},
+            "openAiModelId": preset,
+            "headers": {"X-Dot-Client": namespace, "X-Dot-Binding": "dot-auto"},
         }, indent=2))
     return path
 

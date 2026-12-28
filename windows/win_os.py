@@ -37,6 +37,8 @@ TCP_TABLE_OWNER_PID_LISTENER = 3
 MIB_TCP_STATE_LISTEN = 2
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 TOKEN_QUERY = 0x0008
+TOKEN_ADJUST_DEFAULT = 0x0080
+TokenOwner = 4
 TokenUser = 1
 
 kernel32.CreateFileW.argtypes = [
@@ -139,6 +141,32 @@ def current_user_sid():
             kernel32.LocalFree(sid_str)
     finally:
         kernel32.CloseHandle(token)
+
+
+def own_new_files():
+    """Make files of this process belong to the user, as in a normal session.
+
+    An elevated process gives them to the Administrators group, and private_ok refuses that owner.
+    Only the default owner in this process token changes. Permissions and existing files do not.
+    """
+    advapi32.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.ConvertStringSidToSidW.restype = wintypes.BOOL
+    advapi32.SetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    advapi32.SetTokenInformation.restype = wintypes.BOOL
+    sid = ctypes.c_void_p()
+    if not advapi32.ConvertStringSidToSidW(current_user_sid(), ctypes.byref(sid)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    token = wintypes.HANDLE()
+    try:
+        if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), TOKEN_ADJUST_DEFAULT, ctypes.byref(token)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # TOKEN_OWNER is a single SID pointer.
+        if not advapi32.SetTokenInformation(token, TokenOwner, ctypes.byref(sid), ctypes.sizeof(sid)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        if token:
+            kernel32.CloseHandle(token)
+        kernel32.LocalFree(sid)
 
 
 def is_reparse(path):

@@ -59,8 +59,9 @@ def save_state(root, data):
 
 
 def cmd_version():
-    print(f"Dot Sandbox {BASE_VERSION} Windows port {PORT_VERSION}")
-    print(f"base {BASE_COMMIT}")
+    version = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="utf-8").strip()
+    print(f"Dot Sandbox {version} Windows port {PORT_VERSION}")
+    print(f"base {BASE_VERSION} {BASE_COMMIT}")
     return 0
 
 
@@ -407,6 +408,9 @@ def cmd_reinstall():
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if sys.platform == "win32":
+        from windows.win_os import own_new_files
+        own_new_files()
     if not argv or argv[0] in ("-h", "--help"):
         print("dot-sandbox [--version] preflight setup doctor provider clients sandbox autopilot autostart update uninstall watcher documents vision mcp demo reinstall vm")
         return 0

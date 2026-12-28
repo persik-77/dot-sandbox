@@ -175,8 +175,10 @@ def idle(home):
         os.close(fd)
 
 
-def stop(home, port):
+def stop(home, port, *, expected=None):
     item = record(home)
+    if expected is not None and item != expected:
+        raise Problem('Provider changed during stop. Inspect provider status.')
     if not item:
         if sys.platform == 'darwin':
             from darwin074.runtime import stop_foreground

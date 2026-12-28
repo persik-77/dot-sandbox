@@ -11,15 +11,15 @@ LEGACY=('setup','pair','serve','hermes','opencode','autopilot','doctor','remove'
 if __name__=='__main__' and (not sys.argv[1:] or sys.argv[1] not in LEGACY):
     # New management commands must work before the transport is installed.
     os.execv(sys.executable,[sys.executable,'-IB',str(Path(__file__).with_name('setup071.py')),*sys.argv[1:]])
-from api071 import private_key,CHAT_PATHS,AUTO_MODEL,AUTO_LABEL
+from api071 import private_key,CHAT_PATHS,AUTO_MODEL,AUTO_LABEL,PRESETS,caps,binding
 from clients071_profiles import thinking
 from aiohttp import web
 from transport import Accessible,Browser,Desktop
 import performance070 as perf
-from server import app,MODELS,EFFORTS
+from server import app,MODELS
 
 from ntboot import user_home as _user_home
-ROOT=Path(os.environ.get('DOT_HOME',_user_home()/'.local/share/dot061')).absolute()
+ROOT=(Path(os.environ['DOT_HOME']) if 'DOT_HOME' in os.environ else _user_home()/'.local/share/dot061').absolute()
 port=int(os.environ.get('DOT_PORT','18861'));url=f'http://127.0.0.1:{port}/v1'
 
 def atomic(file,value):
@@ -46,25 +46,34 @@ def hermes_args(args):
             else:model=args[i+1]
         elif item.startswith(('--model=', '-m=')):model=item.split('=',1)[1]
         elif item.startswith('--provider='):provider=item.split('=',1)[1]
-    if args[:1] == ['chat'] and provider in (None, 'custom:dot-local') and model in MODELS:
+    if args[:1] == ['chat'] and provider in (None, 'custom:dot-local') and model in PRESETS:
         args.extend(['--reasoning','none'])
     return args
 
-def setup():
+def setup(*,pairs=None,preset=None):
+    # Offline CLI setup generates compatibility syntax only. A host embedding
+    # setup may supply the owned listener's snapshot, never a client override.
+    levels=caps.COMPAT if pairs is None else caps.sanitized(pairs)
+    catalog=caps.presets(levels)
+    if preset is None:preset=os.environ.get(caps.PRESET_ENV,caps.DEFAULT)
+    try:preset=caps.select_preset(catalog,preset)
+    except ValueError as exc:raise SystemExit(str(exc)) from None
     key=ROOT/'key'
     if not key.exists():
         with key.open('x') as f:f.write(secrets.token_hex(32))
     private_key(key)
-    names={m:m.split('-')[0].title()+' 6.2 '+m.split('-')[-1].title().replace('Xhigh','XHigh') for m in MODELS}
-    names[AUTO_MODEL]=AUTO_LABEL
-    config={'name':'Dot','base_url':url,'key_env':'DOT_LOCAL_API_KEY','extra_headers':{'X-Dot-Binding':'${DOT_CHAT_BINDING}'},'transport':'chat_completions','default_model':next(iter(names)),'models':{k:{'name':v,'supports_tools':True} for k,v in names.items()}}
-    oc={'$schema':'https://opencode.ai/config.json','enabled_providers':['dot-local'],'provider':{'dot-local':{'npm':'@ai-sdk/openai-compatible','name':'Dot','options':{'headers':{'X-Dot-Binding':'{env:DOT_CHAT_BINDING}'},'baseURL':url,'apiKey':'{env:DOT_LOCAL_API_KEY}'},'models':{k:{'name':v} for k,v in names.items()}}},'model':'dot-local/'+next(iter(names))}
+    names={m:f'Dot {base} {level}' for m,(base,level) in catalog.items()}
+    if caps.auto_available(levels):names[AUTO_MODEL]=AUTO_LABEL
+    config={'name':'Dot','base_url':url,'key_env':'DOT_LOCAL_API_KEY','extra_headers':{'X-Dot-Binding':'${DOT_CHAT_BINDING}'},'transport':'chat_completions','default_model':preset,'models':{k:{'name':v,'supports_tools':True} for k,v in names.items()}}
+    oc={'$schema':'https://opencode.ai/config.json','enabled_providers':['dot-local'],'provider':{'dot-local':{'npm':'@ai-sdk/openai-compatible','name':'Dot','options':{'headers':{'X-Dot-Binding':'{env:DOT_CHAT_BINDING}'},'baseURL':url,'apiKey':'{env:DOT_LOCAL_API_KEY}'},'models':{k:{'name':v} for k,v in names.items()}}},'model':'dot-local/'+preset}
     from ntboot import private_dir
     home=private_dir(ROOT/'hermes')
     if os.name!='nt' and (home.is_symlink() or home.stat().st_uid!=os.getuid() or home.stat().st_mode&0o077):raise SystemExit('private Hermes directory required')
-    providers={'dot-local':config,'dot-thinking':thinking(port,config['extra_headers'])}
-    atomic(home/'config.yaml',json.dumps({'providers':providers,'model':{'provider':'custom:dot-local','default':next(iter(names))}},indent=2))
-    atomic(ROOT/'opencode.json',json.dumps(oc,indent=2));print('Dot Local',url,ROOT,flush=True)
+    providers={'dot-local':config}
+    if any(v in ('high','xhigh','max') for values in levels.values() for v in values):
+        providers['dot-thinking']=thinking(port,config['extra_headers'],pairs=levels,preset=preset)
+    atomic(home/'config.yaml',json.dumps({'providers':providers,'model':{'provider':'custom:dot-local','default':preset}},indent=2))
+    atomic(ROOT/'opencode.json',json.dumps(oc,indent=2))
 
 def instrument(api,driver):
     # Append after the server's authentication middleware. Never create a
@@ -111,14 +120,15 @@ def doctor(key, *, verify_peer=False):
         timings=data.get('last_ms')
         result['last_ms']={k:number(timings.get(k)) for k in perf.STAGES} if isinstance(timings,dict) else {}
         profiles=data.get('profiles')
-        result['profiles']=[m for m in MODELS if isinstance(profiles,list) and m in profiles]
+        result['profiles']=[m for m in PRESETS if isinstance(profiles,list) and m in profiles]
         result['confirmed_profiles']=perf.UNKNOWN
         core=data.get('core')
         if isinstance(core,dict):
             requested=core.get('requested_profiles')
             if isinstance(requested,dict):
-                result['requested_profiles']={model:[v for v in levels if v in requested[model]]
-                    for model,levels in EFFORTS.items() if isinstance(requested.get(model),list)}
+                result['requested_profiles']=caps.sanitized(requested)
+            state=core.get('discovery')
+            result['discovery']=state if state in ('DISCOVERED','TEMPORARY') else 'UNVERIFIED'
             result['reconciliation_required']=core.get('reconciliation_required') is True
             if result['reconciliation_required']:result['ready']=False
         error=data.get('last_error')
@@ -129,11 +139,12 @@ def doctor(key, *, verify_peer=False):
     finally:client.close()
     return result
 
-async def start(driver, *, media_route=None):
+async def start(driver, *, media_route=None, capability_source=None):
     grant=os.environ.pop('DOT_AUTO_DESCRIPTION_SHA256',None)
     if isinstance(driver,Browser):await driver.start(ROOT)
     perf.bind_state(driver,ROOT)
-    api=app(ROOT,private_key(ROOT/'key'),driver,media_route=media_route,description_grant=grant)
+    api=app(ROOT,private_key(ROOT/'key'),driver,media_route=media_route,description_grant=grant,
+            capability_source=capability_source)
     instrument(api,driver)
     if isinstance(driver,Accessible):
         await driver.warm()
@@ -188,20 +199,31 @@ def main(cmd,*args):
     else:
         guard=os.open(ROOT,os.O_DIRECTORY|os.O_RDONLY)
     if cmd=='setup':
-        fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        if marker.exists() and marker.read_text()!='dot061':raise SystemExit('not our directory')
-        if not marker.exists() and any(p for p in ROOT.iterdir() if os.name!='nt' or p.name!='provider.lock'):raise SystemExit('choose empty DOT_HOME')
-        atomic(marker,'dot061');setup();return
+        try:
+            fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            installed=marker.exists()
+            if installed and marker.read_text()!='dot061':raise SystemExit('not our directory')
+            if not installed and any(p for p in ROOT.iterdir() if os.name!='nt' or p.name!='provider.lock'):raise SystemExit('choose empty DOT_HOME')
+            # prepare() treats owner as proof of completed initialization.
+            setup()
+            if not installed:atomic(marker,'dot061')
+            print('Dot Local',url,ROOT,flush=True)
+        finally:
+            os.close(guard)
+        return
     if not marker.exists() or marker.read_text()!='dot061':raise SystemExit('run setup first')
     if cmd=='autopilot':
         from repair_task import main as repair
         return repair(ROOT,port,args)
     if cmd in ('hermes','opencode'):
-        os.environ.setdefault('DOT_CHAT_BINDING',secrets.token_hex(16))
+        # A launcher process can host many chats. Only a client/operator
+        # with an explicit one-chat ID can opt into stored continuation.
+        conversation=os.environ.setdefault('DOT_CHAT_BINDING',AUTO_MODEL)
+        binding({'X-Dot-Binding':conversation})
         os.environ['DOT_LOCAL_API_KEY']=private_key(ROOT/'key')
         if cmd=='hermes':
             os.environ['HERMES_HOME']=str(ROOT/'hermes')
-            if sys.platform=='darwin':args=tuple(hermes_args(args))
+            args=tuple(hermes_args(args))
         else:
             os.environ['OPENCODE_CONFIG']=str(ROOT/'opencode.json')
             from oc_tail import json_run,run
@@ -218,7 +240,18 @@ def main(cmd,*args):
     fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
     if cmd=='remove':
         backup=ROOT.with_name(ROOT.name+'.disabled-'+secrets.token_hex(4));ROOT.rename(backup);print('Retained private data at',backup);return
-    if cmd=='pair':atomic(ROOT/'display',Desktop('').locate());return
+    if cmd=='pair' or cmd=='serve' and args in (('--desktop',),('--accessible',)):
+        # No fallback from Browser. Require fresh explicit consent for both
+        # pairing and serving on this particular isolated display/profile.
+        display=os.environ.get('DISPLAY','')
+        if (not sys.platform.startswith('linux') or not __import__('re').fullmatch(r':[0-9]+(?:\.0)?',display)
+                or os.environ.get('DOT_LEGACY_DEDICATED_DISPLAY')!=display or (ROOT/'browser-target071').exists()):
+            raise SystemExit('Legacy clipboard disabled: use Browser or a separate dedicated X11 profile and explicit display consent')
+        if cmd=='pair':
+            atomic(ROOT/'display',Desktop('').locate())
+            atomic(ROOT/'legacy-display',display)
+            return
+        if (ROOT/'legacy-display').read_text()!=display:raise SystemExit('Wrong dedicated display')
     if cmd!='serve':raise SystemExit('setup | pair | serve [--desktop] | doctor | hermes | opencode | remove; stop with Ctrl+C')
     if args==('--accessible',):
         driver=Accessible((ROOT/'display').read_text())
@@ -241,6 +274,10 @@ def main(cmd,*args):
             while os.getppid()==int(supervisor):time.sleep(.25)
             os.kill(os.getpid(),signal.SIGTERM)
         threading.Thread(target=watch_parent,daemon=True).start()
+    if sys.platform=='darwin':
+        # Before sign-in aiohttp has no handler yet, and a plain exit would leave Chrome running.
+        import signal
+        signal.signal(signal.SIGTERM,signal.default_int_handler)
     from contextlib import nullcontext
     if sys.platform=='darwin':
         from darwin074.runtime import ownership

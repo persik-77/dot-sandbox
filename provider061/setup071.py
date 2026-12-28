@@ -26,7 +26,7 @@ if __name__ == '__main__':
 from provider061 import api071, boot071, clients071_profiles, display071, setup071_runtime as runtime
 
 CLIENTS = ('connect', 'disconnect', 'rotate-key')
-DEFAULT = 'astra-6.2-ultra'
+DEFAULT = api071.caps.DEFAULT
 AGENTS = tuple('--' + name for name in clients071_profiles.NAMES)
 YAML = 'PyYAML==6.0.3'
 VIEW_CRYPTO = 'cryptography==46.0.7'
@@ -34,7 +34,7 @@ VIEW_CRYPTO = 'cryptography==46.0.7'
 
 def settings():
     from ntboot import user_home
-    home = Path(os.environ.get('DOT_HOME', user_home()/'.local/share/dot061'))
+    home = Path(os.environ['DOT_HOME']) if 'DOT_HOME' in os.environ else user_home()/'.local/share/dot061'
     value = os.environ.get('DOT_PORT', '18861')
     if sys.platform == 'darwin':
         from darwin074.paths import canonical
@@ -212,12 +212,16 @@ def dependencies(python):
                       stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=15).returncode
 
 
-def registry():
-    return api071.MODELS, api071.EFFORTS
+def registry(health_data=None):
+    if health_data is None:
+        return api071.MODELS, api071.EFFORTS
+    core_data = health_data.get('core', {})
+    efforts = api071.caps.sanitized(core_data.get('requested_profiles'))
+    return api071.caps.presets(efforts), efforts
 
 
 def profiles(models, efforts):
-    print('Configured models and reasoning (not execution attestations):')
+    print('Request pairs, not execution attestations. Unconfirmed runtime: UNVERIFIED.')
     for name, levels in efforts.items():
         print(' ', name, ', '.join(levels))
     for name, (model, level) in models.items():
@@ -317,8 +321,8 @@ def prepare(home, port):
 def last(home):
     try:
         test = json.loads(private_bytes(home/'test071.json', 1024))
-        if test['outcome'] in ('passed', 'failed', 'uncertain') and test['profile'] == DEFAULT:
-            return f"{DEFAULT} {test['outcome']} at {int(test['at'])} UTC epoch"
+        if test['outcome'] in ('passed', 'failed', 'uncertain') and test['profile'] in api071.PRESETS:
+            return f"{test['profile']} {test['outcome']} at {int(test['at'])} UTC epoch"
     except FileNotFoundError:
         pass
     return 'unknown'
@@ -340,8 +344,12 @@ def doctor(home, port):
         if runtime.owner(home, port):
             try:
                 data = request(home, port)
-                report = api071.public_health(data, perf, api071.MODELS)
+                models, levels = registry(data)
+                report = api071.public_health(data, perf, models)
+                report['requested_profiles'] = levels
                 core_state = data.get('core', {})
+                state = core_state.get('discovery')
+                report['discovery'] = state if state in ('DISCOVERED','TEMPORARY') else 'UNVERIFIED'
                 report['server'] = data.get('server') is True
                 report['reconciliation_required'] = core_state.get('reconciliation_required') is not False
                 report['ready'] = (all(report.get(k) is True for k in ('server','ready','browser','authorized'))
@@ -408,6 +416,7 @@ def run(argv):
         print('provider up [--autostart] [agents] | status | key | models | test | doctor | connect [agents] | '
               'disconnect [agents] | rotate-key | restart | stop | logs | login [--ssh] | autostart on|off | remove\n'
               'Agents: --hermes --opencode --openclaw --continue; connect/disconnect --cline guides a separate IDE profile.\n'
+              'Use DOT_PROVIDER_PRESET for a specific advertised preset on up, test or connect.\n'
               'Legacy: setup | pair | serve [--desktop | --accessible] | hermes | opencode | autopilot')
         return 0 if argv else 2
     cmd, *args = argv
@@ -427,7 +436,15 @@ def run(argv):
     if os.environ.get('DOT_PROVIDER_TEST') == '1' and cmd in ('up', 'login', 'restart', 'test'):
         raise Problem('Test page injection cannot replace ChatGPT sign-in.')
     if cmd == 'models':
-        profiles(*registry())
+        if home.is_dir() and runtime.owner(home, port):
+            data = request(home, port)
+            models, levels = registry(data)
+            if not levels:
+                raise Problem('No model capabilities verified by this listener. Inspect provider doctor.')
+            profiles(models, levels)
+        else:
+            print('Offline compatibility syntax only. Check the authenticated catalog before use.')
+            profiles(*registry())
         return 0
     if cmd == 'status':
         return status(home, port)
@@ -468,7 +485,25 @@ def run(argv):
         return clients(argv)
     if cmd in ('stop', 'remove'):
         retained = home
-        with core.locked(home/'lifecycle.lock', wait=False):
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(core.locked(home/'lifecycle.lock', wait=False))
+            except BlockingIOError:
+                # Only a pending launch may be cancelled concurrently. Do not
+                # alter autostart, remove data or stop a replacement generation.
+                if cmd != 'stop' or os.name == 'nt':
+                    raise Problem('Another Provider operation is active.') from None
+                instance = runtime.record(home)
+                if instance:
+                    try:
+                        with core.locked(home/'launch071.lock', wait=False):
+                            pass
+                    except BlockingIOError:
+                        runtime.stop(home, port, expected=instance)
+                        print('Stopped. Data retained:', retained)
+                        return 0
+                raise Problem('Provider is busy. Retry stop or cancel sign-in with Ctrl+C.') from None
             if cmd == 'remove':
                 if not interactive():
                     raise Problem('Removal requires an interactive owner terminal.')
@@ -499,24 +534,29 @@ def run(argv):
             elif cmd in ('login', 'restart') and runtime.owner(home, port):
                 raise Problem('Stop the foreground serve before restarting or signing in.')
             if not runtime.owner(home, port):
-                runtime.launch(home, port, python, ssh='--ssh' in args)
-    health(home, port)
+                with core.locked(home/'launch071.lock', wait=False):
+                    runtime.launch(home, port, python, ssh='--ssh' in args)
+    data = health(home, port)
     print('Local API and authorization checked.')
     if cmd in ('login', 'restart'):
         return 0
-    models, efforts = registry()
-    if DEFAULT not in models:
-        raise Problem('Live profile is absent from the Provider registry.')
+    models, efforts = registry(data)
+    try:
+        selected = api071.caps.select_preset(models,os.environ.get(api071.caps.PRESET_ENV,DEFAULT))
+    except ValueError as exc:
+        raise Problem(str(exc)) from None
     if cmd == 'up':
-        consent('Send one anonymous code challenge to Dot in this dedicated chat?')
-        health(home, port)
+        consent(f'Send one anonymous code challenge to Dot with {selected} in this dedicated chat?')
+        models, efforts = registry(health(home, port))
     with core.locked(home/'test071.lock', wait=False):
         if 'uncertain' in last(home):
             if not interactive():
                 raise Problem('Uncertain previous delivery. Inspect Dot and use an interactive terminal.')
             consent('Previous challenge delivery uncertain. Inspect Dot first. Authorize a NEW challenge?')
-            health(home, port)
-        live(home, port, DEFAULT)
+            models, efforts = registry(health(home, port))
+        if selected not in models:
+            raise Problem('Selected preset no longer available. Inspect provider models; nothing sent.')
+        live(home, port, selected)
     if cmd == 'up':
         with core.locked(home/'lifecycle.lock', wait=False):
             mode = autostart(home, port, python, True if '--autostart' in args else None)
@@ -526,7 +566,7 @@ def run(argv):
         profiles(models, efforts)
         print('Service      ', 'background' if runtime.record(home) else 'foreground',
               mode)
-    print('Live test    ', DEFAULT, 'challenge matched; requested profile, underlying model not independently confirmed.')
+    print('Live test    ', selected, 'challenge matched; requested profile, underlying model not independently confirmed.')
     if cmd == 'up':
         return clients(['connect', *(arg for arg in args if arg != '--autostart')])
     return 0

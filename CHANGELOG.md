@@ -4,6 +4,20 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.10.0 (candidate, not published)
+
+- Native project review and Core now honor an explicit `DOT_HOME` even for an isolated worker with no home-directory lookup. Relative paths remain invalid.
+
+- On Linux and macOS, `provider stop` can request cancellation while a managed Provider is waiting for sign-in. An unrelated busy operation or a changed supervisor is never stopped by this path.
+
+- Trusted plans (Preview, off by default) can run up to four independent steps at once (`parallel`), join them into one checked patch (`integrate`) and continue offline steps after a crash (`recover`). Each setting is part of the approval. See [Plans](docs/autopilot/trusted.md#plans-with-several-steps).
+- `resources` selects `small`, `medium`, `large` or custom finite limits. The default stays as in 0.9.0. A host that is too small holds the task before any attempt.
+- `autopilot progress` names what each step waits for, the last verified step and the next command.
+- Joining steps no longer reports a conflict when a later step changed a file of an earlier one. Real conflicts have their own reason and list the paths in the activity log.
+- A second `autopilot run` answers that another runner is active instead of reporting an unavailable installation.
+- macOS: `provider stop` works with Homebrew Python, a termination signal before sign-in closes the Chrome that Provider started, and MP4 without a VM is refused with the right reason.
+- Windows: Provider recognizes its background process when Python runs from a virtual environment, setup works from an elevated shell, and `--version` shows the release.
+
 ## 0.9.0 (2026-12-26)
 
 - Run Sandbox, Autopilot, Native MCP and MP4 on Windows through WSL2 and on macOS through Lima (Preview). See the [Linux VM guide](docs/vm-hosts.md).

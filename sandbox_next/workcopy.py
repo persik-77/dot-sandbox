@@ -116,7 +116,7 @@ class Work:
             db.execute("INSERT OR REPLACE INTO operations VALUES(?,'',?)", (key, str(min(cap, used) + 1)))
             return used < cap
 
-    def once(self, key, digest, change):
+    def once(self, key, digest, change, limit=MAX_OPERATIONS):
         """Apply one identified change atomically. A repeat returns the first result."""
         with self._db() as db:
             row = db.execute('SELECT digest,result FROM operations WHERE id=?', (key,)).fetchone()
@@ -125,7 +125,7 @@ class Work:
                 return dict(json.loads(row[1]), repeated=True)
             # Keys with a colon are internal. A client cannot create one.
             require(db.execute("SELECT count(*) FROM operations WHERE id NOT LIKE '%:%'").fetchone()[0]
-                    < MAX_OPERATIONS)
+                    < limit)
             result = change(db)
             db.execute('INSERT INTO operations VALUES(?,?,?)', (key, digest, json.dumps(result)))
             return result

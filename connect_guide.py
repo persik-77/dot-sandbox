@@ -92,7 +92,7 @@ def _project(root):
     path = Path(root).absolute()
     if '..' in path.parts or path.resolve(strict=True) != path or not path.is_dir():
         raise Refused('Use a real project directory, not an alias.')
-    home = Path(os.environ.get('DOT_HOME', Path.home() / '.local/state/dot-sandbox'))
+    home = Path(os.environ['DOT_HOME']) if 'DOT_HOME' in os.environ else Path.home() / '.local/state/dot-sandbox'
     if not home.is_absolute() or home.resolve() != home or home.is_relative_to(path):
         raise Refused('Keep private Dot state outside the project.')
     return path, home / 'exclusions071' / (hashlib.sha256(os.fsencode(path)).hexdigest() + '.json')

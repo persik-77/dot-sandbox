@@ -116,7 +116,45 @@ Replace `editable`, `create`, `tests`, `checks` and `executor` with a `steps` li
 ./dot-sandbox autopilot progress PLAN_ID
 ```
 
-A step starts only when every earlier step has a verified export that still matches its receipt. It works on their results, and its patch contains all changes since the original. To let it edit a file that an earlier step created, list that file in its `create`. Two independent steps cannot change the same file. A failed step blocks only the steps that depend on it. One grant covers the whole plan and must not expire before it ends.
+One approval covers the whole plan. `run --all` then starts every eligible step without another command, except steps that need a client. A step starts only when every earlier step has a verified export that still matches its receipt. It works on their results, and its patch contains all changes since the original. To let it edit a file that an earlier step created, list that file in its `create`. A failed step blocks only the steps that depend on it. One grant covers the whole plan, is never renewed and must not expire before it ends.
+
+These optional fields go next to `steps`. The preview shows them, and a later change needs a new approval:
+
+| Field | Effect | Default |
+| --- | --- | --- |
+| `"parallel": 2` | Runs up to 1–4 independent steps at once. Their `editable`, `create` and `delete` lists must not overlap | 1 |
+| `"recover": 1` | After a crash, or while Docker is unavailable, the next `run --all` continues an offline step from its saved copy up to 0–3 times. Each new attempt counts against `attempts`, so set at least 2 | 0 |
+| `"integrate": {"id": "all", "checks": [...]}` | Adds a last step that joins the results, repeats these checks on the combined files and exports one cumulative patch. `after` can limit it to named steps | none |
+| `"resources": "medium"` | [Limits](#limits) of every worker | `"small"` |
+
+Each step has its own copy. The join follows the plan order, not the order in which steps finished. If unrelated steps changed one file in different ways, the join stops and lists the paths in `projects STATE activity`. Nothing is dropped or exported. Create a new plan where one step depends on the other. Review and apply the patch of the `integrate` step; the exports of single steps are receipts.
+
+With `parallel` set, connected Native MCP sessions use the same places as the queue. One session serves one task, so steps for a client need one client each.
+
+### What a step is waiting for
+
+`progress` shows a status and the next command for every step, and the last verified step of the plan. It reads local state and does not ask the model.
+
+| Status | Meaning |
+| --- | --- |
+| `working`, `queued` | Running now, or ready for `run --all` |
+| `waiting_for_client` | A Native MCP client must connect or continue. Without a call for a minute an open session is also shown this way |
+| `waiting_dependency` | An earlier step is not finished |
+| `retry_delay` | An approved automatic continuation is due after a short delay |
+| `ambiguous_delivery` | An attempt was interrupted. Inspect it, then use `recover` or `cancel` |
+| `blocked` | The reason is in `inspect`, or an earlier step cannot finish |
+| `paused`, `failed`, `cancelled` | Stopped by you, by the checks, or for good |
+| `verified` | The export exists and matches its receipt |
+
+### What continues by itself
+
+| Interruption | Continues by itself | Your action |
+| --- | --- | --- |
+| Runner killed during an offline step | With `recover`, at the next `run --all` | Start `run --all`. Sandbox installs no background service |
+| Docker unavailable before an attempt | With `recover`, after a delay | Restore Docker |
+| Native MCP server or tunnel restarted | The copy, checks and receipts are kept. A repeated `operation_id` changes nothing | Restart the client if it does not reconnect |
+| The model ended its turn | No | Ask it to continue. Sandbox cannot start a turn |
+| Grant revoked or expired, source changed | No | Issue a new grant and create a new plan |
 
 ## Stop, restart and recover
 
@@ -141,8 +179,28 @@ The activity log keeps the last 5,000 events without file contents. The state di
 
 ## Limits
 
-One CPU, 512 MiB of memory without swap, 128 processes, 128 MiB of temporary disk, 4 MiB of output and up to 300 seconds per run. A task has at most 256 files and 4 MiB of source. A session has at most 64 check runs and 512 changes per task.
+Every worker has finite limits. `resources` selects them for the whole plan or task:
+
+| | `small` | `medium` | `large` |
+| --- | --- | --- | --- |
+| CPUs | 1 | 2 | 4 |
+| Memory, no swap | 512 MiB | 2 GiB | 8 GiB |
+| Processes | 128 | 256 | 512 |
+| Temporary disk, part of memory | 128 MiB | 512 MiB | 2 GiB |
+| Longest run | 300 s | 900 s | 1800 s |
+| Check runs per session | 64 | 128 | 256 |
+| Changes per session | 512 | 1024 | 2048 |
+
+Output is limited to 4 MiB, and a task to 256 files and 4 MiB of source, in every profile. A custom profile is an object with any of `cpus`, `memory_bytes`, `processes`, `tmp_bytes`, `output_bytes`, `files`, `source_bytes`, `timeout_s`, `checks` and `edits`. The rest comes from `small`, and nothing can exceed `large`. `timeout` and `attempts` in the plan can only lower the result.
+
+If you set `resources` or run steps in parallel, the host must have enough CPUs and total memory for all parallel workers together. Otherwise the task is held before any attempt. Free memory is not measured. No profile adds a network, a host folder, the Docker socket or privileges.
 
 Text that looks like a secret is refused in inputs, edits, patches and logs, and check output that contains it is withheld. This is pattern matching, not a guarantee. Do not grant files with secrets.
 
-Not supported: binary files, links, file mode changes, network access during a task, and writing to your project. On Windows and macOS this mode is not tested, also not in the VM.
+Not supported: binary files, links, file mode changes, network access during a task, and writing to your project. On Windows this mode was tested only inside the WSL2 VM. On macOS it was not tested in a hardware-virtualized VM. It does not run natively on either.
+
+## Upgrade and return to 0.9.0
+
+Existing tasks, plans and receipts work unchanged. The database format is the same, and plans without the new fields keep their 0.9.0 form. Preview an unstarted plan again, because its approval digest now also covers the limits.
+
+Before you return to 0.9.0, finish or cancel plans that use `parallel`, `integrate`, `recover` or `resources`. The older version does not know these fields. Back up the state directory first.

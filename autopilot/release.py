@@ -395,6 +395,10 @@ def _read(db, directory, tid, action, version):
                                    'Run projects STATE doctor IMAGE_ID.',
                       'runtime': 'Docker is unavailable or a leftover container could not be removed. '
                                  'No new attempt was started. Restore access, then use autopilot recover TASK_ID.',
+                      'capacity': 'The host has less CPU or memory than the approved limits need. Nothing was started. '
+                                  'Free resources and use autopilot recover TASK_ID, or approve a smaller profile.',
+                      'conflict': 'Unrelated steps changed the same file in different ways. Nothing was dropped or '
+                                  'exported. Create a new plan in which one step depends on the other.',
                       'limits': 'The container was stopped by its memory limit.',
                       'dependency': 'The verified result of an earlier step is missing or changed.',
                       'source': 'Check the selected paths and Git commit for drift.',

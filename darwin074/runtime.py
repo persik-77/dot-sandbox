@@ -16,8 +16,13 @@ def identity(pid):
     return proc.identity(pid)
 
 
+def same_python(pid):
+    """Framework builds, such as Homebrew, run another file than sys.executable names."""
+    return proc.pid_path(pid) in (Path(sys.executable).resolve(strict=True), proc.pid_path(os.getpid()))
+
+
 def process(pid, start, script, verb):
-    if not start or identity(pid) != start or proc.pid_path(pid) != Path(sys.executable).resolve(strict=True):
+    if not start or identity(pid) != start or not same_python(pid):
         return False
     args = proc.argv(pid)
     if not args or len(args) < 4:
@@ -110,7 +115,7 @@ def stop_foreground(home, port):
     script = Path(os.fsdecode(args[2])).name if args and len(args) >= 4 else ''
     # Foreground serve may be launched with a relative manage.py path.
     # The lock holder must still be this user's serve, with this home open.
-    owned = (start and proc.pid_path(pid) == Path(sys.executable).resolve(strict=True)
+    owned = (start and same_python(pid)
              and args and args[1] == b'-IB' and args[-1] == b'serve' and script == 'manage.py'
              and holds(home, pid) and proc.holds_path(pid, home))
     if not owned:

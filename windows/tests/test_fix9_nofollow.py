@@ -39,6 +39,16 @@ class NoFollowWrite(unittest.TestCase):
                 os.open(link / "child.txt", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             self.assertFalse((outside / "child.txt").exists())
 
+    def test_private_root_from_an_elevated_shell(self):
+        # A new process has the default token owner. An elevated one would use the Administrators group.
+        cli = Path(__file__).resolve().parents[1] / "cli.py"
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve() / "private"
+            for _ in range(2):
+                done = subprocess.run([sys.executable, "-I", "-B", str(cli), "init-root", "--consent"],
+                                      env=dict(os.environ, DOT_WIN_ROOT=str(root)), capture_output=True, timeout=120)
+                self.assertEqual(done.returncode, 0, done.stderr[-300:])
+
 
 if __name__ == "__main__":
     unittest.main()

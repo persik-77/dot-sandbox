@@ -126,6 +126,15 @@ def log(plan, tid, action, outcome, *, db=None, **detail):
         raise Denied('Activity log unavailable') from None
 
 
+def last_activity(plan, tid):
+    """Time of the last recorded action of one task, or 0 if the registry cannot be read."""
+    try:
+        with _book(plan['trusted'])._tx() as db:
+            return db.execute('SELECT max(at_ms) FROM activity WHERE tid=?', (tid,)).fetchone()[0] or 0
+    except (sqlite3.Error, ValueError, OSError):
+        return 0
+
+
 def activity(book, task=None):
     with book._tx() as db:
         if not _exists(db, 'activity'):
