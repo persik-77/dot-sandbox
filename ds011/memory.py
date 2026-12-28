@@ -148,7 +148,7 @@ class Store:
 
     # entries
     def add(self, project, kind, body, *, key=None, source='agent', confidence='reported', scope='project',
-            revision='', worktree='', retention_days=None, supersedes=None, outcome=None):
+            revision='', worktree='', retention_days=None, supersedes=None, outcome=None, panel=False):
         if kind not in KINDS or source not in SOURCES or confidence not in CONFIDENCE:
             raise MemoryError_('unknown kind, source or confidence')
         if source == 'agent' and confidence == 'verified':
@@ -198,7 +198,13 @@ class Store:
                 db.execute("UPDATE entries SET status='superseded',updated=? WHERE id=?", (now, old))
                 db.execute('INSERT INTO links VALUES(?,?)', (old, ident))
             db.execute('INSERT INTO fts(rowid,body,key) SELECT rowid,body,coalesce(key,\'\') FROM entries WHERE id=?', (ident,))
+            if panel:self._panel_log(db,'create',project,ident)
         return ident
+
+    @staticmethod
+    def _panel_log(db,action,project,ident):
+        db.execute('CREATE TABLE IF NOT EXISTS panel_history(action TEXT, project TEXT, entry TEXT, ts REAL)')
+        db.execute('INSERT INTO panel_history VALUES(?,?,?,?)',(action,project,ident,_now()))
 
     def _live(self, db, project, ident):
         row = db.execute("SELECT status FROM entries WHERE id=? AND project=?", (ident, project)).fetchone()
@@ -208,20 +214,23 @@ class Store:
             raise Conflict('entry was already superseded; read the current version first')
         return ident
 
-    def update(self, project, ident, body, *, expected_version):
+    def update(self, project, ident, body, *, expected_version, panel=False):
         body = safety.check_text(body)
         with self.tx() as db:
             if len(body.encode()) > MAX_BODY:
                 raise MemoryError_('entry too large')
-            row = db.execute('SELECT version,status FROM entries WHERE id=? AND project=?', (ident, project)).fetchone()
+            row = db.execute('SELECT version,status,expires,source,scope FROM entries WHERE id=? AND project=?', (ident, project)).fetchone()
             if not row:
                 raise MemoryError_('entry not found')
+            if panel and (row[3]!='owner' or row[4]!='project' or (row[2] is not None and row[2]<=_now())):
+                raise Conflict('entry not editable')
             if row[0] != expected_version or row[1] != 'active':
                 raise Conflict('entry changed since it was read; reload and merge')
             db.execute('UPDATE entries SET body=?,version=version+1,updated=? WHERE id=?', (body, _now(), ident))
             rowid = db.execute('SELECT rowid FROM entries WHERE id=?', (ident,)).fetchone()[0]
             db.execute('DELETE FROM fts WHERE rowid=?', (rowid,))
             db.execute("INSERT INTO fts(rowid,body,key) SELECT rowid,body,coalesce(key,'') FROM entries WHERE id=?", (ident,))
+            if panel:self._panel_log(db,'edit',project,ident)
         return expected_version + 1
 
     def get(self, project, ident):
@@ -272,8 +281,7 @@ class Store:
             if expected_version is not None:
                 if (not row or row[1]!=expected_version or row[2]!='active' or row[3] and row[3]<=_now()):
                     raise Conflict('entry changed since preview')
-                db.execute('CREATE TABLE IF NOT EXISTS panel_history(action TEXT, project TEXT, entry TEXT, ts REAL)')
-                db.execute('INSERT INTO panel_history VALUES(?,?,?,?)',('forget',project,ident,_now()))
+                self._panel_log(db,'forget',project,ident)
             if not row:
                 return False
             db.execute('DELETE FROM fts WHERE rowid=?', (row[0],))

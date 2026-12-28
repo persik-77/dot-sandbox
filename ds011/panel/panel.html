@@ -33,6 +33,7 @@ ul.plain{margin:0;padding-left:18px}.cmd{display:flex;gap:8px;margin:4px 0;font-
 .empty{background:var(--card);border:1px dashed var(--line);border-radius:10px;padding:24px;text-align:center}
 @media(max-width:720px){main{padding:12px}header.top div{padding:10px 12px}.sum{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.detail{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:no-preference){.open{transition:background .15s}}
+details fieldset{margin:12px 0;min-width:0;border:1px solid var(--line);border-radius:8px}details label{display:block;color:var(--mute);margin:6px 0}details :is(input:not([type=checkbox]),textarea,select){display:block;font:inherit;width:100%;max-width:100%;padding:7px;border:1px solid var(--line);border-radius:5px;color:var(--ink);background:var(--card)}details input[type=checkbox]{margin-left:10px}details button{margin:4px 5px 4px 0;min-height:36px}details :focus-visible{outline:2px solid var(--focus)}details [hidden]{display:none}
 </style></head><body>
 <a class="skip" href="#app">Skip to content</a>
 <header class="top"><div><b>Dot Sandbox</b><span class="meta" id="meta">loading…</span></div></header>
@@ -79,10 +80,40 @@ function controls(parent, task) {
   const box = el('details'); box.append(el('summary', '', 'Queue controls · ' + M.control_project));
   const key = el('input'); key.type='password'; key.placeholder='Temporary owner key'; key.autocomplete='off';
   key.setAttribute('aria-label',key.placeholder); box.append(key);
-  const note = el('p'); note.setAttribute('role','status');
-  const selected=el('select'); selected.setAttribute('aria-label','Note to forget');selected.hidden=true;box.append(selected);
-  for (const action of ['inspect','pause','cancel','resume','restrict','forget','revoke']) {
-    const b=el('button','',action); b.type='button';
+  const note=el('p'); note.setAttribute('role','status');note.style.whiteSpace='pre-wrap';note.style.overflowWrap='anywhere';
+  const field=(parent,tag,label)=>{const e=el(tag);const l=el('label','',label);l.append(e);parent.append(l);return e;};
+  const editor=el('fieldset');editor.append(el('legend','','Project notes'));editor.hidden=true;
+  const query=field(editor,'input','Search notes');query.maxLength=200;
+  const page=field(editor,'input','Page');page.type='number';page.min=1;page.value=1;
+  query.oninput=()=>{page.value=1;};
+  const selected=field(editor,'select','Note to forget or edit');
+  const kind=field(editor,'select','New note type');
+  const body=field(editor,'textarea','Note text');body.rows=4;body.maxLength=4096;
+  const grant=el('fieldset');grant.hidden=true;grant.append(el('legend','','Reduce this session’s permissions'));
+  const limit=field(grant,'input','Writes after restriction');limit.type='number';limit.min=0;
+  const choices=el('div');grant.append(choices);grant.append(el('small','','Only checked actions remain. Inspect and revoke stay available. This cannot grant runner access.'));
+  box.append(editor,grant);let entries=[],rights=[];
+  const buttons={};
+  function selectNote(){
+    const item=entries.find(e=>e.id===selected.value);body.value=item?item.body:'';
+    buttons.edit.disabled=!item || item.source!=='owner';buttons.forget.disabled=!item;
+  }
+  selected.onchange=selectNote;
+  function inspect(p){
+    entries=p.entries;rights=p.allowed;editor.hidden=!p.kinds.length;grant.hidden=false;
+    selected.replaceChildren();kind.replaceChildren();choices.replaceChildren();
+    entries.forEach(e=>{const o=el('option','',`${e.kind} · ${e.source} · ${e.body.slice(0,40)} · v${e.version}`);o.value=e.id;selected.append(o);});
+    p.kinds.forEach(k=>kind.append(el('option','',k)));
+    limit.max=Math.max(0,p.remaining-1);limit.value=Math.min(1,Number(limit.max));
+    rights.filter(a=>a!=='revoke').forEach(a=>{const c=field(choices,'input',a);c.type='checkbox';c.value=a;c.checked=!['cancel','resume'].includes(a);});
+    for(const a of Object.keys(buttons))if(!['inspect','revoke','restrict'].includes(a)) buttons[a].hidden=!rights.includes(a)||!p.remaining;
+    buttons.restrict.hidden=!p.remaining;selectNote();
+    note.textContent=`${rights.join(', ')} · ${p.remaining} changes · ${p.seconds}s · ${p.total} notes, 30 per page\n`+
+      entries.map(e=>e.id+': '+e.body).join('\n')+'\n'+(p.diff || 'No approved diff');
+  }
+  for(const action of ['inspect','pause','cancel','resume','restrict','create','edit','forget','revoke']){
+    const b=el('button','',action);b.type='button';buttons[action]=b;
+    b.hidden=['create','edit','forget','restrict'].includes(action);
     b.onclick=async()=>{
       b.disabled=true;
       try {
@@ -92,21 +123,27 @@ function controls(parent, task) {
           if (!r.ok) throw Error('Denied, stale or unavailable. Inspect state before retrying.');
           return r.json();
         };
-        const entry=selected.value, version=Number(selected.selectedOptions[0]?.dataset.version);
-        const p=await send({task,action,entry,version});
-        if(action==='inspect') {
-          selected.textContent=''; selected.hidden=!p.entries.length;
-          p.entries.forEach(e=>{const option=el('option','',e.kind+' · '+e.id+' v'+e.version);option.value=e.id;option.dataset.version=e.version;selected.append(option);});
-          note.style.whiteSpace='pre-wrap';note.style.overflowWrap='anywhere';
-          note.textContent=`${p.allowed.join(', ')} · ${p.remaining} changes · ${p.seconds}s\n`+
-            p.entries.map(e=>e.id+': '+e.body).join('\n')+'\n'+(p.diff || 'No approved diff');return;
+        const doc={task,action};
+        if(action==='inspect'){doc.query=query.value;doc.offset=(Number(page.value)-1)*30;}
+        if(action==='create'){doc.kind=kind.value;doc.body=body.value;}
+        if(action==='edit'||action==='forget'){
+          doc.entry=selected.value;doc.version=entries.find(e=>e.id===doc.entry)?.version;
+          if(action==='edit')doc.body=body.value;
         }
-        if (confirm(`${p.project} · ${p.task_id} · ${p.state} v${p.version}\n${p.effect}`)) {
-          const result=await send({task,action,entry,version,confirm:p.ticket});
-          note.textContent=result.state || 'Control session ended';selected.textContent='';selected.hidden=true;
+        if(action==='restrict'){
+          doc.allow=Array.from(choices.querySelectorAll('input:checked'),c=>c.value);doc.limit=Number(limit.value);
+        }
+        const p=await send(doc);
+        if(action==='inspect'){inspect(p);return;}
+        if(confirm(`${p.project} · ${p.task_id} · ${p.state} v${p.version}\n${p.effect}`)){
+          const result=await send({...doc,confirm:p.ticket});
+          note.textContent=result.state || 'Control session ended';entries=[];body.value='';selected.replaceChildren();
+          editor.hidden=grant.hidden=true;choices.replaceChildren();query.value='';page.value=1;
+          for(const a of ['edit','create','forget','restrict'])buttons[a].hidden=true;
+          if(action==='revoke')for(const c of box.querySelectorAll('input,button'))c.hidden=true;
         }
       } catch(e) {note.textContent=e.message;} finally {key.value='';b.disabled=false;}
-    }; box.append(b);
+    };box.append(b);
   }
   box.append(note);parent.append(box);
 }

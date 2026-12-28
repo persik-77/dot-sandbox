@@ -100,7 +100,7 @@ def handler(source, lease=None):
                 return self.refuse(403,'not authorized')
             try:
                 n=int(self.headers.get('Content-Length'))
-                if not 0<n<=1024:raise ValueError()
+                if not 0<n<=32768:raise ValueError()
                 self.connection.settimeout(4)
                 doc=json.loads(self.rfile.read(n))
                 result=lease.request(self.headers.get('X-Dot-Owner',''),doc)
