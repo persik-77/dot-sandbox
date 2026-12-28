@@ -9,6 +9,56 @@ from ds011 import recipes
 IMAGE = os.getenv('DOT_TEST_EXEC_IMAGE')
 
 
+class RecoveryBoundary(unittest.TestCase):
+    def test_slow_positive_does_not_consume_negative_window(self):
+        lab = mock.Mock()
+        lab.register.return_value = {'source': 'fixture'}
+        lab.plan.side_effect = [('first', {'fix': 'one'}, {}), ('second', {'fix': 'two'}, {})]
+        clock, observed = [0], []
+
+        def command(verb, task, **options):
+            if verb == 'history':
+                observed.append(task)
+                return {'events': [{'kind': 'PROJECT_INTENT'}, {'kind': 'PROJECT_EXPORTED'}]
+                        if len(observed) == 2 else [{'kind': 'PROJECT_INTENT'}]}
+            if verb == 'progress':
+                status = 'retry_delay' if task == 'first' else 'ambiguous_delivery'
+                return {'steps': [{'id': 'fix', 'status': status}]}
+            clock[0] += 300
+
+        lab.autopilot.side_effect = command
+        lab.export.return_value = None
+        runner = mock.Mock(pid=123)
+        runner.poll.return_value = None
+        runner.wait.return_value = -9
+        with mock.patch.object(recipes.sp, 'Popen', return_value=runner), \
+             mock.patch.object(recipes.signal, 'SIGKILL', 9, create=True), \
+             mock.patch.object(recipes.os, 'killpg', create=True) as kill, \
+             mock.patch.object(recipes.time, 'monotonic', side_effect=lambda: clock[0]), \
+             mock.patch.object(recipes.time, 'sleep'), \
+             mock.patch.object(recipes, '_outcome', return_value={'status': 'PASS'}):
+            self.assertTrue(recipes.recover(lab)['negative_ok'])
+        self.assertIn('two', observed)
+        self.assertEqual(kill.call_count, 2)
+
+    def test_missing_intent_stops_before_resume(self):
+        runner = mock.Mock(pid=123)
+        runner.poll.return_value = None
+        runner.wait.return_value = -9
+        lab = mock.Mock()
+        lab.autopilot.return_value = {'events': []}
+        with mock.patch.object(recipes.sp, 'Popen', return_value=runner), \
+             mock.patch.object(recipes.signal, 'SIGKILL', 9, create=True), \
+             mock.patch.object(recipes.os, 'killpg', create=True) as kill, \
+             mock.patch.object(recipes.time, 'monotonic', side_effect=[0, 1, 121]), \
+             mock.patch.object(recipes.time, 'sleep'), \
+             self.assertRaisesRegex(recipes.RecipeError, 'intent not observed'):
+            recipes._interrupt_attempt(lab, 'missing')
+        lab.autopilot.assert_called_once_with('history', 'missing')
+        kill.assert_called_once_with(123, 9)
+        runner.wait.assert_called_once()
+
+
 class Definitions(unittest.TestCase):
     def test_every_required_recipe_exists_and_is_labeled_scripted(self):
         self.assertEqual(set(recipes.RECIPES), {'regression_fix', 'bounded_feature', 'review_readonly', 'integrate',

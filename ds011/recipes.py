@@ -274,6 +274,34 @@ def optimize(lab):
     return result
 
 
+def _interrupt_attempt(lab, tid):
+    # Each control needs its own observation window, even on a slow host.
+    runner = sp.Popen([str(ROOT / 'dot-sandbox'), 'autopilot', 'run', '--all', '--json'], env=lab.env, cwd=lab.base,
+                      stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True,
+                      preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+    try:
+        end = time.monotonic() + 120
+        while runner.poll() is None and time.monotonic() < end:
+            events = [e['kind'] for e in lab.autopilot('history', tid)['events']]
+            if 'PROJECT_INTENT' in events and time.monotonic() < end:
+                if 'PROJECT_ACK' in events or 'PROJECT_EXPORTED' in events:
+                    raise RecipeError('missed the interruption point')
+                break
+            time.sleep(.2)
+        else:
+            raise RecipeError('project intent not observed; refusing to resume')
+        time.sleep(1)
+    finally:
+        if runner.poll() is None:
+            try:
+                os.killpg(runner.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        status = runner.wait()
+    if status != -signal.SIGKILL:
+        raise RecipeError('runner was not interrupted')
+
+
 def recover(lab):
     name = 'recover'
     plan = lab.register(name, CALC, create=['tests/test_add.py'])
@@ -281,18 +309,7 @@ def recover(lab):
                 tests=['tests/test_add.py'], checks=UNITS,
                 executor=script({'calc/ops.py': FIXED_OPS, 'tests/test_add.py': ADD_TEST}, 'import time; time.sleep(4)'))
     plan_id, ids, _ = lab.plan(name, dict(plan, steps=[step], recover=1, attempts=2))
-    runner = sp.Popen([str(ROOT / 'dot-sandbox'), 'autopilot', 'run', '--all', '--json'], env=lab.env, cwd=lab.base,
-                      stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True,
-                      preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
-    end = time.monotonic() + 120
-    while time.monotonic() < end:
-        events = [e['kind'] for e in lab.autopilot('history', ids['fix'])['events']]
-        if 'PROJECT_INTENT' in events:
-            break
-        time.sleep(.2)
-    time.sleep(1)
-    os.killpg(runner.pid, signal.SIGKILL)
-    runner.wait()
+    _interrupt_attempt(lab, ids['fix'])
     after_kill = {s['id']: s['status'] for s in lab.autopilot('progress', plan_id)['steps']}
     lab.autopilot('run', '--all', ok=None)
     result = _outcome(lab, name, ids['fix'], plan['source'], CALC, ['calc/ops.py', 'tests/test_add.py'])
@@ -303,16 +320,7 @@ def recover(lab):
         result['status'] = 'FAIL'
     neg = lab.register(name + '-neg', CALC, create=['tests/test_add.py'])
     neg_plan, neg_ids, _ = lab.plan(name + '-neg', dict(neg, steps=[step], attempts=2))
-    runner = sp.Popen([str(ROOT / 'dot-sandbox'), 'autopilot', 'run', '--all', '--json'], env=lab.env, cwd=lab.base,
-                      stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True,
-                      preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
-    while time.monotonic() < end + 120:
-        if 'PROJECT_INTENT' in [e['kind'] for e in lab.autopilot('history', neg_ids['fix'])['events']]:
-            break
-        time.sleep(.2)
-    time.sleep(1)
-    os.killpg(runner.pid, signal.SIGKILL)
-    runner.wait()
+    _interrupt_attempt(lab, neg_ids['fix'])
     lab.autopilot('run', '--all', ok=None)
     status = {s['id']: s['status'] for s in lab.autopilot('progress', neg_plan)['steps']}['fix']
     result['negative_control'] = dict(case='killed without the recover setting', status=status,
