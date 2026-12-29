@@ -1,6 +1,6 @@
 # Dot Sandbox
 
-**Dot Sandbox 0.11.1 — release candidate.** Use the [latest published release](https://github.com/persik-77/dot-sandbox/releases/latest) for signed downloads.
+**[Dot Sandbox 0.11.1](https://github.com/persik-77/dot-sandbox/releases/tag/v0.11.1) is the stable release.** For guided setup, download and verify the [full source archive](https://github.com/persik-77/dot-sandbox/releases/download/v0.11.1/dot-sandbox-v0.11.1-source.tar.gz). Windows and macOS support remains experimental.
 
 [Quickstart, opt-in project memory, experimental context retrieval, dashboard and recovery](docs/ds011.md). Provider remains experimental. [Trusted plans](docs/autopilot/trusted.md) can run independent steps in parallel, verify the combined changes and export one patch. This opt-in preview does not replace your existing connector.
 
