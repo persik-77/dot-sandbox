@@ -1,6 +1,6 @@
-# macOS Preview — Dot Sandbox 0.12.0
+# macOS Preview — Dot Sandbox 0.12.1
 
-For Apple Silicon Macs, use the [full 0.12.0 source](https://github.com/persik-77/dot-sandbox/releases/tag/v0.12.0). MP4 decoding needs the [Linux VM](vm-hosts.md). If a hard memory limit is unavailable, the document worker accepts CSV, TSV, TXT and Markdown up to 64 KiB. Isolated Native MCP workers, Sandbox and Autopilot also run in that VM.
+For Apple Silicon Macs, use the [full 0.12.1 source](https://github.com/persik-77/dot-sandbox/releases/tag/v0.12.1). MP4 decoding needs the [Linux VM](vm-hosts.md). If a hard memory limit is unavailable, the document worker accepts CSV, TSV, TXT and Markdown up to 64 KiB. Isolated Native MCP workers, Sandbox and Autopilot also run in that VM.
 
 ## Clean setup
 

@@ -4,6 +4,10 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.12.1 (Provider performance)
+
+- Bounded public Auto queries, longer browser observation with progress, and explicit replay-only recovery. [Usage and limitations](docs/perf121.md).
+
 ## 0.12.0 (Provider context and timing)
 
 - Optional queue replacement for bound user requests, named-model effort compatibility in Hermes, exact shared tool descriptions and pinned first greetings. [Contracts and limitations](docs/provider012.md).
