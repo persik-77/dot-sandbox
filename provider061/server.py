@@ -481,7 +481,7 @@ def guard_batch(messages,calls):
         if count==3:
             raise inputs.InputError('repeated actions without progress; change the task or inspect results',409,'tool_loop')
 
-def decode(raw,parts,b):
+def decode(raw,parts,b,*,hermes=False):
     _,tools,fmt,_,_=parts;out:dict=dict(role='assistant',content=raw)
     if tools:
         obj=strict_json(raw);check(isinstance(obj,dict),'expected object')
@@ -491,7 +491,15 @@ def decode(raw,parts,b):
             for call in calls:
                 check(isinstance(call,dict) and set(call)=={'name','arguments'},'invalid tool fields')
                 name=call['name'];args=call['arguments'];check(name in tools and type(args) is dict,'tool not offered');valid(tools[name].get('parameters',{'type':'object'}),args)
-                out['tool_calls'].append(dict(type='function',id='call_'+secrets.token_hex(10),function=dict(name=name,arguments=dump(args))))
+                envelopes=[args]
+                if (hermes and name=='tool_call' and set(args)=={'calls'} and isinstance(args['calls'],list)
+                        and len(args['calls'])>1 and 'calls' in tools[name].get('parameters',{}).get('properties',{})):
+                    check(b.get('parallel_tool_calls',True) and len(args['calls'])<=16,'bad nested call count')
+                    envelopes=[dict(calls=[item]) for item in args['calls']]
+                check(len(out['tool_calls'])+len(envelopes)<=16,'bad expanded call count')
+                for envelope in envelopes:
+                    if envelope is not args:valid(tools[name]['parameters'],envelope)
+                    out['tool_calls'].append(dict(type='function',id='call_'+secrets.token_hex(10),function=dict(name=name,arguments=dump(envelope))))
             guard_batch(parts[0],out['tool_calls'])
             return out
         check(set(obj)=={'content'} and b.get('tool_choice','auto')=='auto','required tool missing');out['content']=obj['content'] if isinstance(obj['content'],str) else dump(obj['content'])
@@ -1342,7 +1350,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 if k in superseded:
                     ledger.stage(k,'failed')
                     return conflict('reply superseded; already submitted work was not undone','superseded')
-                try:msg=decode(raw,parts,b)
+                try:msg=decode(raw,parts,b,hermes=hermes)
                 except Exception:
                     ledger.stage(k,'failed');raise
                 if first is None and msg.get('content'):
