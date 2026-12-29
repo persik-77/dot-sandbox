@@ -5,6 +5,7 @@ It reads state through dashboard_model.collect, which uses the public Autopilot 
 `--snapshot FILE` writes a self-contained page with the model embedded, for sharing or offline review.
 """
 import argparse
+import secrets
 import json
 import sys
 import threading
@@ -73,6 +74,10 @@ def handler(source, lease=None):
             if path in ('/', '/index.html'):
                 return self.send(200, page(), 'text/html; charset=utf-8')
             if path == '/model.json':
+                auth=self.headers.get_all('Authorization',[])
+                if (len(auth)!=1 or time.monotonic()>=self.server.view_until or not auth[0].isascii()
+                        or not secrets.compare_digest(auth[0],'Bearer '+self.server.view_key)):
+                    return self.refuse(401,'open the current private panel link')
                 try:
                     model = source.get()
                 except Exception as ex:  # noqa: BLE001 - shown to the owner as an error state, never a traceback
@@ -127,7 +132,10 @@ def merge(models):
 def serve(collect, port=0, host='127.0.0.1', *, lease=None):
     if host not in ('127.0.0.1', '::1', 'localhost'):
         raise ValueError('the panel listens on loopback only')
-    return ThreadingHTTPServer((host, port), handler(Source(collect),lease))
+    server=ThreadingHTTPServer((host, port), handler(Source(collect),lease))
+    server.view_key=secrets.token_urlsafe(32)
+    server.view_until=time.monotonic()+3600
+    return server
 
 
 def main(argv=None):
@@ -170,7 +178,7 @@ def main(argv=None):
         read=collect
         collect=lambda:dict(read(),control_project=args.owner_project)
     server = serve(collect, args.port,lease=lease)
-    print(f'Local panel: http://127.0.0.1:{server.server_address[1]}/  (Ctrl+C to stop)', flush=True)
+    print(f'Local panel: http://127.0.0.1:{server.server_address[1]}/#view={server.view_key}  (private, 1 hour; Ctrl+C to stop)', flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

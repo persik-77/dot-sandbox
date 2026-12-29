@@ -247,9 +247,11 @@ function render(moveFocus) {
   if (moveFocus) { const h = app.querySelector('h1'); if (h) h.focus(); }
   return m ? 'task' : 'home';
 }
+const viewKey = /^#view=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1];
+if (viewKey) history.replaceState(null, '', location.pathname);
 async function refresh() {
   try {
-    const r = await fetch('model.json', {cache: 'no-store', credentials: 'same-origin'});
+    const r = await fetch('model.json', {cache: 'no-store', credentials: 'omit', redirect:'error', headers: viewKey ? {Authorization:'Bearer '+viewKey} : {}});
     if (!r.ok) { let why = ''; try { why = (await r.json()).error || ''; } catch (_) { /* not JSON */ } throw new Error('HTTP ' + r.status + (why ? ' — ' + why : '') + '.'); }
     const doc = await r.json();
     if (!doc || doc.schema !== 'dot-sandbox.dashboard/1') throw new Error('unexpected data version');

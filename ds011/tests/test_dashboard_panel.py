@@ -12,7 +12,7 @@ FIXTURE = json.loads((Path(__file__).resolve().parents[1] / 'prototypes' / 'fixt
 
 class Panel(unittest.TestCase):
     def start(self, collect):
-        server = dp.serve(collect)
+        self.server = server = dp.serve(collect)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -20,6 +20,7 @@ class Panel(unittest.TestCase):
 
     def call(self, url, method='GET', host=None):
         req = urllib.request.Request(url, method=method)
+        req.add_header('Authorization','Bearer '+self.server.view_key)
         if host:
             req.add_header('Host', host)
         try:
@@ -69,6 +70,17 @@ class Panel(unittest.TestCase):
         for _ in range(3):
             self.call(base + '/model.json')
         self.assertEqual(len(calls), 1)
+
+    def test_no_anonymous_or_expired_read(self):
+        calls=[]
+        base=self.start(lambda: calls.append(1) or FIXTURE)
+        for method in ('GET','HEAD'):
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(urllib.request.Request(base+'/model.json',method=method),timeout=3)
+            self.assertEqual(err.exception.code,401)
+        self.server.view_until=0
+        self.assertEqual(self.call(base+'/model.json')[0],401)
+        self.assertFalse(calls)
 
     def test_loopback_only(self):
         with self.assertRaises(ValueError):
