@@ -467,6 +467,9 @@ def guard_batch(messages,calls):
     keys=sorted(map(key,calls))
     if len(set(keys))!=len(keys):
         raise inputs.InputError('duplicate parallel action; inspect before retrying',409,'duplicate_action')
+    # Owner-configured, named read-only status tools only. Never relax a generic dispatcher.
+    pollers={n.strip() for n in os.getenv('DOT_POLL_TOOLS','').split(',') if n.strip()}-{'tool_call','execute','shell','terminal'}
+    ceiling=12 if calls and all(c['function']['name'] in pollers for c in calls) else 3
     results={};last=None;count=0
     for msg in reversed(messages):
         if msg['role']=='tool':
@@ -478,7 +481,7 @@ def guard_batch(messages,calls):
         pairs=sorted((key(c),digest(results[c['id']])) for c in batch)
         if [k for k,_ in pairs]!=keys or (last is not None and last!=pairs):break
         last=pairs;results.clear();count+=1
-        if count==3:
+        if count==ceiling:
             raise inputs.InputError('repeated actions without progress; change the task or inspect results',409,'tool_loop')
 
 def decode(raw,parts,b,*,hermes=False):
@@ -932,6 +935,16 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 standalone='X-Dot-Resume' not in r.headers and 'X-Dot-Task' not in r.headers
                 if api071.binding(r.headers) is not None and auto073.new_greeting(b):
                     standalone=False
+                policy=r.headers.get('X-Dot-Reasoning-Policy','strict')
+                check(policy in ('strict','preset'),'unknown reasoning policy')
+                override=False
+                if policy=='preset':
+                    fixed=api071.PRESETS.get(b.get('model'))
+                    check(fixed is not None and not title,'preset policy requires a named model preset')
+                    requested=auto073.requested_effort(b)
+                    check(requested in (None,'none','default','auto',*caps.POLICY[fixed[0]]),'invalid reasoning effort')
+                    if requested!=fixed[1]:
+                        b=dict(b,reasoning_effort=fixed[1]);b.pop('reasoning',None);override=True
                 parts=prepare(b,hermes=hermes,title=title,standalone=standalone)
                 msgs,tools,fmt,model,level=parts
                 memory_meta=None
@@ -999,6 +1012,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                   nested='reasoning' in b,effort_field='reasoning_effort' in b,model=model,effort=level)
             reference=r.headers.get('X-Dot-Resume')
             claim=[original,reference,store]
+            if policy=='preset':claim.append({'reasoning_policy':policy})
             supersede=r.headers.get('X-Dot-Supersede')
             can_replace=bool(binding and not title and msgs[-1]['role']=='user' and
                              'Idempotency-Key' in r.headers and not any(name in r.headers for name in (
@@ -1191,6 +1205,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                                      accepted_model=None,accepted_effort=None,verification='UNVERIFIED',
                                      streaming='observed-prefixes' if stream and fmt['type']=='text' and not media and not attest and (not direct or auto073.number(msgs[0]['content']) is not None) else 'buffered')
                     if memory_meta is not None:meta['dot']['memory']=memory_meta
+                    if override:meta['dot']['effort_source']='preset-override'
                     if routed:meta['dot'].update(route='dot-direct' if direct else 'dot-helper',auto=True)
                     if routed and resume and level!=parts[-1]:meta['dot']['effort_source']='bound-context'
                     if routed and prev and not resume and not direct:
