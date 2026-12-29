@@ -724,6 +724,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
     if description_grant is not None:
         check(re.fullmatch('[a-f0-9]{64}',description_grant),'invalid parent description approval')
     ledger=Ledger(root);active={};lock=asyncio.Lock();cache=inputs.Cache()
+    steering=set();superseded=set()
     replaceable=set()  # Bound user turns only, while waiting for the driver.
     pending={}
     trace_salt=secrets.token_hex(32)
@@ -988,6 +989,11 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             can_replace=bool(binding and not title and msgs[-1]['role']=='user' and
                              'Idempotency-Key' in r.headers and not any(name in r.headers for name in (
                                  'X-Dot-Task','X-Dot-Resume','X-Dot-Visual-Input','X-Dot-Benchmark')))
+            steerable=r.headers.get('X-Dot-Steerable')
+            if steerable is not None:
+                if steerable!='1' or not can_replace or b.get('stream') or requires_media(msgs,routed):
+                    return err('steering requires a bound, keyed non-streaming text turn',400)
+                claim.append({'steerable':True})
             if supersede is not None:
                 if (not can_replace or supersede==r.headers.get('Idempotency-Key') or
                         not re.fullmatch('[a-zA-Z0-9._:-]{1,128}',supersede)):
@@ -1068,11 +1074,13 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
         # Never reinvoke a tool or try to retract an already admitted action.
         if supersede is not None:
             replaced=scoped(key,scope,supersede)
-            if replaced not in replaceable or active[replaced].is_set():
+            if (replaced not in replaceable and replaced not in steering) or active[replaced].is_set():
                 return conflict('target not waiting; inspect the original before continuing')
         tag=ledger.enqueue(k,scope,d,secrets.token_hex(6))
         if supersede is not None:
-            active[replaced].set()
+            if replaced in steering:
+                steering.remove(replaced);superseded.add(replaced)
+            else:active[replaced].set()
             replaceable.discard(replaced)
         if can_replace:replaceable.add(k)
         pending[k]=(d,asyncio.Event())
@@ -1182,6 +1190,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 trace(units=meta['dot']['browser_units'])
                 raw='';helper='';first=None;launch=time.monotonic();observations=0
                 submitted_at_before=getattr(driver,'submitted_at',None)
+                if steerable:steering.add(k)
                 dispatch_started=True
                 # The relay remains the only source of SSE. Evidence of a
                 # separate stream is not permission to read from it or switch.
@@ -1307,6 +1316,11 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     meta['dot'].update(attachments=[proof],accepted_model=model,accepted_effort=level,
                                        verification='CONFIRMED',confirmed_model=proof['confirmed_model'],
                                        confirmed_effort=proof['confirmed_effort'])
+                # Drain the submitted turn first. Never deliver or cache its stale tool calls.
+                steering.discard(k)
+                if k in superseded:
+                    ledger.stage(k,'failed')
+                    return conflict('reply superseded; already submitted work was not undone','superseded')
                 try:msg=decode(raw,parts,b)
                 except Exception:
                     ledger.stage(k,'failed');raise
@@ -1391,6 +1405,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             except Exception:logging.warning('Dot access cleanup failed')
             if preparing and not completed:cache.drop_vision()
             replaceable.discard(k)
+            steering.discard(k);superseded.discard(k)
             active.pop(k,None)
             state=ledger.status(k,scope)
             assert state is not None
