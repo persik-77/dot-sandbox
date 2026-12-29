@@ -1,0 +1,45 @@
+import asyncio,tempfile,unittest
+from pathlib import Path
+import pool140 as pool
+
+class Routes(unittest.IsolatedAsyncioTestCase):
+    async def test_pins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'pool.db'
+            p=pool.Queue(path,['alpha','beta'],2)
+            a=p.pin('first');b=p.pin('second');self.assertNotEqual(a,b)
+            p.online.remove(a);self.assertEqual(p.pin('first'),a)
+            self.assertEqual(p.pin('third'),b);p.close()
+            p=pool.Queue(path,['beta','alpha'],2);self.assertEqual(p.pin('first'),a);p.close()
+    async def test_fair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=pool.Queue(Path(tmp)/'pool.db',['a'],3)
+            first=p.enter('a','x');await first
+            second=p.enter('a','x');third=p.enter('a','y')
+            with self.assertRaises(pool.Full):p.enter('a','z')
+            p.leave('a',first);self.assertTrue(third.done());self.assertFalse(second.done())
+            p.leave('a',third);await second;p.leave('a',second);p.close()
+
+from aiohttp import web
+from aiohttp.test_utils import TestServer,TestClient
+
+class Gateway(unittest.IsolatedAsyncioTestCase):
+    async def test_nodes(self):
+        nodes={};seen=[]
+        for n in ('a','b'):
+            service=web.Application()
+            async def health(r):return web.json_response(dict(ready=True,authorized=True))
+            async def echo(r,node=n):
+                self.assertEqual(r.headers['Authorization'],'Bearer '+node*48)
+                seen.append((node,r.headers['X-Dot-Binding']))
+                return web.json_response(dict(node=node))
+            service.router.add_get('/health',health);service.router.add_post('/v1/chat/completions',echo)
+            server=TestServer(service);await server.start_server();self.addAsyncCleanup(server.close)
+            nodes[n]=dict(port=server.port,key=n*48)
+        with tempfile.TemporaryDirectory() as tmp:
+            async with TestClient(TestServer(pool.app(Path(tmp),nodes,{'x':'x'*48,'y':'y'*48}))) as client:
+                for name in ['x','y','x']:
+                    r=await client.post('/v1/chat/completions',headers={'Authorization':'Bearer '+name*48,'X-Dot-Binding':'same'},json={})
+                    self.assertEqual(r.status,200);await r.read()
+                self.assertEqual([x[0] for x in seen],['a','b','a']);self.assertNotEqual(seen[0][1],seen[1][1])
+                self.assertEqual((await client.get('/health')).status,401)

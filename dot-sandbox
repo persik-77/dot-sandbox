@@ -26,7 +26,7 @@ elif [ "${1:-}" = provider ]; then
     shift
     client=${1:-}
     case "$client" in
-        setup|serve|pair|hermes|opencode|autopilot) ;;
+        setup|serve|pair|hermes|opencode|autopilot|pool) ;;
         *)
             entry=$here/provider061/setup071.py
             if [ ! -f "$entry" ]; then

@@ -7,6 +7,10 @@ if sys.platform == 'win32':
 import os,sys,stat,secrets,fcntl,json,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+if __name__=='__main__' and sys.argv[1:2]==['pool']:
+    from pool140 import serve
+    if len(sys.argv)!=3:raise SystemExit('provider pool PRIVATE_CONFIG')
+    serve(sys.argv[2]);raise SystemExit(0)
 LEGACY=('setup','pair','serve','hermes','opencode','autopilot','doctor','remove')
 if __name__=='__main__' and (not sys.argv[1:] or sys.argv[1] not in LEGACY):
     # New management commands must work before the transport is installed.
