@@ -11,6 +11,15 @@ class Routes(unittest.IsolatedAsyncioTestCase):
             p.online.remove(a);self.assertEqual(p.pin('first'),a)
             self.assertEqual(p.pin('third'),b);p.close()
             p=pool.Queue(path,['beta','alpha'],2);self.assertEqual(p.pin('first'),a);p.close()
+    async def test_cancelled_and_overload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=pool.Queue(Path(tmp)/'pool.db',['a'],2)
+            head=p.enter('a','x');pending=p.enter('a','y')
+            pending.cancel();p.leave('a',pending)
+            self.assertTrue(pending.cancelled());self.assertEqual(p.wait['a'],[])
+            next_job=p.enter('a','z');p.leave('a',head)
+            await asyncio.wait_for(next_job,.2);p.leave('a',next_job);p.close()
+
     async def test_fair(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=pool.Queue(Path(tmp)/'pool.db',['a'],3)
