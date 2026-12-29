@@ -70,8 +70,15 @@ class Lease:
                 args=(p/'cmdline').read_bytes().split(b'\0')
                 if b'--user-data-dir='+os.fsencode(self.profile) not in args:continue
                 if any(os.readlink(f)==f'socket:[{self.owner}]' for f in (p/'fd').iterdir()):
+                    flags=[arg for arg in args if arg.startswith(b'--profile-directory')]
+                    require(flags in ([],[b'--profile-directory=Default']))
+                    # Only single-profile roots are eligible: never infer a user from a URL.
+                    profiles=[item for item in self.profile.iterdir() if item.name=='Default' or item.name.startswith('Profile ') or (item/'Preferences').is_file()]
+                    require(profiles==[self.profile/'Default'] and not profiles[0].is_symlink())
+                    profile=profiles[0].stat()
+                    require(profile.st_uid==os.getuid())
                     exe=(p/'exe').stat()
-                    return exe.st_dev,exe.st_ino
+                    return exe.st_dev,exe.st_ino,profile.st_dev,profile.st_ino
             except OSError:continue
         raise ValueError('Chrome listener is not owned by the selected profile')
 
@@ -150,6 +157,16 @@ async def connect(driver, state, binding, *, recovery_perf=None):
         peer = await driver.driver.chromium.connect_over_cdp(endpoint, timeout=4000)
     except Exception:
         raise RuntimeError('Cannot attach to the selected Chrome') from None
+    try:
+        await _bind(driver,state,binding,recovery_perf,peer,endpoint,renew)
+    except BaseException:
+        # Playwright CDP peer.close disconnects this client, not the external Chrome.
+        await peer.close()
+        raise
+
+
+async def _bind(driver,state,binding,recovery_perf,peer,endpoint,renew):
+    lease=driver.lease
     require(lease.endpoint() == endpoint and len(peer.contexts) == 1)
     if renew:require(lease._binary()==lease.binary)
     require(binding.unique(peer.contexts[0]) is not None)
@@ -164,6 +181,7 @@ async def connect(driver, state, binding, *, recovery_perf=None):
     probe.peer=peer
     await binding.discover(probe,state,timeout=5)
     require(peer.is_connected() and lease.endpoint()==endpoint)
+    if renew:require(lease._binary()==lease.binary)
     if recovery_perf is not None:
         stats=recovery_perf.stats(driver)
         require(not (driver.closing or stats.busy or stats.pending or stats.mismatch

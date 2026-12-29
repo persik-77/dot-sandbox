@@ -4,6 +4,11 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.13.1 (Agent reliability)
+
+- Opt-in supersession of active non-streamed text responses. No stale tool batch is delivered after a successful fence.
+- Opt-in recovery of idle attached Linux Chrome after a same-profile restart. Uncertain deliveries remain blocked.
+
 ## 0.13.0 (Agent reliability)
 
 - Reject duplicate parallel calls and repeated no-progress batches before tool delivery.

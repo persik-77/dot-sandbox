@@ -622,7 +622,7 @@ def main():
             return 1
     parser = argparse.ArgumentParser(description=__doc__, epilog='Full source: projects --help | playground demo | permissions inspect')
     sub = parser.add_subparsers(dest='operation', required=True)
-    parser.add_argument('--version', action='version', version='Dot Sandbox 0.13.0')
+    parser.add_argument('--version', action='version', version='Dot Sandbox 0.13.1')
     sub.add_parser('autopilot', help='manage local Autopilot tasks')
     if (FROM/'provider061/manage.py').is_file():
         sub.add_parser('provider', help='set up and manage the local Dot API')

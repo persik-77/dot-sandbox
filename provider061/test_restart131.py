@@ -33,6 +33,8 @@ class Restart(unittest.IsolatedAsyncioTestCase):
                     async with asyncio.timeout(32):
                         while b.peer is peer or not b.available():await asyncio.sleep(.2)
                     self.assertEqual(b.page.url,URL)
+                    (profile/'Profile 2').mkdir()
+                    with self.assertRaises(ValueError):b.lease._binary()
                     self.assertEqual(await b.page.input_value('textarea'),'')
                 finally:
                     await b.close();await ctx.close()

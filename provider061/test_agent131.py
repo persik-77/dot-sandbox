@@ -33,6 +33,22 @@ class ActiveSteer(Local):
         self.assertNotEqual((await self.post('old',headers=old,tools=TOOLS)).status,200)
         self.assertEqual(len(self.driver.sent),2)
 
+    async def test_unconfirmed_is_not_accepted(self):
+        started,release=asyncio.Event(),asyncio.Event()
+        original=self.driver.turn
+        async def hold(*a,**kw):
+            started.set();await release.wait()
+            async for piece in original(*a,**kw):yield piece
+        self.driver.turn=hold
+        first=asyncio.create_task(self.post('old',headers={'Idempotency-Key':'a','X-Dot-Steerable':'1'}))
+        try:
+            await asyncio.wait_for(started.wait(),3)
+            result=await asyncio.wait_for(self.post('new',headers={'Idempotency-Key':'b','X-Dot-Supersede':'a'}),2)
+            self.assertEqual(result.status,409)
+        finally:release.set()
+        self.assertEqual((await first).status,200)
+        self.assertEqual(len(self.driver.sent),1)
+
     async def test_no_partial_output(self):
         r=await self.post(headers={'Idempotency-Key':'a','X-Dot-Steerable':'1'},stream=True)
         self.assertEqual(r.status,400)
