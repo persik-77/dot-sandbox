@@ -230,7 +230,7 @@ def _memory_bridge011():
     from ds011 import memory_bridge
     return memory_bridge
 
-def browser_prompt(prefix,data,report,*,exact_echo=True):
+def browser_prompt(prefix,data,report,*,exact_echo=True,hits=None):
     # Only attach-existing compares the rendered user article. Other routes
     # keep the compact wire and the original UTF-16 budget for dense text.
     def encode_wire(value):return browser_json(value,exact_echo=exact_echo)
@@ -284,6 +284,12 @@ def browser_prompt(prefix,data,report,*,exact_echo=True):
         if data['messages'] is not messages:
             wire=prefix+encode_wire(data)
             actual=browser_units(wire)
+        if actual>limit and envelope<=limit and hits is not None:
+            import long140
+            short=long140.reduce_history(messages,lambda m:browser_units(prefix+encode_wire(dict(data,messages=m))),limit,hits)
+            if short is not None:
+                data['messages']=short;wire=prefix+encode_wire(data);actual=browser_units(wire)
+                if report is not None:report.update(retrieved=True,original_units=original)
         if actual>limit and envelope<=limit and os.environ.get('DOT_SANDBOX_CONTEXT_PACK')=='1':
             packed=_pack011(messages,lambda m:browser_units(prefix+encode_wire(dict(data,messages=m))),limit)
             if packed is not None:
@@ -343,7 +349,7 @@ def continuation(b,parts,prev,memory_meta=None):
             if digest(candidate)==prev[2]:return candidate,True
     return settings,resume
 
-def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True):
+def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True,hits=None):
     msgs,tools,fmt,model,level=parts
     settings,resume=checked or continuation(b,parts,prev)
     if resume:level=settings[5]
@@ -383,7 +389,7 @@ def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True):
     # Separate the delimiter in the request from the response.
     prefix=prefix.replace('B'+tag+'|', 'B'+tag+'[pipe]').replace('|E'+tag,'[pipe]E'+tag)+'Replace both [pipe] with literal |. '
     if report is not None:report['resumed']=bool(resume)
-    return browser_prompt(prefix,data,report,exact_echo=exact_echo),digest(settings),prev[3] if resume else None
+    return browser_prompt(prefix,data,report,exact_echo=exact_echo,hits=hits),digest(settings),prev[3] if resume else None
 
 def unique_fields(pairs):
     result=dict(pairs)
@@ -1181,9 +1187,22 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     if routed and resume and level!=parts[-1]:meta['dot']['effort_source']='bound-context'
                     if routed and prev and not resume and not direct:
                         meta['dot']['context']='fresh-history-or-settings-changed'
+                    hits=None
+                    if (session and not memory_meta and not reference and not media and not info
+                            and os.environ.get('DOT_LONG_CONTEXT')=='1'
+                            and all(isinstance(m.get('content'),str) and not m.get('tool_calls')
+                                    and m['role']!='tool' for m in msgs)):
+                        import long140,sqlite3
+                        index=scoped(key,'local-index',session,remote,model,level)
+                        try:
+                            await asyncio.to_thread(long140.update,root,index,msgs)
+                            if not resume:
+                                hits=await asyncio.to_thread(long140.search,root,index,msgs[-1]['content'])
+                        except (OSError,ValueError,sqlite3.Error):
+                            return err('local context unavailable',503)
                     with perf.stage('history'):
                         q,config,expected=prompt(b,(rendered,tools,fmt,model,level),tag,prev,meta['dot'],(settings,resume),
-                                                 exact_echo=bool(getattr(driver,'existing_pin',None)))
+                                                 exact_echo=bool(getattr(driver,'existing_pin',None)),hits=hits)
                 except inputs.InputError as ex:return err(ex)
                 except ValueError:return err('invalid request during preparation')
                 if event.is_set() or not r.transport or r.transport.is_closing():return err(inputs.InputError('cancelled before send',503,'not_submitted',None))

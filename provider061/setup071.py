@@ -420,6 +420,9 @@ def run(argv):
               'Legacy: setup | pair | serve [--desktop | --accessible] | hermes | opencode | autopilot')
         return 0 if argv else 2
     cmd, *args = argv
+    if argv==['context-test']:
+        import long140
+        return long140.diagnostic()
     flags = set(AGENTS) if cmd in ('up','connect','disconnect') else set()
     if cmd == 'up':
         flags.discard('--cline')
