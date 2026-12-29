@@ -307,12 +307,29 @@ def browser_prompt(prefix,data,report,*,exact_echo=True):
     if report is not None:report.update(compressed=data['messages'] is not messages,browser_units=actual)
     return wire
 
+def history_digest(messages):
+    # Hermes reserializes tool arguments. Match the same parsed JSON as signed_call,
+    # without changing the original messages, call IDs or request replay keys.
+    normalized=[]
+    for msg in messages:
+        if msg.get('tool_calls'):
+            calls=[]
+            for call in msg['tool_calls']:
+                if call['id'].startswith('call_d7_'):
+                    fn=call['function']
+                    args=json.dumps(strict_json(fn['arguments']),sort_keys=True,allow_nan=False)
+                    call=dict(call,function=dict(fn,arguments=args))
+                calls.append(call)
+            msg=dict(msg,tool_calls=calls)
+        normalized.append(msg)
+    return digest(normalized)
+
 def continuation(b,parts,prev,memory_meta=None):
     msgs,tools,fmt,model,level=parts
     settings=[tools,fmt,b.get('tool_choice','auto'),b.get('parallel_tool_calls',True),model,level]
     if b.get('model')==api071.AUTO_MODEL:settings.append(api071.AUTO_MODEL)
     if memory_meta:settings.append(['memory',memory_meta['project'],memory_meta['digest']])
-    exact=prev and len(msgs)>prev[0] and digest(msgs[:prev[0]])==prev[1]
+    exact=prev and len(msgs)>prev[0] and (digest(msgs[:prev[0]])==prev[1] or history_digest(msgs[:prev[0]])==prev[1])
     resume=exact and prev[2]==digest(settings)
     if (not memory_meta and exact and not resume and b.get('model')==api071.AUTO_MODEL and (
             (prev[5] and all(m['role']=='tool' and m['tool_call_id'].startswith('call_d7_')
@@ -1308,7 +1325,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 elif stream and not media and fmt['type']=='text' and stream.fragments<=1:meta['dot']['streaming']='single-text-delta'
                 obj=dict(meta,object='chat.completion',choices=[dict(index=0,message=msg,finish_reason='tool_calls' if msg.get('tool_calls') else 'stop')])
                 final=time.monotonic()
-                history=digest(msgs+[msg]) if session and (reference is None or msg.get('tool_calls')) else None
+                history=history_digest(msgs+[msg]) if session and (reference is None or msg.get('tool_calls')) else None
                 if current_generation:config=current_generation+':'+config
                 context=(session,len(msgs)+1,history,config,helper,meta['id'],remote,bool(msg.get('tool_calls')),dump(samples)) if session else None
                 save=sample is None and store and 'Idempotency-Key' in r.headers and not requires_media(msgs,routed)

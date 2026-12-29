@@ -21,6 +21,16 @@ class AgentSafety(unittest.TestCase):
     def test_duplicate_batch(self):
         with self.assertRaises(server.inputs.InputError):turn(history(0),(1,1))
 
+    def test_hermes_reorders_signed_arguments(self):
+        def signature(args):
+            msg=history(1)[1]
+            msg['tool_calls'][0]['id']='call_d7_example'
+            msg['tool_calls'][0]['function']['arguments']=args
+            return server.history_digest([msg])
+        original=signature('{"z":1,"a":2}')
+        self.assertEqual(original,signature('{"a": 2, "z": 1}'))
+        self.assertNotEqual(original,signature('{"a": 3, "z": 1}'))
+
     def test_loop(self):
         with self.assertRaises(server.inputs.InputError):turn(history(3),(2,1))
 
