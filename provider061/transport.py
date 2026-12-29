@@ -11,6 +11,15 @@ if __package__:
 else:
     import performance070 as perf, binding071 as binding, perf073
 
+def reply_limit():
+    value=os.getenv('DOT_REPLY_LIMIT','300')
+    return min(600,max(120,int(value))) if re.fullmatch('[0-9]{1,4}',value) else 300
+
+
+def extend_reply(deadline,hard,now,progress):
+    return min(hard,max(deadline,now+90)) if progress else deadline
+
+
 class TransportError(Exception): pass
 
 class DraftRefusal(TransportError):
@@ -870,7 +879,10 @@ class Browser:
         except Exception:
             # A lost click acknowledgement can still leave a confirmed reply.
             if not perf.stats(self).pending:raise
-        deadline=time.monotonic()+(120 if self.submitted_at else 5)
+        started=time.monotonic()
+        hard=started+(reply_limit() if self.submitted_at else 5)
+        deadline=min(hard,started+180)
+        longest=0
         last=None;recoveries=0
         while time.monotonic()<deadline:
             require(not cancel.is_set(),'cancelled locally')
@@ -888,6 +900,9 @@ class Browser:
             if changed is False:continue
             last=changed
             text,self.terminal=frame(last,tag,observe=observe)
+            if text and len(text)>longest:
+                longest=len(text)
+                deadline=extend_reply(deadline,hard,time.monotonic(),True)
             if self.terminal and self.existing_pin:
                 if __package__:
                     from . import existing073

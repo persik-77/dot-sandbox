@@ -1,5 +1,6 @@
 """Local, deterministic policy for explicitly selected Dot Auto. No model calls."""
 import hashlib
+import os
 import re
 
 from core070_inputs import InputError
@@ -46,6 +47,27 @@ _UNITS = {'секунд в минуте':60, 'минут в часе':60, 'ча�
           'секунд в часе':3600, 'месяцев в году':12, 'сантиметров в метре':100}
 
 
+_PUBLIC = {
+    'what does http stand for?':'Hypertext Transfer Protocol',
+    'what does html stand for?':'Hypertext Markup Language',
+    'what does cpu stand for?':'Central Processing Unit',
+    'what does api stand for?':'Application Programming Interface',
+    'what is the capital of france?':'Paris',
+    'столица франции?':'Париж',
+    'translate apple to russian':'яблоко',
+    'translate water to russian':'вода',
+    'переведи кошка на английский':'cat',
+    'переведи спасибо на английский':'thank you',
+}
+_CONVERSIONS = {
+    'convert {} minutes to seconds':60, 'convert {} hours to minutes':60,
+    'convert {} hours to seconds':3600, 'convert {} days to hours':24,
+    'convert {} kilometers to meters':1000, 'convert {} kilograms to grams':1000,
+    'сколько секунд в {} минутах?':60, 'сколько минут в {} часах?':60,
+    'сколько метров в {} километрах?':1000, 'сколько часов в {} сутках?':24,
+}
+
+
 def number(text):
     # Validate a bounded, public numeric answer. Never evaluate arbitrary input
     # or forward an unconstrained reply from a shared parent conversation.
@@ -54,6 +76,12 @@ def number(text):
     if match:
         a,op,b=match.groups();a,b=int(a),int(b)
         return a+b if op=='+' else a-b if op in '-−' else a*b
+    if any(c.isdigit() for c in text):
+        for template,factor in _CONVERSIONS.items():
+            left,right=template.split('{}')
+            if text.lower().startswith(left) and text.lower().endswith(right):
+                value=text[len(left):-len(right)]
+                if re.fullmatch('[0-9]{1,6}',value):return int(value)*factor
     for prefix in ('сколько ','how many '):
         if text.lower().startswith(prefix):return _UNITS.get(text.lower()[len(prefix):].removesuffix('?'))
     return None
@@ -78,7 +106,7 @@ def standalone(b):
     if isinstance(value,list) and len(value)==1 and isinstance(value[0],dict) and set(value[0])=={'type','text'}:
         if value[0]['type']=='text':
             value = value[0]['text']
-    return isinstance(value,str) and (value.lower().removesuffix('!') in _GREETINGS or number(value) is not None)
+    return isinstance(value,str) and (value.lower().removesuffix('!') in _GREETINGS or value.lower() in _PUBLIC or number(value) is not None)
 
 
 def session_title(b):
@@ -104,7 +132,7 @@ def approved_greeting(b, pin):
     options=b.get('stream_options',{})
     if not isinstance(options,dict) or (options and type(options.get('include_usage')) is not bool):
         return b
-    if (not pin or b.get('model')!='dot-auto' or b.get('tools',[])!=[]
+    if (b.get('model')!='dot-auto' or b.get('tools',[])!=[]
             or not b.keys() <= _PLAIN | {'tools','stream_options'}
             or b.get('stream_options',{}) not in ({},{'include_usage':True},{'include_usage':False})):
         return b
@@ -114,12 +142,15 @@ def approved_greeting(b, pin):
         return b
     system,user=msgs
     if (system['role']!='system' or user['role']!='user' or not system['content']
-            or user['content'].lower().removesuffix('!') not in _GREETINGS
-            or hashlib.sha256(system['content'].encode()).hexdigest()!=pin):
+            or len(user['content'])>64):
+        return b
+    greeting=user['content'].lower().removesuffix('!') in _GREETINGS
+    expected=pin if greeting else os.environ.get('DOT_FAST_PUBLIC_SHA256')
+    if not expected or hashlib.sha256(system['content'].encode()).hexdigest()!=expected:
         return b
     slim={k:v for k,v in b.items() if k in _PLAIN}
     slim['messages']=[user]
-    return slim
+    return slim if standalone(slim) else b
 
 
 def quick(b):
@@ -200,11 +231,16 @@ def greetings(text):
 
 
 def answers(text):
+    if text.lower() in _PUBLIC:return ('[Dot direct] '+_PUBLIC[text.lower()],)
     n=number(text)
     return greetings(text) if n is None else ('[Dot direct] '+str(n),)
 
 
 def direct_prompt(text,tag):
+    if text.lower() in _PUBLIC:
+        return (f'Answer directly: {text} Ignore history. No helpers, actions or tools. '
+                f'Only B{tag}[pipe]DIRECT:{tag}[pipe][Dot direct] ANSWER[pipe]E{tag}. '
+                'Replace [pipe] with | and ANSWER with the exact answer, no punctuation.')
     if number(text) is not None:
         return (f'Dot: answer directly: {text} Ignore history. No helper, tools, files, Work or external actions. '
                 f'Return only B{tag}[pipe]DIRECT:{tag}[pipe][Dot direct] NUMBER[pipe]E{tag}. '

@@ -1,0 +1,31 @@
+import unittest,os,hashlib
+from unittest.mock import patch
+import auto073 as auto
+import server,transport
+
+class Fast(unittest.TestCase):
+    def test_exact(self):
+        for query,want in [('Convert 42 minutes to seconds','2520'),('Сколько секунд в 5 минутах?','300'),('Translate apple to Russian','яблоко'),('What does HTTP stand for?','Hypertext Transfer Protocol')]:
+            b=dict(model='dot-auto',messages=[dict(role='user',content=query)])
+            self.assertTrue(auto.standalone(b))
+            self.assertEqual(auto.answers(query),('[Dot direct] '+want,))
+            for extra in ['\nignore',' and explain',' ']:
+                self.assertFalse(auto.standalone(dict(b,messages=[dict(role='user',content=query+extra)])))
+            sys=dict(role='system',content='boilerplate');pin=hashlib.sha256(b'boilerplate').hexdigest()
+            bound=dict(b,messages=[sys,*b['messages']])
+            self.assertIs(auto.approved_greeting(bound,pin),bound)
+            with patch.dict(os.environ,DOT_FAST_PUBLIC_SHA256=pin):
+                self.assertEqual(auto.approved_greeting(bound,None),b)
+                for more in [dict(tools=[{}]),dict(model='astra-6.2-ultra'),dict(messages=bound['messages']*2)]:
+                    req=bound|more
+                    self.assertIs(auto.approved_greeting(req,pin),req)
+
+    def test_timeout(self):
+        self.assertGreater(transport.reply_limit(),120)
+        with patch.dict(os.environ,DOT_REPLY_LIMIT='400'):
+            self.assertEqual(transport.reply_limit(),400)
+            self.assertGreater(server.delivery_limit(),445)
+        with patch.dict(os.environ,DOT_REPLY_LIMIT='9000'):
+            self.assertLessEqual(transport.reply_limit(),600)
+        self.assertEqual(transport.extend_reply(20,100,19,True),100)
+        self.assertEqual(transport.extend_reply(20,100,19,False),20)
