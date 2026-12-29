@@ -681,7 +681,7 @@ In a new directory, place `dot-sandbox-v0.11.1-source.tar.gz`, `SHA256SUMS` and 
 ```sh
 set -eu
 openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
-grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.11\.0-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
+grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.11\.1-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
 test ! -e dot-sandbox-v0.11.1 && test ! -L dot-sandbox-v0.11.1 || exit 1
 tar -xzf dot-sandbox-v0.11.1-source.tar.gz
 cd dot-sandbox-v0.11.1
