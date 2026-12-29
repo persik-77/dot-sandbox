@@ -4,6 +4,10 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.11.1 — Guided setup (candidate)
+
+Choose Provider alone or add Sandbox and Autopilot. The full source now includes Install.cmd and Install.command. VM provisioning is opt-in. Sign-in remains manual.
+
 ## 0.11.0 (2026-12-28)
 
 - Experimental Provider: detached delivery, scoped reconciliation, validation before enqueue.
