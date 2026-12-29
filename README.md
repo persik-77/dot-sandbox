@@ -246,6 +246,8 @@ In a reviewed **full checkout** use `./dot-sandbox --version` and `./dot-sandbox
 
 ## Quick install
 
+**Guided setup from the verified full source folder (Python 3.11+):** [Windows](Install.cmd) · [Apple Silicon](Install.command) · [Linux](Install.command). Open `Install.cmd` on Windows or `Install.command` on Mac; on Linux run `sh Install.command`. Do not download the launcher alone. Choose Provider to skip Docker and Linux VMs. The other modes use Docker on Linux, WSL2 on Windows or Lima on macOS (requires Homebrew). Review the prompts before installing packages. Windows may require administrator approval and a restart. Sign in yourself. Keep this folder after setup. Windows and macOS remain previews.
+
 ![Check the Linux setup, then spot why one running task shows up as two.](docs/media/quick-install.gif)
 
 *Check the Linux setup, then spot why one running task shows up as two.* [Animated walkthrough · 25s · 1080p MP4](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/quick-install.mp4)
