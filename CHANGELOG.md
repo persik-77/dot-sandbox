@@ -4,6 +4,13 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.14.0 (Scaling and context)
+
+- Optional loopback Provider pool, per-client queue and local latency metrics. Preview, not a hosted service.
+- Opt-in SQLite history retrieval and offline context-test. No increase to the native model window.
+- Scoped Hermes tool expansion, explicit preset precedence and bounded owner-defined status polling.
+- Expiring dashboard read links, pool status view, updated Doctor and hashed guided installation dependencies.
+
 ## 0.13.1 (Agent reliability)
 
 - Opt-in supersession of active non-streamed text responses. No stale tool batch is delivered after a successful fence.

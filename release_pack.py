@@ -1,4 +1,4 @@
-"""Build unsigned v0.13.1 Core updater assets from Git objects, never the worktree."""
+"""Build unsigned v0.14.0 Core updater assets from Git objects, never the worktree."""
 import argparse
 import hashlib
 import io
@@ -9,7 +9,7 @@ import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '0.13.1'
+VERSION = '0.14.0'
 ARCHES = ('amd64', 'arm64')
 LIMIT = 64 * 1024 * 1024
 # Exact paths only: even tracked local state, credentials and build outputs stay out.
