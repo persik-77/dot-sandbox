@@ -27,7 +27,7 @@ for candidate in python3.14 python3.13 python3.12 python3.11 python3; do
     if [ ! -x "$prefix/bin/python" ]; then
         "$candidate" -I -B -m venv "$prefix" || exit 2
     fi
-    if "$prefix/bin/python" -I -B -m pip --isolated install --only-binary=:all: -r "$here/provider061/requirements.txt" PyYAML==6.0.3; then
+    if "$prefix/bin/python" -I -B -m pip --isolated install --only-binary=:all: --require-hashes -r "$here/provider061/runtime.lock"; then
         installed=$candidate
         break
     fi

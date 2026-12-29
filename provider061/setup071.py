@@ -29,7 +29,7 @@ CLIENTS = ('connect', 'disconnect', 'rotate-key')
 DEFAULT = api071.caps.DEFAULT
 AGENTS = tuple('--' + name for name in clients071_profiles.NAMES)
 YAML = 'PyYAML==6.0.3'
-VIEW_CRYPTO = 'cryptography==46.0.7'
+VIEW_CRYPTO = 'cryptography==51.0.1'
 
 
 def settings():
@@ -295,7 +295,7 @@ def prepare(home, port):
                     packages(['python3-venv'])
                     sp.run([sys.executable, '-IB', '-m', 'venv', str(env)], check=True)
                 install = [exe, '-IB', '-m', 'pip', '--isolated', 'install']
-            if sp.run([*install, '-r', str(HERE/'requirements.txt'), *extras()], capture_output=True).returncode:
+            if sp.run([*install, '--require-hashes', '--only-binary=:all:', '-r', str(HERE/'runtime.lock')], capture_output=True).returncode:
                 raise Problem('Transport installation failed. Check package index access and Python wheel availability, then retry.')
             if not dependencies(exe):
                 raise Problem('Dependency check failed. Verify the supported Python version.')

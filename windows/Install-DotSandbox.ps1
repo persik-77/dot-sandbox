@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Split-Path -Parent $here
 $cli = Join-Path $here 'cli.py'
-$requirements = Join-Path $repo 'provider061\requirements.txt'
+$requirements = Join-Path $repo 'provider061\runtime.lock'
 
 function Find-Python {
     foreach ($name in @('python', 'python3')) {
@@ -74,7 +74,7 @@ if (-not (Test-Path $venvPython)) {
     if ($LASTEXITCODE -ne 0) { throw 'venv creation failed' }
 }
 Write-Output 'Installing pinned Provider dependencies into the private environment.'
-& $venvPython -I -m pip --isolated install --only-binary=:all: --disable-pip-version-check -r $requirements
+& $venvPython -I -m pip --isolated install --only-binary=:all: --disable-pip-version-check --require-hashes -r $requirements
 if ($LASTEXITCODE -ne 0) { throw 'dependency install failed' }
 
 $chrome = $env:DOT_WIN_CHROME
