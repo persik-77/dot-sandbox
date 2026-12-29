@@ -4,6 +4,11 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.13.0 (Agent reliability)
+
+- Reject duplicate parallel calls and repeated no-progress batches before tool delivery.
+- Preserve out-of-order results and allow new instructions after repeated calls.
+
 ## 0.12.1 (Provider performance)
 
 - Bounded public Auto queries, longer browser observation with progress, and explicit replay-only recovery. [Usage and limitations](docs/perf121.md).
