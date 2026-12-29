@@ -436,6 +436,28 @@ def check_calls(msgs,scope):
 def tool_batch(scope,remote,calls):
     return scoped(scope,'stateless-tool-batch',remote,sorted(c['id'] for c in calls))
 
+def guard_batch(messages,calls):
+    # Compare results by call ID, not by their arrival order. Never cross a user turn.
+    def key(call):
+        fn=call['function']
+        return digest([fn['name'],strict_json(fn['arguments'])])
+    keys=sorted(map(key,calls))
+    if len(set(keys))!=len(keys):
+        raise inputs.InputError('duplicate parallel action; inspect before retrying',409,'duplicate_action')
+    results={};last=None;count=0
+    for msg in reversed(messages):
+        if msg['role']=='tool':
+            results[msg['tool_call_id']]=msg.get('content')
+            continue
+        batch=msg.get('tool_calls') or []
+        if msg['role']!='assistant' or len(batch)!=len(keys):break
+        if any(c['id'] not in results for c in batch):break
+        pairs=sorted((key(c),digest(results[c['id']])) for c in batch)
+        if [k for k,_ in pairs]!=keys or (last is not None and last!=pairs):break
+        last=pairs;results.clear();count+=1
+        if count==3:
+            raise inputs.InputError('repeated actions without progress; change the task or inspect results',409,'tool_loop')
+
 def decode(raw,parts,b):
     _,tools,fmt,_,_=parts;out:dict=dict(role='assistant',content=raw)
     if tools:
@@ -447,6 +469,7 @@ def decode(raw,parts,b):
                 check(isinstance(call,dict) and set(call)=={'name','arguments'},'invalid tool fields')
                 name=call['name'];args=call['arguments'];check(name in tools and type(args) is dict,'tool not offered');valid(tools[name].get('parameters',{'type':'object'}),args)
                 out['tool_calls'].append(dict(type='function',id='call_'+secrets.token_hex(10),function=dict(name=name,arguments=dump(args))))
+            guard_batch(parts[0],out['tool_calls'])
             return out
         check(set(obj)=={'content'} and b.get('tool_choice','auto')=='auto','required tool missing');out['content']=obj['content'] if isinstance(obj['content'],str) else dump(obj['content'])
     check(out['content'].strip(),'empty response')
