@@ -1,6 +1,20 @@
 import json,unittest
 import server
 
+from test_core070 import Local,user
+from test_core070_tools import TOOLS
+
+class Replay(Local):
+    async def test_no_cross_endpoint_tool_replay(self):
+        self.driver.answer='{"content":"ok"}'
+        headers={**self.h,'Idempotency-Key':'cross-route'}
+        payload=dict(model='gpt-6.2-astra',reasoning_effort='high',messages=[user('go')],tools=TOOLS)
+        first=await self.client.post('/v1/chat/completions',json=payload,headers=headers)
+        self.assertEqual(first.status,200)
+        other=await self.client.post('/hermes/v1/chat/completions',json=payload,headers=headers)
+        self.assertEqual(other.status,409)
+        self.assertEqual(len(self.driver.sent),1)
+
 class Envelopes(unittest.TestCase):
     def decode(self,hermes=True,parallel=True,values=(1,2)):
         calls=[dict(name='foo',arguments=dict(i=i)) for i in values]

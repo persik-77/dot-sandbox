@@ -247,8 +247,13 @@ function render(moveFocus) {
   if (moveFocus) { const h = app.querySelector('h1'); if (h) h.focus(); }
   return m ? 'task' : 'home';
 }
-const viewKey = /^#view=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1];
-if (viewKey) history.replaceState(null, '', location.pathname);
+let viewKey;
+function captureView() {
+  const match = /^#view=([A-Za-z0-9_-]{43})$/.exec(location.hash);
+  if (!match) return false;
+  viewKey=match[1]; history.replaceState(null, '', location.pathname); return true;
+}
+if (!SNAPSHOT) captureView();
 async function refresh() {
   try {
     const r = await fetch('model.json', {cache: 'no-store', credentials: 'omit', redirect:'error', headers: viewKey ? {Authorization:'Bearer '+viewKey} : {}});
@@ -259,7 +264,7 @@ async function refresh() {
   } catch (e) { error = e.message || 'unknown error'; }
   const route = render(false); lastRoute = route; say(error ? 'Refresh failed' : 'Updated');
 }
-window.addEventListener('hashchange', () => { prevRoute = lastRoute; lastRoute = render(true); });
+window.addEventListener('hashchange', () => { if (!SNAPSHOT && captureView()) { refresh(); return; } prevRoute = lastRoute; lastRoute = render(true); });
 lastRoute = render(false);
 if (!SNAPSHOT) { refresh(); setInterval(() => { if (!document.hidden && !document.querySelector('details[open],input:focus')) refresh(); }, REFRESH_MS); }
 </script></body></html>

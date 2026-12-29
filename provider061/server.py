@@ -1012,6 +1012,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                   nested='reasoning' in b,effort_field='reasoning_effort' in b,model=model,effort=level)
             reference=r.headers.get('X-Dot-Resume')
             claim=[original,reference,store]
+            if hermes and tools:claim.append({'tool_delivery':'hermes-140'})
             if policy=='preset':claim.append({'reasoning_policy':policy})
             supersede=r.headers.get('X-Dot-Supersede')
             can_replace=bool(binding and not title and msgs[-1]['role']=='user' and

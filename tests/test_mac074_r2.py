@@ -117,7 +117,10 @@ class DarwinInstaller(unittest.TestCase):
         script = (ROOT / 'install074.sh').read_text()
         self.assertIn('python3.14 python3.13 python3.12 python3.11 python3', script)
         self.assertIn('(3, 14)', script)
-        self.assertIn('PyYAML==6.0.3', script)
+        self.assertIn('--require-hashes -r "$here/provider061/runtime.lock"', script)
+        lock = (ROOT / 'provider061/runtime.lock').read_text().lower()
+        self.assertIn('PyYAML==6.0.3'.lower(), lock)
+        self.assertRegex(lock, r'(?m)^pyyaml==6\.0\.3 .*\n +--hash=sha256:[a-f0-9]{64}')
 
 
 class ToolPromptBudget(unittest.TestCase):

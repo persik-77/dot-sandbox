@@ -40,7 +40,7 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
             async def health(r):return web.json_response(dict(ready=True,authorized=True))
             async def echo(r,node=n):
                 self.assertEqual(r.headers['Authorization'],'Bearer '+node*48)
-                seen.append((node,r.headers['X-Dot-Binding']))
+                seen.append((node,r.headers['X-Dot-Binding'],r.headers.get('X-Dot-User'),r.headers.get('X-Dot-Task'),r.headers.get('X-Stainless-Retry-Count')))
                 return web.json_response(dict(node=node))
             service.router.add_get('/health',health);service.router.add_post('/v1/chat/completions',echo)
             server=TestServer(service);await server.start_server();self.addAsyncCleanup(server.close)
@@ -51,4 +51,9 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                     r=await client.post('/v1/chat/completions',headers={'Authorization':'Bearer '+name*48,'X-Dot-Binding':'same'},json={})
                     self.assertEqual(r.status,200);await r.read()
                 self.assertEqual([x[0] for x in seen],['a','b','a']);self.assertNotEqual(seen[0][1],seen[1][1])
+                for u in ['first','second']:
+                    hdr={'Authorization':'Bearer '+'x'*48,'X-Dot-Binding':'same','X-Dot-User':u,'X-Dot-Task':'title','X-Stainless-Retry-Count':'1'}
+                    r=await client.post('/v1/chat/completions',headers=hdr,json={});await r.read()
+                    self.assertEqual(seen[-1][2:],(u,'title','1'))
+                self.assertNotEqual(seen[-1][1],seen[-2][1])
                 self.assertEqual((await client.get('/health')).status,401)

@@ -92,12 +92,12 @@ def app(root,nodes,clients,limit=8):
                 queued=sum(1 for jobs in q.wait.values() for j in jobs if j[0]==owner)))
         if r.headers.get('X-Dot-Supersede') is not None:
             raise web.HTTPConflict(text='active steering requires a direct Provider connection')
-        headers={k:r.headers[k] for k in ('X-Dot-Client','Idempotency-Key','X-Dot-Resume','X-Dot-Steerable','X-Dot-Supersede','X-Dot-Replay-Only','X-Dot-Reasoning-Policy','X-Dot-Store') if k in r.headers}
+        headers={k:r.headers[k] for k in ('X-Dot-Client','X-Dot-User','X-Dot-Task','X-Stainless-Retry-Count','Idempotency-Key','X-Dot-Resume','X-Dot-Steerable','X-Dot-Supersede','X-Dot-Replay-Only','X-Dot-Reasoning-Policy','X-Dot-Store') if k in r.headers}
         try:
             binding=api071.binding(r.headers)
             if not binding or not binding.isascii():raise ValueError
         except ValueError:raise web.HTTPBadRequest(text='unique ASCII chat binding required')
-        scope=hashlib.sha256(json.dumps([owner,headers.get('X-Dot-Client'),binding]).encode()).hexdigest()
+        scope=hashlib.sha256(json.dumps([owner,headers.get('X-Dot-Client'),headers.get('X-Dot-User'),binding]).encode()).hexdigest()
         headers['X-Dot-Binding']='pool-'+scope
         if r.content_type!='application/json':raise web.HTTPUnsupportedMediaType()
         raw=await r.read()
