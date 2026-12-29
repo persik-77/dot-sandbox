@@ -1,5 +1,6 @@
 import asyncio
 from test_core070 import Local
+from test_core070_tools import TOOLS
 
 class ActiveSteer(Local):
     async def test_fence(self):
@@ -11,7 +12,8 @@ class ActiveSteer(Local):
         self.driver.turn=hold
         old={'Idempotency-Key':'a','X-Dot-Steerable':'1'}
         new={'Idempotency-Key':'b','X-Dot-Supersede':'a'}
-        first=asyncio.create_task(self.post('old',headers=old))
+        self.driver.answer='{"calls":[{"name":"read","arguments":{"line":1}}]}'
+        first=asyncio.create_task(self.post('old',headers=old,tools=TOOLS))
         try:
             await asyncio.wait_for(entered.wait(),3)
             foreign=await self.post('other',headers={**new,'X-Dot-Binding':'other'})
@@ -28,7 +30,7 @@ class ActiveSteer(Local):
         self.assertEqual(after.status,200)
         self.assertEqual(len(self.driver.sent),2)
         self.assertNotIn('old',self.driver.sent[-1][0].split('messages')[-1])
-        self.assertNotEqual((await self.post('old',headers=old)).status,200)
+        self.assertNotEqual((await self.post('old',headers=old,tools=TOOLS)).status,200)
         self.assertEqual(len(self.driver.sent),2)
 
     async def test_no_partial_output(self):
