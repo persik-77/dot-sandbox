@@ -65,6 +65,10 @@ class ProviderTests(unittest.TestCase):
     def test_local_diagnostics_offline(self):
         with patch.object(service.runtime, 'owner', return_value=None), patch.object(service, 'request', side_effect=AssertionError):
             self.assertNotEqual(service.main(['doctor']), 0)
+            report=json.loads(self.out.getvalue())
+            self.assertEqual(report['context']['browser_utf16'],45000)
+            self.assertIn('provider up',report['next_step'])
+            self.assertIn('hermes',report['client_binaries'])
             service.main(['status'])
         self.assertIn('127.0.0.1:19999', self.out.getvalue())
         self.assertNotIn(self.sample, self.out.getvalue())

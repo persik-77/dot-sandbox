@@ -360,6 +360,24 @@ def doctor(home, port):
                 result.update(report)
             except (OSError, ValueError, Problem, http.client.HTTPException, AttributeError):
                 result['last_error'] = 'health_unavailable'
+    result['context']=dict(browser_utf16=api071.BROWSER_LIMIT_UTF16,
+                           native_tokens=None,local_index=os.getenv('DOT_LONG_CONTEXT')=='1')
+    result['client_binaries']={name:bool(shutil.which(name)) for name in ('hermes','opencode','openclaw','cline','aider','n8n')}
+    if result.get('pending_verification') is True or result.get('reconciliation_required') is True:
+        hint='Inspect the pending turn and delivery receipt before sending anything else.'
+    elif not result['server']:
+        hint='Check provider logs and run provider up if stopped.'
+    elif result['browser'] is False:
+        hint='Reopen the paired browser profile and its original Dot tab.'
+    elif result['authorized'] is False:
+        hint='Sign in using provider login and check provider doctor again.'
+    elif result.get('busy') is True:
+        hint='Wait for the current turn; do not submit a duplicate.'
+    elif result['ready']:
+        hint='Run provider models to inspect the available presets.'
+    else:
+        hint='Inspect the paired tab, drafts and provider logs.'
+    result['next_step']=hint
     print(json.dumps(result, indent=2))
     return 0 if result['ready'] else 1
 
