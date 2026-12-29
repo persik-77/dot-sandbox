@@ -215,7 +215,7 @@ class Local(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(result.body)['dot']['delivery'],'detached')
         state = await self.send('/v1/requests/gone', headers=h)
         self.assertEqual(json.loads(state.body)['stage'],'complete')
-        replay = await self.chat('go',h)
+        replay = await self.chat('go',h|{'X-Dot-Replay-Only':'1'})
         self.assertEqual(replay.status,200)
         self.assertEqual(json.loads(replay.body)['dot']['delivery'],'detached')
         self.assertEqual(len(self.driver.sent),1)

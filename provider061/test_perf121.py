@@ -3,6 +3,20 @@ from unittest.mock import patch
 import auto073 as auto
 import server,transport
 
+from test_core070 import Local
+
+class Recover(Local):
+    async def test_no_send(self):
+        h={'Idempotency-Key':'late','X-Dot-Replay-Only':'1'}
+        self.assertEqual((await self.post(headers=h)).status,409)
+        self.assertFalse(self.driver.sent)
+        original=await self.ok(headers={'Idempotency-Key':'late'})
+        cached=await self.ok(headers=h)
+        self.assertEqual(original['choices'],cached['choices'])
+        self.assertEqual((await self.post('changed',headers=h)).status,409)
+        self.assertEqual((await self.post(headers=h|{'X-Dot-Binding':'other'})).status,409)
+        self.assertEqual(len(self.driver.sent),1)
+
 class Fast(unittest.TestCase):
     def test_exact(self):
         for query,want in [('Convert 42 minutes to seconds','2520'),('Сколько секунд в 5 минутах?','300'),('Translate apple to Russian','яблоко'),('What does HTTP stand for?','Hypertext Transfer Protocol')]:

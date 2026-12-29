@@ -982,6 +982,9 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             check(re.fullmatch('[0-9]{1,6}',retry),'invalid retry count')
             if int(retry) and ('Idempotency-Key' not in r.headers or not ledger.status(k,scope)):
                 return conflict('cannot identify original delivery; inspect status, do not resend','retry_unverified')
+            replay_only=r.headers.get('X-Dot-Replay-Only')
+            if replay_only is not None and (replay_only!='1' or 'Idempotency-Key' not in r.headers):
+                return err('replay-only requires 1 and the original Idempotency-Key',400)
             joined=k in pending
             if joined:
                 existing,finished=pending[k]
@@ -1003,6 +1006,8 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             except inputs.InputError as ex:
                 if ex.code=='delivery_unknown':return unknown_delivery(ledger,scope)
                 raise
+            if replay_only and prior is None:
+                return conflict('no completed stored response; nothing sent','replay_unavailable')
             if joined and prior is None:
                 return conflict('original not sent; inspect status before retry','not_submitted')
         except web.HTTPRequestEntityTooLarge:
@@ -1280,6 +1285,9 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     confirmed=bool(early and early<len(raw) and driver.terminal is True and bound_vision(driver)
                                    and helper_observation(helper_probe,scope,remote,k,tag,helper,raw,True))
                     meta['dot'].update(stream_source='parent-dom',direct_helper_stream='observed' if confirmed else 'unverified')
+                trace(prefix_events=observations,client_deltas=stream.fragments if stream else 0,
+                      early_visible=bool(first is not None and observations>1 and stream and stream.fragments),
+                      helper_proven=meta['dot'].get('direct_helper_stream')=='observed')
                 if msg.get('tool_calls'):meta['dot']['streaming']='validated-tool-batch'
                 elif stream and not media and fmt['type']=='text' and stream.fragments<=1:meta['dot']['streaming']='single-text-delta'
                 obj=dict(meta,object='chat.completion',choices=[dict(index=0,message=msg,finish_reason='tool_calls' if msg.get('tool_calls') else 'stop')])

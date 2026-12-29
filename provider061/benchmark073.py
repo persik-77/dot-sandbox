@@ -239,7 +239,7 @@ class LocalDot:
 
     @contextmanager
     def request(self, path, headers, body=None):
-        conn = HTTPConnection('127.0.0.1', self.port, timeout=180)
+        conn = HTTPConnection('127.0.0.1', self.port, timeout=660 if body else 18)
         try:
             self.connect(conn, self.home, self.port)
             conn.request('POST' if body else 'GET', path, body,
