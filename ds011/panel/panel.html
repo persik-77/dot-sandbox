@@ -155,6 +155,18 @@ function home(root) {
   [['Projects', M.projects.length], ['Need attention', need.length], ['Working', all.filter(x => x.s.status === 'working').length], ['Verified steps', all.filter(x => x.s.status === 'verified').length]]
     .forEach(([k, v]) => { const li = el('li'); li.append(el('b', '', v), el('span', 'small', k)); sum.append(li); });
   root.append(sum);
+  if ('pool' in M) {
+    root.append(el('h2','','Dot Provider · your activity'));
+    if (!Array.isArray(M.pool)) root.append(el('p','banner','Pool unavailable. Check the port and access token.'));
+    else for (const n of M.pool) {
+      const seconds = ms => ms == null ? '—' : (ms/1000).toFixed(2)+' s';
+      const row=el('section','card');
+      row.append(el('h3','',n.name+' · '+(!n.online?'Offline':n.active?'Working':'Online')),
+        el('p','row',`Queue: ${n.queued} · estimated wait: ${seconds(n.estimate_ms)} · completed: ${n.completed} · errors: ${n.errors}`),
+        el('p','small',`Median: ${seconds(n.median_ms)} · P95: ${seconds(n.p95_ms)}`));
+      root.append(row);
+    }
+  }
   if (!M.projects.length) {
     const e = el('div', 'empty'); e.append(el('h2', '', 'No projects yet'), el('p', 'small', 'Register a project and start a task: ./dot-sandbox quickstart --mode sandbox, then ./dot-sandbox autopilot start. Tasks appear here on the next refresh.'));
     root.append(e); return;

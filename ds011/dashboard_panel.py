@@ -138,6 +138,26 @@ def serve(collect, port=0, host='127.0.0.1', *, lease=None):
     return server
 
 
+def pool_summary(port,key):
+    import http.client
+    import re
+    conn=http.client.HTTPConnection('127.0.0.1',port,timeout=2)
+    try:
+        conn.request('GET','/metrics',headers={'Authorization':'Bearer '+key})
+        res=conn.getresponse()
+        if res.status!=200:return None
+        data=json.loads(res.read(262144));rows=[]
+        for item in data['nodes'][:64]:
+            if not re.fullmatch('[a-zA-Z0-9_-]{1,48}',item['name']):continue
+            row={'name':item['name'],'online':item['online'] is True,'active':item['active'] is True}
+            for k in ('queued','completed','errors','median_ms','p95_ms','estimate_ms'):
+                value=item.get(k);row[k]=value if type(value) is int and 0<=value<10**12 else None
+            rows.append(row)
+        return rows
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,http.client.HTTPException):return None
+    finally:conn.close()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Read-only Dot Sandbox panel on 127.0.0.1.')
     parser.add_argument('--state', type=Path, action='append',
@@ -148,6 +168,7 @@ def main(argv=None):
     parser.add_argument('--owner-project',help='optional 15 minute queue control lease for one project')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--snapshot', type=Path, help='write a self-contained page and exit')
+    parser.add_argument('--pool-port',type=int,help='Optional local pool; enter a client token privately')
     args = parser.parse_args(argv)
     import os
     state = args.state or ([Path(os.environ['DOT_SANDBOX_AUTOPILOT_ROOT'])]
@@ -177,6 +198,12 @@ def main(argv=None):
                     diff_sha=args.owner_diff_sha,notes=notes)
         read=collect
         collect=lambda:dict(read(),control_project=args.owner_project)
+    if args.pool_port is not None:
+        if not sys.stdin.isatty() or not 1024<=args.pool_port<=65535:parser.error('expected a local pool port and private terminal')
+        import getpass
+        token=getpass.getpass('Local pool client token: ')
+        base_collect=collect
+        collect=lambda:dict(base_collect(),pool=pool_summary(args.pool_port,token))
     server = serve(collect, args.port,lease=lease)
     print(f'Local panel: http://127.0.0.1:{server.server_address[1]}/#view={server.view_key}  (private, 1 hour; Ctrl+C to stop)', flush=True)
     try:

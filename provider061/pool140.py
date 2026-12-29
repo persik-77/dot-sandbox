@@ -58,7 +58,29 @@ def app(root,nodes,clients,limit=8):
     q=Queue(root/'routes.sqlite',nodes,limit);q.online.clear()
     api=web.Application(client_max_size=32*1024**2)
     session=None
-    metrics=collections.deque(maxlen=256)
+    metrics={name:collections.deque(maxlen=256) for name in clients}
+    q.db.execute('CREATE TABLE IF NOT EXISTS timings(id INTEGER PRIMARY KEY, client TEXT, data TEXT)')
+    for name in clients:
+        rows=q.db.execute('SELECT data FROM timings WHERE client=? ORDER BY id DESC LIMIT 256',(name,)).fetchall()
+        metrics[name].extend(json.loads(row[0]) for row in reversed(rows))
+    running={}
+    def record(owner,item):
+        metrics[owner].append(item)
+        with q.db:
+            q.db.execute('INSERT INTO timings(client,data) VALUES(?,?)',(owner,json.dumps(item)))
+            q.db.execute('DELETE FROM timings WHERE client=? AND id NOT IN (SELECT id FROM timings WHERE client=? ORDER BY id DESC LIMIT 256)',(owner,owner))
+    def snapshot(owner):
+        rows=list(metrics[owner]);summary=[]
+        for n in sorted(nodes):
+            history=[x for x in rows if x['node']==n]
+            durations=sorted(x['total_ms'] for x in history if x['status']==200)
+            ahead=[i+int(n in q.current) for i,t in enumerate(q.wait[n]) if t[0]==owner]
+            summary.append(dict(name=n,online=n in q.online,active=running.get(n)==owner,
+                queued=len(ahead),completed=len(durations),errors=len(history)-len(durations),
+                median_ms=durations[len(durations)//2] if durations else None,
+                p95_ms=durations[(len(durations)*95-1)//100] if durations else None,
+                estimate_ms=round(min(ahead)*q.mean[n]*1000) if ahead and n in q.mean else None))
+        return dict(nodes=summary,recent=rows,queued=sum(row['queued'] for row in summary))
     def url(n,path):return 'http://127.0.0.1:'+str(nodes[n]['port'])+path
     def auth(n):return {'Authorization':'Bearer '+nodes[n]['key']}
     async def probe(n):
@@ -88,8 +110,7 @@ def app(root,nodes,clients,limit=8):
         if not owner:raise web.HTTPUnauthorized()
         if r.path=='/health':return web.json_response(dict(online=len(q.online),nodes=len(nodes)))
         if r.path=='/metrics':
-            return web.json_response(dict(recent=[item for ident,item in metrics if ident==owner],
-                queued=sum(1 for jobs in q.wait.values() for j in jobs if j[0]==owner)))
+            return web.json_response(snapshot(owner),headers={'Cache-Control':'no-store'})
         if r.headers.get('X-Dot-Supersede') is not None:
             raise web.HTTPConflict(text='active steering requires a direct Provider connection')
         headers={k:r.headers[k] for k in ('X-Dot-Client','X-Dot-User','X-Dot-Task','X-Stainless-Retry-Count','Idempotency-Key','X-Dot-Resume','X-Dot-Steerable','X-Dot-Supersede','X-Dot-Replay-Only','X-Dot-Reasoning-Policy','X-Dot-Store') if k in r.headers}
@@ -114,7 +135,7 @@ def app(root,nodes,clients,limit=8):
                     if not r.transport or r.transport.is_closing():raise web.HTTPRequestTimeout()
             if not r.transport or r.transport.is_closing():raise web.HTTPRequestTimeout()
             if n not in q.online:raise web.HTTPServiceUnavailable(text='bound provider offline')
-            admitted=time.monotonic()
+            admitted=time.monotonic();running[n]=owner
             headers.update(auth(n));headers['Content-Type']='application/json'
             async with session.post(url(n,r.path),data=raw,headers=headers,allow_redirects=False) as upstream:
                 if upstream.status>=300 and upstream.status<400:raise web.HTTPBadGateway()
@@ -131,10 +152,11 @@ def app(root,nodes,clients,limit=8):
             raise web.HTTPBadGateway(text='delivery uncertain; inspect before retry')
         finally:
             q.leave(n,ticket)
-            metrics.append((owner,dict(status=response.status if response else None,
+            if admitted is not None:running.pop(n,None)
+            record(owner,dict(node=n,status=response.status if response is not None else None,
                 queue_ms=round(((admitted or time.monotonic())-start)*1000),
                 first_byte_ms=round((first-start)*1000) if first else None,
-                total_ms=round((time.monotonic()-start)*1000))))
+                total_ms=round((time.monotonic()-start)*1000)))
     api.router.add_get('/health',handle)
     api.router.add_get('/metrics',handle)
     for path in ('/v1/chat/completions','/hermes/v1/chat/completions'):api.router.add_post(path,handle)
