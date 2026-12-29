@@ -97,6 +97,28 @@ def session_title(b):
                 'properties':{'title':{'type':'string'}},'required':['title'],'additionalProperties':False}}})
 
 
+def approved_greeting(b, pin):
+    """An operator may approve one exact boilerplate for standalone greetings.
+    No fuzzy prefix matching, recalled memory or tool-bearing messages here.
+    """
+    if (not pin or b.get('model')!='dot-auto' or b.get('tools',[])!=[]
+            or not b.keys() <= _PLAIN | {'tools','stream_options'}
+            or b.get('stream_options',{}) not in ({},{'include_usage':True},{'include_usage':False})):
+        return b
+    msgs=b.get('messages')
+    if (not isinstance(msgs,list) or len(msgs)!=2 or not all(isinstance(m,dict) and
+            set(m)=={'role','content'} and isinstance(m['content'],str) for m in msgs)):
+        return b
+    system,user=msgs
+    if (system['role']!='system' or user['role']!='user' or not system['content']
+            or user['content'].lower().removesuffix('!') not in _GREETINGS
+            or hashlib.sha256(system['content'].encode()).hexdigest()!=pin):
+        return b
+    slim={k:v for k,v in b.items() if k in _PLAIN}
+    slim['messages']=[user]
+    return slim
+
+
 def quick(b):
     """Explicit Hermes-only opt-in for a context-independent first turn."""
     if (b.get('model')!='dot-auto' or b.get('tools',[])!=[]

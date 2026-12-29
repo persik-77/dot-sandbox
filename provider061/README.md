@@ -1,4 +1,4 @@
-# Dot Provider — experimental, 0.11.1 candidate
+# Dot Provider — experimental, 0.12.0 candidate
 
 This candidate has not passed owner acceptance. Earlier observations below are not evidence for Hermes 1.1.1 or a current installation. Use the operator matrix on an authorized disposable host. Client, browser and model verification are distinct.
 

@@ -256,6 +256,26 @@ def browser_prompt(prefix,data,report,*,exact_echo=True):
         if runs and browser_units(short)<=limit:
             data,wire,actual=candidate,short,browser_units(short)
             if report is not None:report.update(tool_descriptions_omitted=True,tool_descriptions_encoding='lossless-runs')
+    if actual>limit and tools and 'shared_tool_descriptions' not in data:
+        # Group only byte-identical descriptions. Never touch the authoritative
+        # schema, prior call map or session digest; only shrink the wire copy.
+        groups={}
+        for name,spec in tools.items():
+            desc=spec.get('description')
+            if isinstance(desc,str) and len(desc)>=128:
+                groups.setdefault(desc,[]).append(name)
+        shared=[dict(names=names,description=text) for text,names in groups.items() if len(names)>1]
+        if shared:
+            slim=tools.copy()
+            for group in shared:
+                for name in group['names']:
+                    slim[name]=tools[name].copy()
+                    del slim[name]['description']
+            candidate=dict(data,tools=slim,shared_tool_descriptions=shared)
+            short=prefix+encode_wire(candidate)
+            if browser_units(short)<actual:
+                data,wire,actual=candidate,short,browser_units(short)
+                if report is not None:report.update(tool_descriptions_encoding='shared-by-name')
     if actual>limit:
         envelope=browser_units(prefix+encode_wire(dict(data,messages=[])))
         if envelope<=limit:
@@ -661,6 +681,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
     if description_grant is not None:
         check(re.fullmatch('[a-f0-9]{64}',description_grant),'invalid parent description approval')
     ledger=Ledger(root);active={};lock=asyncio.Lock();cache=inputs.Cache()
+    replaceable=set()  # Bound user turns only, while waiting for the driver.
     pending={}
     trace_salt=secrets.token_hex(32)
     capabilities=caps.Capabilities(capability_source)
@@ -830,6 +851,16 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     b=strict_json((await r.read()).decode('utf-8'))
                 else:b=await r.json(loads=strict_json)
                 original=b
+                # Hermes 1.1 transmits 'none' when a named model controls effort.
+                # Preserve the original body for the idempotency ledger.
+                if (hermes and isinstance(b,dict) and b.get('reasoning_effort')=='none'
+                        and 'reasoning' not in b and isinstance(b.get('model'),str)
+                        and (b['model']==api071.AUTO_MODEL or b['model'] in api071.PRESETS)):
+                    b=b.copy();del b['reasoning_effort']
+                if (hermes and isinstance(b,dict) and not any(k in r.headers for k in (
+                        'X-Dot-Task','X-Dot-Resume','X-Dot-Benchmark','X-Dot-Visual-Input',
+                        'X-Dot-Memory-Project','X-Dot-Supersede'))):
+                    b=auto073.approved_greeting(b,os.environ.get('DOT_GREETING_SYSTEM_SHA256'))
                 if hermes and os.environ.get('DOT_HERMES_FAST')=='1':
                     if auto073.session_title(b):
                         return err('Keep the instant Hermes title; no model upgrade on this route',422)
@@ -910,6 +941,15 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                   nested='reasoning' in b,effort_field='reasoning_effort' in b,model=model,effort=level)
             reference=r.headers.get('X-Dot-Resume')
             claim=[original,reference,store]
+            supersede=r.headers.get('X-Dot-Supersede')
+            can_replace=bool(binding and not title and msgs[-1]['role']=='user' and
+                             'Idempotency-Key' in r.headers and not any(name in r.headers for name in (
+                                 'X-Dot-Task','X-Dot-Resume','X-Dot-Visual-Input','X-Dot-Benchmark')))
+            if supersede is not None:
+                if (not can_replace or supersede==r.headers.get('Idempotency-Key') or
+                        not re.fullmatch('[a-zA-Z0-9._:-]{1,128}',supersede)):
+                    return conflict('steering needs two distinct bound user request IDs')
+                claim.append({'supersede':supersede})
             if memory_meta is not None:claim.extend((memory_meta['project'],memory_meta['digest']))
             description=r.headers.get('X-Dot-Visual-Input')
             if description is not None:
@@ -976,7 +1016,17 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
         if not r.transport or r.transport.is_closing():
             trace(local_stop=True)
             return err(inputs.InputError('cancelled before queue',503,'not_submitted',None))
+        # No await between checking the old queue position and fencing it.
+        # Never reinvoke a tool or try to retract an already admitted action.
+        if supersede is not None:
+            replaced=scoped(key,scope,supersede)
+            if replaced not in replaceable or active[replaced].is_set():
+                return conflict('target not waiting; inspect the original before continuing')
         tag=ledger.enqueue(k,scope,d,secrets.token_hex(6))
+        if supersede is not None:
+            active[replaced].set()
+            replaceable.discard(replaced)
+        if can_replace:replaceable.add(k)
         pending[k]=(d,asyncio.Event())
         event=active[k]=asyncio.Event();t=time.monotonic();perf.queued()
         access=ExitStack();staged={};preparing=False;completed=False
@@ -994,6 +1044,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             trace(detached=True)
         try:
             async with turn_slot(lock,r,event) as acquired:
+                replaceable.discard(k)
                 if not acquired or event.is_set() or not r.transport or r.transport.is_closing():
                     return err(inputs.InputError('cancelled before send',503,'not_submitted',None))
                 if ledger.blocked(scope) or perf.stats(driver).pending:return unknown_delivery(ledger,scope)
@@ -1288,6 +1339,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             try:access.close()
             except Exception:logging.warning('Dot access cleanup failed')
             if preparing and not completed:cache.drop_vision()
+            replaceable.discard(k)
             active.pop(k,None)
             state=ledger.status(k,scope)
             assert state is not None
