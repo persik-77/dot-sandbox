@@ -20,7 +20,7 @@ def provider_traces(lines):
         if not line.startswith('{'): continue
         try: r=json.loads(line)
         except ValueError: continue
-        if not isinstance(r,dict) or 'source_end' not in r: continue
+        if not isinstance(r,dict) or not ('source_end' in r or {'started','launch'}<=r.keys()): continue
         if any(type(r.get(k)) not in (int,float) or not isfinite(r[k]) or r[k]<0
                for pair in intervals.values() for k in pair) or any(r[b]<r[a] for a,b in intervals.values()):
             incomplete+=1

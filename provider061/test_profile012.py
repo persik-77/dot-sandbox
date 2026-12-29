@@ -5,6 +5,10 @@ class Evidence(unittest.TestCase):
     def rows(self):
         return [dict(phase='before',route='hermes',scenario='greeting',warm=True,index=i,ok=True,
                 monotonic_ms=dict(received=0,visible=2700,client=3000,finish=3100)) for i in range(1,11)]
+    def test_missing_end(self):
+        from profile012 import provider_traces
+        self.assertEqual(provider_traces(['{"started":1,"launch":2,"submitted":3}'])['incomplete'],1)
+
     def test_exact(self):
         result=summary(self.rows())[0]['stats']
         self.assertTrue(result['first_text']['met'])

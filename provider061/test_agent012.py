@@ -28,7 +28,7 @@ class Turns(harness.unittest.IsolatedAsyncioTestCase):
         req=dict(model='dot-auto',stream=True,stream_options={'include_usage':True},
                  messages=[dict(role='system',content=prompt),harness.user('Hello!')])
         self.assertEqual(approved_greeting(req,pin)['messages'],req['messages'][1:])
-        for extra in [dict(tools=[{}]),dict(model='astra-6.2-ultra'),dict(messages=req['messages']+[harness.user('stop')]),
+        for extra in [dict(stream_options={'include_usage':1}),dict(tools=[{}]),dict(model='astra-6.2-ultra'),dict(messages=req['messages']+[harness.user('stop')]),
                       dict(messages=[req['messages'][0],harness.user('Hello! stop')])]:
             changed=req|extra
             self.assertIs(approved_greeting(changed,pin),changed)

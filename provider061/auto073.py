@@ -101,6 +101,9 @@ def approved_greeting(b, pin):
     """An operator may approve one exact boilerplate for standalone greetings.
     No fuzzy prefix matching, recalled memory or tool-bearing messages here.
     """
+    options=b.get('stream_options',{})
+    if not isinstance(options,dict) or (options and type(options.get('include_usage')) is not bool):
+        return b
     if (not pin or b.get('model')!='dot-auto' or b.get('tools',[])!=[]
             or not b.keys() <= _PLAIN | {'tools','stream_options'}
             or b.get('stream_options',{}) not in ({},{'include_usage':True},{'include_usage':False})):
