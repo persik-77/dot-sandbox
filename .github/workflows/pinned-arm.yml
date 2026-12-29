@@ -1,0 +1,24 @@
+name: Pinned ARM64 VM unit check
+on:
+  push:
+    branches: ['qa/mac121-check']
+permissions:
+  contents: read
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: b3f989ded698e98775616c3724c6cd384dc8548b
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: test "$(uname -m)" = arm64 && test "$(git rev-parse HEAD)" = b3f989ded698e98775616c3724c6cd384dc8548b
+      - run: python -B -m unittest -v tests.test_vmhost tests.test_vmhost_workers
