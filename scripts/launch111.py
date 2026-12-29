@@ -4,12 +4,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OPTIONS = ('provider','sandbox','autopilot','full')
 
-def plan(host, selection):
-    if host not in ('Linux','Darwin','Windows'):
-        raise SystemExit('Unsupported OS')
+def components(selection):
     parts = set(selection.split(',')) if selection != 'full' else set(OPTIONS[:3])
     if not parts or parts.difference(OPTIONS[:3]):
         raise SystemExit('Choose provider,sandbox,autopilot or full')
+    return parts
+
+def plan(host, parts):
+    if host not in ('Linux','Darwin','Windows'):
+        raise SystemExit('Unsupported OS')
     steps = []
     if parts - {'provider'}:
         if host == 'Linux':
@@ -31,7 +34,7 @@ def confirm(question):
 
 def main():
     if len(sys.argv)==4 and sys.argv[1]=='--plan':
-        print(*plan(*sys.argv[2:]),sep='\n'); return
+        print(*plan(sys.argv[2],components(sys.argv[3])),sep='\n'); return
     if len(sys.argv)!=1:
         raise SystemExit('Usage: launch111.py [--plan OS COMPONENTS]')
     host=platform.system()
@@ -43,14 +46,15 @@ def main():
         choice=OPTIONS[int(n)-1]
     else:
         raise SystemExit('Cancelled')
-    print(*plan(host,choice),sep='\n')
+    parts=components(choice)
+    print(*plan(host,parts),sep='\n')
     confirm('Proceed with these changes?')
     if sys.version_info < (3,11): raise SystemExit('Python 3.11+ required')
     win=host=='Windows'
     if host=='Darwin' and platform.machine()!='arm64': raise SystemExit('Use Apple Silicon')
     if not win and not os.getuid(): raise SystemExit('Launch as a regular user')
     cli=[sys.executable,'-I','-B',str(ROOT/'windows/cli.py')] if win else ['./dot-sandbox']
-    if choice!='provider':
+    if parts-{'provider'}:
         if host=='Linux':
             flags=[]
             if not shutil.which('docker'):
@@ -81,9 +85,9 @@ def main():
                 raise SystemExit('Unable to verify VM setup plan')
             confirm('Provision this VM?')
             run(*cli,'vm','setup','--yes'); run(*cli,'vm','status')
-        if choice=='full' or 'autopilot' in choice:
+        if 'autopilot' in parts:
             run(*cli,*([] if host=='Linux' else ['vm']),'autopilot','status')
-    if choice=='full' or 'provider' in choice:
+    if 'provider' in parts:
         if win:
             sys.path.insert(0,str(ROOT))
             from windows.cli import win_root, provider
