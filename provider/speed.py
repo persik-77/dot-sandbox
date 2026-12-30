@@ -11,7 +11,8 @@ def greeting(text):
     if not isinstance(text,str) or len(text)>16000:
         return None
     line,sep,tail=text.strip().partition('\n')
-    if sep and not re.fullmatch(r'\s*<memory-context>.*</memory-context>\s*',tail,re.S):
+    if sep and not tail.strip().startswith(('<memory-context>\n','<tinyfish-routing-context ')):return None
+    if sep and not re.fullmatch(r'\s*(?:<memory-context>.*?</memory-context>\s*)?(?:<tinyfish-routing-context version="1">\s*TinyFish tool-routing guidance:.*?(?:unavailable|available) rather than silently dropping it\.(?:\s*</tinyfish-routing-context>)?)?' ,tail,re.S):
         return None
     return line if line.lower().removesuffix('!') in auto_route._GREETINGS else None
 
