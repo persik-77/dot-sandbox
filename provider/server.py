@@ -1220,6 +1220,13 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 if not acquired or event.is_set() or not r.transport or r.transport.is_closing():
                     return err(inputs.InputError('cancelled before send',503,'not_submitted',None))
                 if ledger.blocked(scope) or perf.stats(driver).pending:return unknown_delivery(ledger,scope)
+                if fast and type(driver) is Browser:
+                    await perf.refresh(driver)
+                    status=perf.stats(driver)
+                    if not status.ready or status.authorized is not True:
+                        reason=status.error if status.error in ('browser_offline','draft','login_required','binding_or_focus') else 'browser_not_ready'
+                        return err(inputs.InputError('Dot not ready: '+reason+'; not submitted',503,reason,None))
+                    event.dot_route='auto' if direct else 'astra'
                 if not target_ok():return conflict('paired parent changed; inspect binding')
                 perf.acquired();preparing=True
                 admitted=time.monotonic();tool_roundtrip_ms=None

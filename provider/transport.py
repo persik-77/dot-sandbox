@@ -16,6 +16,14 @@ def reply_limit():
     return min(600,max(120,int(value))) if re.fullmatch('[0-9]{1,4}',value) else 300
 
 
+def route_limit(route):
+    ceiling=reply_limit()
+    if route not in ('auto','astra'):return ceiling
+    value=os.getenv('DOT_'+route.upper()+'_TIMEOUT','')
+    default=90 if route=='auto' else ceiling
+    return min(ceiling,max(30,int(value) if re.fullmatch('[0-9]{1,4}',value) else default))
+
+
 def extend_reply(deadline,hard,now,progress):
     return min(hard,max(deadline,now+90)) if progress else deadline
 
@@ -619,7 +627,9 @@ class Browser:
             Array.from(document.querySelectorAll('[data-testid=remove-file],[data-testid=remove-attachment],button[aria-label="Remove file"],button[aria-label="Remove attachment"]')).some(e=>e.getClientRects().length)''',[_ROOT,_CARD])
 
     async def _open_reader(self,tag,recover=False,prompt=None):
-        require(not (recover and self.existing_pin),'verify delivery')
+        if recover and self.existing_pin:
+            require(prompt and self.boundary is not None and
+                    await self.boundary.evaluate('x=>x.error()')==0,'verify delivery')
         timing=perf.stats(self).active
         if timing and recover:timing.dom.clear()  # new arm time cannot describe the original click
         self._reader=await self.page.evaluate_handle(browser_timing.READER,
@@ -888,7 +898,7 @@ class Browser:
             # A lost click acknowledgement can still leave a confirmed reply.
             if not perf.stats(self).pending:raise
         started=time.monotonic()
-        hard=started+(reply_limit() if self.submitted_at else 5)
+        hard=started+(route_limit(getattr(cancel,'dot_route',None)) if self.submitted_at else 5)
         deadline=min(hard,started+180)
         longest=0
         last=None;recoveries=0
@@ -902,6 +912,9 @@ class Browser:
                 recoveries+=1
                 await self._close_reader()
                 await self.page.wait_for_load_state('domcontentloaded',timeout=2000)
+                if self.existing_pin:
+                    require(self.page is page and self.peer is peer and self.matches(),'changed tab')
+                    await self._open_reader(tag,True,prompt)
                 continue  # reattach only the reader to the same tagged response
             self.observed_at=time.monotonic()
             require(changed is not None and self.page is page and self.peer is peer and self.matches(),'changed tab or ambiguous response')

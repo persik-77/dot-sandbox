@@ -4,6 +4,13 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.14.3 (Hermes routing and recovery)
+
+- Validate metadata, preserve instructions and require a pinned policy for bounded direct answers. Keep explicit Astra selections separate from Auto.
+- Check the browser before sending, prefetch an explicitly named read_file schema and reuse helpers on exact continuations. Add a configurable inline budget for users who opt into document uploads.
+- Keep active observers alive and recover a lost reader on the same verified page. Return turn_draining rather than silently queueing behind a cancelled response. Never replay an uncertain submission.
+- A cancelled turn may still occupy the browser. No guaranteed latency or progressive output.
+
 ## 0.14.2 (Hermes response handling)
 
 - Opt-in faster Auto greetings with instructions retained. Local session titles do not queue behind a browser turn.

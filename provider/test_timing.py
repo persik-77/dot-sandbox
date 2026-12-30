@@ -15,6 +15,18 @@ import performance as perf
 from transport import Accessible, Browser, Desktop, TransportError
 
 
+class Recovery(unittest.IsolatedAsyncioTestCase):
+    async def test_pinned_rearm_requires_live_boundary_and_echo(self):
+        d=Browser();d.page=AsyncMock();d.existing_pin='bound';d.url='https://chatgpt.com/dots/fixture'
+        d.boundary=AsyncMock();d.boundary.evaluate.return_value=0
+        with self.assertRaises(TransportError):await d._open_reader('tag',True)
+        d.boundary.evaluate.return_value=6
+        with self.assertRaises(TransportError):await d._open_reader('tag',True,'exact')
+        d.boundary.evaluate.return_value=0
+        await d._open_reader('tag',True,'exact')
+        self.assertEqual(d.page.evaluate_handle.call_args.args[1][-2:],[d.boundary,'exact'])
+
+
 class Local(unittest.TestCase):
     def test_exact_observer_in_node(self):
         subprocess.run(['node', str(Path(__file__).with_suffix('.cjs'))],

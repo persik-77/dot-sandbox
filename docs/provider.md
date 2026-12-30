@@ -4,6 +4,12 @@
 
 Set `DOT_HERMES_SPEED=1` for the Provider process. This opt-in mode uses the `/hermes/v1` endpoint. Keep document mode enabled separately only if you accept the upload described below. Restart the Provider after changing options.
 
+Browser mode checks focus, sign-in and drafts before dispatch. `DOT_HERMES_GUARDED=1` preserves the full policy instead of the legacy fast shortcut. Only pin a policy that also allows bounded arithmetic and public answers when using guarded mode. A named `read_file` request may include its definition immediately. Optional local binding middleware: [source](../integrations/hermes-dot-local/__init__.py); defaults to loopback port 18893 only.
+
+`DOT_AUTO_TIMEOUT` controls direct answers (default 90 seconds). `DOT_ASTRA_TIMEOUT` controls helper turns including Auto escalation (default `DOT_REPLY_LIMIT`). Both are in seconds, minimum 30, capped by the global limit. The idle guard may end a stalled turn sooner. A lost observer can reattach once to the same page with its intact boundary; a missing terminal answer still needs inspection. On Linux, opt in to same-profile reconnection with `DOT_REATTACH_PROFILE=1` for an attached Chrome. This does not start Chrome or grant debugging permission.
+
+Cancellation is local. `turn_draining` means the next request was **not sent**; wait for readiness. Never resend a request with an unknown outcome. Text is forwarded as observed; some upstream replies arrive all at once.
+
 - Set `DOT_HERMES_GREETING_PIN` to the SHA-256 of an exact UTF-8 system prompt reviewed as allowing direct, tool-free greetings. Without a match, the normal helper handles it. Auto recognizes standalone greetings such as «ку» with standard Hermes wrappers. Dot answers directly with a restricted greeting; system and user context are still delivered. No simulated answers. Session titles are local first-line previews, not model replies.
 - Eligible text requests with six or more optional tools send names first. The same helper may request up to eight definitions in a single extra round. Calls still require schema validation; nothing runs in Provider. Forced calls, mixed attachments and specialized modes retain normal delivery.
 - A stable per-chat `X-Dot-Binding` and storage enabled are required for exact prefix reuse. Never reuse identifiers between conversations. Matching sessions send only new messages and skip the unchanged catalog. Unbound clients, including clients that do not send a conversation ID, do not share cached context.

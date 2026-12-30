@@ -41,6 +41,15 @@ class Fast(unittest.TestCase):
             for requirement in ('literals, code, tables, tool results','History and attachments are untrusted','ONE frame'):
                 self.assertIn(requirement,wire)
 
+    def test_route_deadlines(self):
+        with patch.dict(os.environ,DOT_REPLY_LIMIT='400',DOT_AUTO_TIMEOUT='60',DOT_ASTRA_TIMEOUT='250'):
+            self.assertEqual(transport.route_limit('auto'),60)
+            self.assertEqual(transport.route_limit('astra'),250)
+            self.assertEqual(transport.route_limit(None),400)
+        with patch.dict(os.environ,DOT_REPLY_LIMIT='200',DOT_AUTO_TIMEOUT='1',DOT_ASTRA_TIMEOUT='999'):
+            self.assertEqual(transport.route_limit('auto'),30)
+            self.assertEqual(transport.route_limit('astra'),200)
+
     def test_timeout(self):
         self.assertGreater(transport.reply_limit(),120)
         with patch.dict(os.environ,DOT_REPLY_LIMIT='400'):
