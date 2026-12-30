@@ -4,7 +4,7 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
-## 0.14.2 — Hermes response handling
+## 0.14.2 (Hermes response handling)
 
 - Opt-in faster Auto greetings with instructions retained. Local session titles do not queue behind a browser turn.
 - Tool schemas on request for eligible Hermes text turns. This can add a round trip when a tool is needed.

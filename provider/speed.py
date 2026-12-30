@@ -1,5 +1,7 @@
 """Hermes-only turn optimizations. No ambient session, history or tool access."""
+import hashlib
 import json
+import os
 import re
 import secrets
 import time
@@ -26,6 +28,9 @@ def hello(body, headers):
     if len(msgs)!=2 or [m['role'] for m in msgs]!=['system','user']:
         return None
     if not all(set(m)=={'role','content'} and isinstance(m['content'],str) for m in msgs):
+        return None
+    pin=os.environ.get('DOT_HERMES_GREETING_PIN')
+    if not pin or hashlib.sha256(msgs[0]['content'].encode()).hexdigest()!=pin:
         return None
     return greeting(msgs[-1]['content'])
 

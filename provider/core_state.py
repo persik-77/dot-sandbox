@@ -242,6 +242,10 @@ class Ledger:
             elif scope:
                 self.db.execute('DELETE FROM context070 WHERE scope=?', (scope,))
 
+    def invalidate_prefix(self, scope):
+        with self.db:
+            self.db.execute('DELETE FROM context070 WHERE scope=?', (scope,))
+
     def forget(self, scope):
         with self.db:
             self.db.execute('DELETE FROM tool_batch100 WHERE scope=?', (scope,))

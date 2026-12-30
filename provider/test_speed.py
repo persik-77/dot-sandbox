@@ -64,6 +64,35 @@ class Fast(base.Local):
         third=await request('third')
         self.assertEqual(third.status,200,await third.text())
 
+    def test_unapproved_system_preserved(self):
+        import hashlib
+        b=dict(model='dot-auto',messages=[dict(role='system',content='Answer literally'),base.user('ку')])
+        with patch.dict(os.environ,DOT_HERMES_GREETING_PIN=hashlib.sha256(b'approved').hexdigest()):
+            self.assertIsNone(speed.hello(b,{}))
+            b['messages'][0]['content']='approved'
+            self.assertEqual(speed.hello(b,{}),'ку')
+
+    async def test_incremental_schema(self):
+        async def frames(prompt,tag,cancel,**kw):
+            self.driver.sent.append(prompt)
+            self.driver.submitted_at=len(self.driver.sent)
+            self.driver.terminal=False
+            yield 'he'
+            if len(self.driver.sent)==1:
+                yield 'helper|{"need":["lookup"]}'
+            else:
+                yield 'helper|{"calls":[{"name":"lookup","arguments":{}}]}'
+            self.driver.terminal=True
+        self.driver.turn=frames
+        b=dict(model='gpt-6.2-astra',reasoning_effort='high',messages=[base.user('find it')],
+               tools=[dict(type='function',function=dict(name=n,description='desc-'+n))
+                      for n in ('lookup','two','three','four','five','six')])
+        r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+        self.assertEqual(r.status,200,await r.text())
+        self.assertNotIn('desc-lookup',self.driver.sent[0])
+        self.assertIn('desc-lookup',self.driver.sent[1])
+        self.assertNotIn('desc-two',self.driver.sent[1])
+
     def test_exact(self):
         self.assertEqual(speed.greeting('ку!'),'ку!')
         self.assertFalse(speed.greeting('ку! do something'))

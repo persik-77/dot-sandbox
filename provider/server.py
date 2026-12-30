@@ -1452,17 +1452,28 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                                     f'Relay verbatim B{tag}[pipe]{helper}[pipe]ANSWER[pipe]E{tag}. Replace [pipe] with literal |. '+schema)
                             check(browser_units(follow)<=provider_api.BROWSER_LIMIT_UTF16,'schema limit')
                             meta['dot'].update(schemas_loaded=len(selected))
+                            # A first dispatch already changed the helper. Invalidate the
+                            # old prefix before any await, including cancellation or refusal.
+                            if session:ledger.invalidate_prefix(session)
                             raw=observed_frame=''
+                            observations=0
+                            submitted_at_before=getattr(driver,'submitted_at',None)
                             async with aclosing(dispatch(ledger,k,driver,follow,tag,event,None,r,media=True,
                                                   target_ok=target_ok,batch=None,identify=identify,detach=detach)) as source:
                                 async for value in source:
                                     name,bar,text=value.partition('|')
-                                    check(bar and name==helper and text.startswith(raw),'schema response mismatch')
+                                    if not bar:
+                                        check(helper.startswith(name),'schema source mismatch')
+                                        continue
+                                    check(name==helper and text.startswith(raw),'schema response mismatch')
                                     raw=text
                             check(driver.terminal is True and not detached and not event.is_set(),'schema delivery stopped')
                             parts=(msgs,selected,fmt,model,level)
                         elif 'calls' in strict_json(raw):
                             raise ValueError('tool definitions not loaded')
+                    except inputs.InputError:
+                        if ledger.status(k,scope)['stage']=='unsent':ledger.stage(k,'failed')
+                        raise
                     except ValueError:
                         if getattr(driver,'terminal',False):ledger.stage(k,'failed')
                         return err('invalid schema selection',422)
