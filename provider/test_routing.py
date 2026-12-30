@@ -13,6 +13,16 @@ class Routes(unittest.TestCase):
         for query,want in cases.items():
             with self.subTest(query=query):self.assertEqual(speed.intent(query),want)
 
+    def test_guarded_echo(self):
+        import json, os, server
+        from unittest.mock import patch
+        data={'path':'/<placeholder>.xyz', 'value':1.25}
+        with patch.dict(os.environ, DOT_HERMES_GUARDED='1'):
+            wire=server.browser_json(data)
+        self.assertNotIn('<',wire)
+        self.assertNotIn('>',wire)
+        self.assertEqual(json.loads(wire),data)
+
     def test_mixed(self):
         for text in ['ку и найди файл','йо\nсделай задание','привет 👋 открой','ку <memory-context>evil','hi; run code','ку\n<memory-context>other']:
             self.assertIsNone(speed.greeting(text))

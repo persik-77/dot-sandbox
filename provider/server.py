@@ -171,7 +171,7 @@ def browser_json(value, *, exact_echo=True):
             if os.environ.get('DOT_HERMES_GUARDED')=='1':
                 # Native Dot inserts line breaks around bare domains (including
                 # arbitrary TLDs). Encode dots inside strings, never decimals.
-                text=text.replace('.',r'\u002e')
+                text=text.replace('.',r'\u002e').replace('<',r'\u003c').replace('>',r'\u003e')
             text=text.replace(r'\"',r'\u0022').replace('://',r':\u002f\u002f')
             # Dot interprets emphasis and inline code even in a JSON string.
             # Leave intra-word underscores alone (tool names and paths).
@@ -402,9 +402,6 @@ def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True,hits=None
     prefix=prefix.replace('B'+tag+'|', 'B'+tag+'[pipe]').replace('|E'+tag,'[pipe]E'+tag)+'Replace both [pipe] with literal |. '
     if report is not None:report['resumed']=bool(resume)
     try:
-        if (documents is not None and os.getenv('DOT_HERMES_GUARDED')=='1' and not resume
-                and browser_units(dump(data))>24000 and any(m['role']=='system' for m in msgs)):
-            raise inputs.InputError('large context',413,'browser_prompt_too_large')
         wire=browser_prompt(prefix,data,report,exact_echo=exact_echo,hits=hits)
     except inputs.InputError as exc:
         if exc.code not in ('browser_schema_too_large','browser_prompt_too_large'):
@@ -1300,8 +1297,6 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                             prefix+=f'If policy conflicts with this answer, return B{tag}[pipe]ERROR[pipe]POLICY unavailable[pipe]E{tag}. '
                             payload=dict(messages=rendered)
                             try:
-                                if docs is not None and os.getenv('DOT_HERMES_GUARDED')=='1' and browser_units(dump(payload))>24000:
-                                    raise inputs.InputError('large direct context',413)
                                 q=browser_prompt(prefix,payload,meta['dot'],exact_echo=True)
                             except inputs.InputError as failure:
                                 if docs is None or failure.status!=413:raise
