@@ -933,7 +933,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     b=strict_json((await r.read()).decode('utf-8'))
                 else:b=await r.json(loads=strict_json)
                 original=b
-                if hermes and isinstance(b,dict) and b.get('model')==api071.AUTO_MODEL:
+                if hermes and isinstance(b,dict) and b.get('model')==api071.AUTO_MODEL and os.environ.get('DOT_HERMES_DOCUMENT')=='1':
                     requested=auto073.requested_effort(b)
                     if requested in ('none','medium','low','high','xhigh','max','ultra','minimal'):
                         b=b.copy();b.pop('reasoning',None);b.pop('reasoning_effort',None)
@@ -1256,7 +1256,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                                                  exact_echo=bool(getattr(driver,'existing_pin',None)),hits=hits,documents=docs)
                         if docs:images=docs[0]
                 except inputs.InputError as ex:
-                    if (hermes and ex.status==413 and ex.code in ('browser_schema_too_large','browser_prompt_too_large')
+                    if (hermes and os.environ.get('DOT_HERMES_DOCUMENT')=='1' and ex.status==413 and ex.code in ('browser_schema_too_large','browser_prompt_too_large')
                             and len([m for m in msgs if m['role'] not in ('system','developer')])<=1):
                         return err(inputs.InputError('First turn cannot fit. Reduce optional tools or enable Hermes document mode.',
                                                      422,'first_turn_capacity',ex.param))

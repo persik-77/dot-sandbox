@@ -174,10 +174,11 @@ async def _upload(page, payloads, check_access, stack, handoff):
     if native:
         proof = track(await root.evaluate_handle("""r=>{
             const seen=new WeakSet(), observer=new MutationObserver(()=>{
-                for(const c of r.querySelectorAll('[data-composer-attachments-row] > :is(div,span)'))
+                for(const c of r.querySelectorAll('[data-composer-attachments-row] > :is(div,span)')) {
                     if (c.matches('span') && c.innerText.startsWith('Uploading\\ncontext-') &&
                         c.querySelector('button[aria-label^="Remove context-"]')) seen.add(c);
                     if (c.querySelector('[role=status]') && c.querySelector('[role=progressbar]')) seen.add(c);
+                }
             });
             observer.observe(r,{childList:true,subtree:true});
             return {seen:c=>seen.has(c), close:()=>observer.disconnect()};

@@ -27,6 +27,7 @@ class TestHermes141(base.Local):
             self.assertEqual(body['tools']['lookup'],b['tools'][0]['function'])
             if model!='dot-auto':self.assertIn('reasoning_effort=ultra',wire)
 
+    @patch.dict(os.environ, DOT_HERMES_DOCUMENT='1')
     async def test_auto(self):
         b=dict(model='dot-auto',reasoning_effort='medium',messages=[base.user('Hello there, friend')])
         r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)

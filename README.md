@@ -248,6 +248,8 @@ Review selected files for secrets. Your app may send instructions, history and t
 
 ## Documentation
 
+[Quick start](docs/quickstart.md) · [Autopilot guide](docs/autopilot/README.md) · [Queue setup](docs/autopilot/install.md) · [Public bridge](docs/public-bridge/README.md) · [Hermes tools](docs/hermes-tools/README.md)
+
 [Fix setup problems](docs/troubleshooting.md) · [Detailed guide](GUIDE.md) · [Commands](docs/reference.md) · [Advanced features](docs/advanced.md)
 
 [Release history](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Agent instructions](AGENTS.md)
