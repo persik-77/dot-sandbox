@@ -30,6 +30,21 @@ class Routes(unittest.TestCase):
             self.assertEqual(speed.intent(wrapped),'normal')
             self.assertEqual(auto_route.classify(speed.user_text(wrapped)),auto_route.classify(q))
 
+    def test_followup_with_memory(self):
+        import server, auto_route
+        b={'model':'dot-auto'}
+        history=[{'role':'user','content':'Переведи: дом'}, {'role':'assistant','content':'House'}]
+        fmt={'type':'text'}
+        parts=(history,{},fmt,auto_route.MODEL,'low')
+        settings,_=server.continuation(b,parts,None)
+        prev=(2,server.digest(history),server.digest(settings),None,None,False)
+        def resume(query,tools=None):
+            msgs=history+[{'role':'user','content':query+'\n<memory-context>debug this code</memory-context>'}]
+            return server.continuation(b,(msgs,tools or {},fmt,auto_route.MODEL,'medium'),prev)[1]
+        self.assertTrue(resume('Какое было слово?'))
+        self.assertFalse(resume('Какое было слово?',{'other':{}}))
+        self.assertFalse(resume('Проверь сервер'))
+
     def test_mixed(self):
         for text in ['ку и найди файл','йо\nсделай задание','привет 👋 открой','ку <memory-context>evil','hi; run code','ку\n<memory-context>other']:
             self.assertIsNone(speed.greeting(text))

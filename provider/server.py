@@ -346,7 +346,10 @@ def continuation(b,parts,prev,memory_meta=None):
             (prev[5] and all(m['role']=='tool' and m['tool_call_id'].startswith('call_d7_')
                              for m in msgs[prev[0]:])) or
             (not prev[5] and len(msgs)==prev[0]+1 and msgs[-1]['role']=='user'
-             and isinstance(msgs[-1]['content'],str) and auto_route.classify(msgs[-1]['content'])=='medium'))):
+             and isinstance(msgs[-1]['content'],str) and (
+                 auto_route.classify(msgs[-1]['content'])=='medium' or
+                 (level=='medium' and speed.intent(msgs[-1]['content'])=='normal'
+                  and auto_route.classify(speed.user_text(msgs[-1]['content']))=='medium'))))):
         # A neutral follow-up has no new task signal. Match the stored digest
         # with just the effort varied. Never guess a helper by topic or title.
         for pinned in EFFORTS[auto_route.MODEL]:
