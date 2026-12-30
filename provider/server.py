@@ -601,12 +601,15 @@ class Stream:
         return self.response
 
 @asynccontextmanager
-async def turn_slot(lock,request,cancel):
+async def turn_slot(lock,request,cancel,unavailable=None):
     # Keep one FIFO position. A cancelled waiter must not occupy queue
     # capacity until the active (possibly stalled) desktop turn ends.
     waiter=asyncio.create_task(lock.acquire())
     try:
         while not waiter.done():
+            if unavailable and unavailable():
+                yield None
+                return
             if cancel.is_set() or not request.transport or request.transport.is_closing():
                 yield False
                 return
@@ -1197,9 +1200,13 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             if stream:stream.detach()
             if 'dot' in meta:meta['dot']['delivery']='detached'
             trace(detached=True)
-        if fast:draining[k]=(submitted_this_turn,detach)
+        if fast:draining[k]=(submitted_this_turn,detach,lambda: detached)
+        def unavailable():
+            return fast and any(other!=k and item[2]() for other,item in draining.items())
         try:
-            async with turn_slot(lock,r,event) as acquired:
+            async with turn_slot(lock,r,event,unavailable) as acquired:
+                if acquired is None:
+                    return err(inputs.InputError('Previous response still draining; not sent',409,'turn_draining',None))
                 replaceable.discard(k)
                 if not acquired or event.is_set() or not r.transport or r.transport.is_closing():
                     return err(inputs.InputError('cancelled before send',503,'not_submitted',None))

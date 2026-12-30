@@ -72,7 +72,12 @@ class Fast(base.Local):
             r=await self.client.delete('/v1/requests/'+name,headers=self.h)
             self.assertEqual(r.status,200,await r.text())
         self.assertNotEqual((await asyncio.wait_for(second,2)).status,200)
-        resume.set()
+        try:
+            blocked=await asyncio.wait_for(request('waiting'),1)
+            self.assertEqual(blocked.status,409)
+            self.assertIn('turn_draining',await blocked.text())
+        finally:
+            resume.set()
         self.assertEqual((await asyncio.wait_for(first,2)).status,409)
         self.assertEqual(len(self.driver.sent),1)
         self.driver.turn=normal
