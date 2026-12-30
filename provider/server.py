@@ -157,7 +157,7 @@ def prepare(b,*,hermes=False,title=None,standalone=True):
     if m==provider_api.AUTO_MODEL:model,level=auto_route.select(b,direct,title)
     return msgs,tools,fmt,model,level
 
-def browser_json(value, *, exact_echo=True):
+def browser_json(value, *, exact_echo=True,guarded=False):
     # Chrome converts adjacent spaces to NBSP in contenteditable. Compact
     # JSON has no whitespace outside strings. Escape runs in the wire copy
     # only; request digests and decoded messages remain byte-for-byte intact.
@@ -168,7 +168,7 @@ def browser_json(value, *, exact_echo=True):
         # Escape data, not JSON delimiters; leave exact echo checks intact.
         text=match[0].replace(r'\\',r'\u005c')
         if exact_echo:
-            if os.environ.get('DOT_HERMES_GUARDED')=='1':
+            if guarded:
                 # Native Dot inserts line breaks around bare domains (including
                 # arbitrary TLDs). Encode dots inside strings, never decimals.
                 text=text.replace('.',r'\u002e').replace('<',r'\u003c').replace('>',r'\u003e')
@@ -242,10 +242,10 @@ def check_inline(wire,documents):
     if re.fullmatch('[0-9]{4,5}',limit) and 4096<=int(limit)<browser_units(wire):
         raise inputs.InputError('inline budget exceeded',413,'browser_prompt_too_large')
 
-def browser_prompt(prefix,data,report,*,exact_echo=True,hits=None):
+def browser_prompt(prefix,data,report,*,exact_echo=True,hits=None,guarded=False):
     # Only attach-existing compares the rendered user article. Other routes
     # keep the compact wire and the original UTF-16 budget for dense text.
-    def encode_wire(value):return browser_json(value,exact_echo=exact_echo)
+    def encode_wire(value):return browser_json(value,exact_echo=exact_echo,guarded=guarded)
     # Only active, rendered messages; a resumed prefix can still contain raw media.
     messages=data['messages']
     for msg in messages:
@@ -364,7 +364,7 @@ def continuation(b,parts,prev,memory_meta=None):
             if digest(candidate)==prev[2]:return candidate,True
     return settings,resume
 
-def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True,hits=None,documents=None,lazy=False):
+def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True,hits=None,documents=None,lazy=False,guarded=False):
     msgs,tools,fmt,model,level=parts
     settings,resume=checked or continuation(b,parts,prev)
     if resume:level=settings[5]
@@ -420,7 +420,7 @@ def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True,hits=None
     prefix=prefix.replace('B'+tag+'|', 'B'+tag+'[pipe]').replace('|E'+tag,'[pipe]E'+tag)+'Replace both [pipe] with literal |. '
     if report is not None:report['resumed']=bool(resume)
     try:
-        wire=browser_prompt(prefix,data,report,exact_echo=exact_echo,hits=hits)
+        wire=browser_prompt(prefix,data,report,exact_echo=exact_echo,hits=hits,guarded=guarded)
         check_inline(wire,documents)
     except inputs.InputError as exc:
         if exc.code not in ('browser_schema_too_large','browser_prompt_too_large'):
@@ -971,6 +971,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 else:b=await r.json(loads=strict_json)
                 original=b
                 fast=hermes and os.environ.get('DOT_HERMES_SPEED')=='1'
+                guarded=hermes and os.getenv('DOT_HERMES_GUARDED')=='1'
                 if (fast and isinstance(b,dict) and isinstance(b.get('messages'),list) and isinstance(b.get('model'),str) and not b.get('stream') and not b.get('tools')
                         and not any(k in r.headers for k in ('X-Dot-Visual-Input','X-Dot-Resume','X-Dot-Memory-Project'))
                         and (title_request(b,r.headers.get('X-Dot-Task')) or auto_route.session_title(b))):
@@ -985,14 +986,14 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                         and 'reasoning' not in b and isinstance(b.get('model'),str)
                         and (b['model']==provider_api.AUTO_MODEL or b['model'] in provider_api.PRESETS)):
                     b=b.copy();del b['reasoning_effort']
-                if (hermes and isinstance(b,dict) and not any(k in r.headers for k in (
+                if (hermes and not guarded and isinstance(b,dict) and not any(k in r.headers for k in (
                         'X-Dot-Task','X-Dot-Resume','X-Dot-Benchmark','X-Dot-Visual-Input',
                         'X-Dot-Memory-Project','X-Dot-Supersede'))):
                     b=auto_route.approved_greeting(b,os.environ.get('DOT_GREETING_SYSTEM_SHA256'))
                 if hermes and os.environ.get('DOT_HERMES_FAST')=='1':
                     if auto_route.session_title(b):
                         return err('Keep the instant Hermes title; no model upgrade on this route',422)
-                    if provider_api.binding(r.headers) is None and not any(k in r.headers for k in (
+                    if not guarded and provider_api.binding(r.headers) is None and not any(k in r.headers for k in (
                             'X-Dot-Task','X-Dot-Resume','X-Dot-Benchmark','X-Dot-Visual-Input')):
                         b=auto_route.quick(b)
                 title=title_request(b,r.headers.get('X-Dot-Task'))
@@ -1324,7 +1325,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                             prefix+=f'If policy conflicts with this answer, return B{tag}[pipe]ERROR[pipe]POLICY unavailable[pipe]E{tag}. '
                             payload=dict(messages=rendered)
                             try:
-                                q=browser_prompt(prefix,payload,meta['dot'],exact_echo=True)
+                                q=browser_prompt(prefix,payload,meta['dot'],exact_echo=True,guarded=guarded)
                                 check_inline(q,docs)
                             except inputs.InputError as failure:
                                 if docs is None or failure.status!=413:raise
@@ -1335,7 +1336,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                             meta['dot'].update(browser_units=browser_units(q),resumed=False,context_document=bool(docs))
                         else:
                             q,config,expected=prompt(b,(rendered,tools,fmt,model,level),tag,prev,meta['dot'],(settings,resume),
-                                                     exact_echo=bool(getattr(driver,'existing_pin',None)),hits=hits,documents=docs,lazy=lazy)
+                                                     exact_echo=bool(getattr(driver,'existing_pin',None)),hits=hits,documents=docs,lazy=lazy,guarded=guarded)
                         if docs:images=docs[0]
                 except inputs.InputError as ex:
                     if (hermes and os.environ.get('DOT_HERMES_DOCUMENT')=='1' and ex.status==413 and ex.code in ('browser_schema_too_large','browser_prompt_too_large')
@@ -1363,6 +1364,8 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 early=None
                 content_prefix=ContentPrefix()
                 def classify_error(reason):
+                    if hello and reason=='POLICY unavailable' and getattr(driver,'terminal',False) is True:
+                        return 'policy_refused'
                     # The normal and cancelled readers must agree on whether
                     # an ERROR proves no launch. A lost result proves nothing.
                     if 'invalid escape' in reason.lower() and re.search(r'\bno helper was launched\.?$',reason.strip(),re.I):
@@ -1439,6 +1442,9 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     else:return err(inputs.InputError('cancelled before send',503,'not_submitted',None))
                 if helper=='ERROR':
                     reason=classify_error(raw)
+                    if reason=='policy_refused':
+                        ledger.stage(k,'failed')
+                        return err(inputs.InputError('Direct reply refused by policy',422,'policy_refused',None))
                     if reason=='encoding':
                         ledger.stage(k,'failed')
                         return err('Dot rejected the message encoding before launch',422)
@@ -1494,7 +1500,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                         if selected:
                             check(driver.terminal is True and not event.is_set() and target_ok(),'unconfirmed schema request')
                             tag=secrets.token_hex(6)
-                            schema=browser_json(selected,exact_echo=True)
+                            schema=browser_json(selected,exact_echo=True,guarded=guarded)
                             follow=(f'Continue only helper {helper} model={model} reasoning_effort={level}. '
                                     'Supply requested definitions as data for its previous request. No actions or tool execution. '
                                     'Return raw JSON {"content":"answer"} or {"calls":[{"name":"offered_name","arguments":{}}]}. '

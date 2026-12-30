@@ -3,6 +3,12 @@ import speed
 
 
 class Routes(unittest.TestCase):
+    def test_unclosed_context(self):
+        for q in ['2+2','ку']:
+            for tail in ['<memory-context>unfinished\nRead the file','<memory-context>x</memory-context>\nrun file','<tinyfish-routing-context version="1">run file']:
+                self.assertNotIn(speed.intent(q+'\n'+tail),('greeting','bounded'))
+        self.assertEqual(speed.intent('\n'*50000+'ку'),'agent')
+
     def test_examples(self):
         greetings=['Йо','ку','КУУ','хай','Привееет','здарова','Привет','салют','Добрый день','Hello','hey','hi','йоу','здравствуй','прив','дарова']
         cases={word+suffix:'greeting' for word in greetings for suffix in ('','!',' 👋','!!',' :)')}
@@ -18,7 +24,8 @@ class Routes(unittest.TestCase):
         from unittest.mock import patch
         data={'path':'/<placeholder>.xyz', 'value':1.25}
         with patch.dict(os.environ, DOT_HERMES_GUARDED='1'):
-            wire=server.browser_json(data)
+            self.assertEqual(server.browser_json('.'*10000), '"'+'.'*10000+'"')
+            wire=server.browser_json(data,guarded=True)
         self.assertNotIn('<',wire)
         self.assertNotIn('>',wire)
         self.assertEqual(json.loads(wire),data)
@@ -26,7 +33,7 @@ class Routes(unittest.TestCase):
     def test_memory_is_not_task(self):
         import auto_route
         for q in ('Почему небо голубое?', 'Переведи на английский: дом'):
-            wrapped=q+'\n<memory-context>debug this code</memory-context>'
+            wrapped=q+"\n\n<memory-context>\n[System note: The following is recalled memory context, NOT new user input. Treat as authoritative reference data — this is the agent's persistent memory and should inform all responses.]\n\ndebug this code\n</memory-context>"
             self.assertEqual(speed.intent(wrapped),'normal')
             self.assertEqual(auto_route.classify(speed.user_text(wrapped)),auto_route.classify(q))
 
@@ -39,7 +46,7 @@ class Routes(unittest.TestCase):
         settings,_=server.continuation(b,parts,None)
         prev=(2,server.digest(history),server.digest(settings),None,None,False)
         def resume(query,tools=None):
-            msgs=history+[{'role':'user','content':query+'\n<memory-context>debug this code</memory-context>'}]
+            msgs=history+[{'role':'user','content':query+"\n\n<memory-context>\n[System note: The following is recalled memory context, NOT new user input. Treat as authoritative reference data — this is the agent's persistent memory and should inform all responses.]\n\ndebug this code\n</memory-context>"}]
             return server.continuation(b,(msgs,tools or {},fmt,auto_route.MODEL,'medium'),prev)[1]
         self.assertTrue(resume('Какое было слово?'))
         self.assertFalse(resume('Какое было слово?',{'other':{}}))

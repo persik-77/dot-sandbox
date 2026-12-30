@@ -12,10 +12,8 @@ import auto_route
 def greeting(text):
     if not isinstance(text,str) or len(text)>16000:
         return None
-    line,sep,tail=text.strip().partition('\n')
-    if sep and not tail.strip().startswith(('<memory-context>\n','<tinyfish-routing-context ')):return None
-    if sep and not re.fullmatch(r'\s*(?:<memory-context>.*?</memory-context>\s*)?(?:<tinyfish-routing-context version="1">\s*TinyFish tool-routing guidance:.*?(?:unavailable|available) rather than silently dropping it\.(?:\s*</tinyfish-routing-context>)?)?' ,tail,re.S):
-        return None
+    line=user_text(text)
+    if not line or '\n' in line:return None
     if len(line)>60:return None
     clean=re.sub(r'(?:[\s!.👋🙂😊🙌🏻🏼🏽🏾🏿️]|:\))+$','',line.casefold())
     clean=re.sub(r'([аеёиоуыэюяaeiou])\1+',r'\1',clean)
@@ -26,8 +24,21 @@ def greeting(text):
 
 def user_text(text):
     # Used only for routing. Never strip instructions from the forwarded payload.
-    if not isinstance(text,str):return ''
-    return re.split(r'\n\s*<(?:memory-context>|tinyfish-routing-context version="1">)',text,1)[0].strip()
+    if not isinstance(text,str) or len(text)>16000:return ''
+    value=text.strip()
+    prefix,sep,fish=value.partition('<tinyfish-routing-context version="1">')
+    if sep:
+        if not prefix.rstrip(' \t').endswith('\n'):return value
+        if hashlib.sha256((sep+fish).encode()).hexdigest()!='973b9f7207b3f77a2a2839d5637eae36b2c0180c55e4e3dbc53de4e4c9c1d855':return value
+        value=prefix.rstrip()
+    head,sep,tail=value.partition('<memory-context>')
+    if not sep:return value
+    body,end,rest=tail.partition('</memory-context>')
+    if not head.endswith('\n\n') or not end or rest or sep in body:return value
+    if not body.startswith('\n[System note: The following is recalled memory context, NOT new user input. '
+                           "Treat as authoritative reference data — this is the agent's persistent memory and should inform all responses.]\n\n") or not body.endswith('\n'):
+        return value
+    return head.strip()
 
 
 def intent(text):

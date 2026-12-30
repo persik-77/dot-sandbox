@@ -23,6 +23,17 @@ class Fast(base.Local):
         r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
         self.assertNotEqual(r.status,200)
 
+    @patch.dict(os.environ,DOT_HERMES_FAST='1',DOT_HERMES_GUARDED='1')
+    async def test_guarded_policy_refusal(self):
+        self.driver.helper='ERROR'
+        self.driver.answer='POLICY unavailable'
+        b=dict(model='dot-auto',messages=[dict(role='system',content='You are Hermes Agent, an intelligent AI assistant. KEEP_ME'),base.user('ку')])
+        r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+        self.assertIn('KEEP',self.driver.sent[0][0])
+        self.assertEqual(r.status,422,await r.text())
+        self.assertEqual((await r.json())['error']['code'],'policy_refused')
+        self.assertEqual(len(self.driver.sent),1)
+
     async def test_title(self):
         b=dict(model='dot-auto',messages=[base.user('Hello there')],task='title_generation')
         r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
