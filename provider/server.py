@@ -1454,7 +1454,10 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                             meta['dot'].update(schemas_loaded=len(selected))
                             # A first dispatch already changed the helper. Invalidate the
                             # old prefix before any await, including cancellation or refusal.
+                            # The previous submission is terminal. Account for the new
+                            # waiting phase before yielding to the delivery task.
                             if session:ledger.invalidate_prefix(session)
+                            ledger.stage(k,'queued')
                             raw=observed_frame=''
                             observations=0
                             submitted_at_before=getattr(driver,'submitted_at',None)

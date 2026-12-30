@@ -93,6 +93,28 @@ class Fast(base.Local):
         self.assertIn('desc-lookup',self.driver.sent[1])
         self.assertNotIn('desc-two',self.driver.sent[1])
 
+    async def test_cancel_between_schema_rounds(self):
+        import server
+        original=server.delivery
+        self.driver.answer='{"need":["lookup"]}'
+        async def interrupt(source,request,cancel,*args):
+            if self.driver.sent:
+                r=await self.client.delete('/v1/requests/interrupt',headers=self.h)
+                self.assertEqual(r.status,200)
+            async for value in original(source,request,cancel,*args):yield value
+        b=dict(model='gpt-6.2-astra',reasoning_effort='high',messages=[base.user('find it')],
+               tools=[dict(type='function',function=dict(name=n)) for n in ('lookup','two','three','four','five','six')])
+        with patch.object(server,'delivery',interrupt):
+            r=await self.client.post('/hermes/v1/chat/completions',json=b,headers={**self.h,'Idempotency-Key':'interrupt'})
+            self.assertNotEqual(r.status,200)
+        self.assertEqual(len(self.driver.sent),1)
+        state=await self.client.get('/v1/requests/interrupt',headers=self.h)
+        self.assertEqual((await state.json())['stage'],'cancelled')
+        self.driver.answer='ok'
+        b.pop('tools')
+        r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+        self.assertEqual(r.status,200,await r.text())
+
     def test_exact(self):
         self.assertEqual(speed.greeting('ку!'),'ку!')
         self.assertFalse(speed.greeting('ку! do something'))
