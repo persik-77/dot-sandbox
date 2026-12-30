@@ -168,6 +168,10 @@ def browser_json(value, *, exact_echo=True):
         # Escape data, not JSON delimiters; leave exact echo checks intact.
         text=match[0].replace(r'\\',r'\u005c')
         if exact_echo:
+            if os.environ.get('DOT_HERMES_GUARDED')=='1':
+                # Native Dot inserts line breaks around bare domains (including
+                # arbitrary TLDs). Encode dots inside strings, never decimals.
+                text=text.replace('.',r'\u002e')
             text=text.replace(r'\"',r'\u0022').replace('://',r':\u002f\u002f')
             # Dot interprets emphasis and inline code even in a JSON string.
             # Leave intra-word underscores alone (tool names and paths).
