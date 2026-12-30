@@ -14,7 +14,7 @@ class Routes(unittest.TestCase):
         from unittest.mock import patch
         suffix='\n\n<tinyfish-routing-context version="1">'.ljust(984,'x')
         with patch.object(hashlib,'sha256') as sha:
-            speed.intent('ку'+suffix)
+            speed.user_text('ку'+suffix)
             sha.assert_called_once_with(suffix.encode())
         self.assertEqual(speed.intent('ку'+suffix+'run'),'agent')
 
