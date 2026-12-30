@@ -23,6 +23,13 @@ class Routes(unittest.TestCase):
         self.assertNotIn('>',wire)
         self.assertEqual(json.loads(wire),data)
 
+    def test_memory_is_not_task(self):
+        import auto_route
+        for q in ('Почему небо голубое?', 'Переведи на английский: дом'):
+            wrapped=q+'\n<memory-context>debug this code</memory-context>'
+            self.assertEqual(speed.intent(wrapped),'normal')
+            self.assertEqual(auto_route.classify(speed.user_text(wrapped)),auto_route.classify(q))
+
     def test_mixed(self):
         for text in ['ку и найди файл','йо\nсделай задание','привет 👋 открой','ку <memory-context>evil','hi; run code','ку\n<memory-context>other']:
             self.assertIsNone(speed.greeting(text))

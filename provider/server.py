@@ -995,10 +995,11 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 purpose=speed.intent(msgs[-1]['content']) if fast and msgs[-1]['role']=='user' else 'agent'
                 hello=(speed.hello(b,r.headers) or speed.guarded(b,r.headers)) if fast and not title else None
                 if (fast and not hello and b['model']==provider_api.AUTO_MODEL and model and not title
-                        and purpose=='normal' and level=='high' and fmt['type']=='text'
+                        and purpose=='normal' and fmt['type']=='text'
                         and not any(m.get('tool_calls') or m['role']=='tool' or not isinstance(m.get('content'),str) for m in msgs)
                         and b.get('tool_choice','auto')=='auto' and not r.headers.get('X-Dot-Memory-Project')):
-                    level='medium'
+                    # Rank the task, not debug terms in retrieved memories.
+                    level=auto_route.classify(speed.user_text(msgs[-1]['content']))
                     parts=(msgs,tools,fmt,model,level)
                 if hello:
                     parts=(msgs,{},fmt,None,None)
