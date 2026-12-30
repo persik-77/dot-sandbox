@@ -32,10 +32,16 @@ def hello(body, headers):
 
 def local_title(body):
     # Never echo the system prompt, private recalled context or tool results.
+    opening=next((m.get('content') for m in body.get('messages',[]) if isinstance(m,dict) and m.get('role')=='user'),None)
+    title='Dot'
+    if isinstance(opening,str) and opening.strip():
+        first=opening.strip().splitlines()[0]
+        if not first.startswith(('<','[')) and not re.search(r'(?i)https?://|password|token|key|парол|ключ|[A-Za-z0-9_-]{18}',first):
+            title=' '.join(first.split()[:7])[:56] or title
     return dict(id='chatcmpl-'+secrets.token_hex(12),object='chat.completion',
                 created=int(time.time()),model=body['model'],dot={'route':'local-title'},
                 choices=[dict(index=0,finish_reason='stop',message=dict(role='assistant',
-                  content=json.dumps({'title':'Dot'}) if body.get('response_format') else 'Dot'))])
+                  content=json.dumps({'title':title}) if body.get('response_format') else title))])
 
 
 def index(tools):

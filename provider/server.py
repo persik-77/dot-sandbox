@@ -945,7 +945,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 else:b=await r.json(loads=strict_json)
                 original=b
                 fast=hermes and os.environ.get('DOT_HERMES_SPEED')=='1'
-                if (fast and isinstance(b,dict) and isinstance(b.get('model'),str) and not b.get('stream') and not b.get('tools')
+                if (fast and isinstance(b,dict) and isinstance(b.get('messages'),list) and isinstance(b.get('model'),str) and not b.get('stream') and not b.get('tools')
                         and not any(k in r.headers for k in ('X-Dot-Visual-Input','X-Dot-Resume','X-Dot-Memory-Project'))
                         and (title_request(b,r.headers.get('X-Dot-Task')) or auto_route.session_title(b))):
                     return web.json_response(speed.local_title(b))

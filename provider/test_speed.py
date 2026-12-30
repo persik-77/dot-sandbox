@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 from unittest.mock import patch
@@ -33,6 +34,35 @@ class Fast(base.Local):
         b['messages'][0]['content']='Changed rule'
         self.assertFalse((await submit())['dot']['resumed'])
         self.assertIn('Changed rule',self.driver.sent[-1][0])
+
+    async def test_cancel_queue_and_running(self):
+        entered=asyncio.Event();resume=asyncio.Event()
+        async def hold(prompt,tag,cancel,**kw):
+            self.driver.sent.append(prompt)
+            self.driver.submitted_at=1
+            entered.set()
+            await resume.wait()
+            yield 'first|ok'
+            self.driver.terminal=True
+        normal=self.driver.turn
+        self.driver.turn=hold
+        async def request(key):
+            return await self.client.post('/hermes/v1/chat/completions',headers={**self.h,'Idempotency-Key':key},
+                                          json=dict(model='gpt-6.2-astra',reasoning_effort='high',messages=[base.user(key)]))
+        first=asyncio.create_task(request('one'))
+        await asyncio.wait_for(entered.wait(),3)
+        second=asyncio.create_task(request('two'))
+        await asyncio.sleep(.1)
+        for name in ['two','one']:
+            r=await self.client.delete('/v1/requests/'+name,headers=self.h)
+            self.assertEqual(r.status,200,await r.text())
+        self.assertNotEqual((await asyncio.wait_for(second,2)).status,200)
+        resume.set()
+        self.assertEqual((await asyncio.wait_for(first,2)).status,409)
+        self.assertEqual(len(self.driver.sent),1)
+        self.driver.turn=normal
+        third=await request('third')
+        self.assertEqual(third.status,200,await third.text())
 
     def test_exact(self):
         self.assertEqual(speed.greeting('ку!'),'ку!')

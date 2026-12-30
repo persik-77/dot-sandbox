@@ -4,6 +4,13 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.14.2 — Hermes response handling
+
+- Opt-in faster Auto greetings with instructions retained. Local session titles do not queue behind a browser turn.
+- Tool schemas on request for eligible Hermes text turns. This can add a round trip when a tool is needed.
+- Exact bound conversations reuse the previous context. Unbound requests stay isolated. Cancelled waiting requests release capacity; a submitted browser turn must drain before the next browser send.
+- Stable source paths. Use `bootstrap.sh` for this checkout. Older signed Core ZIPs retain their CLI filename for compatibility.
+
 ## 0.14.1 (Hermes large first turns)
 
 - Hermes Auto accepts client Thinking defaults without forcing the manual model. An explicit Astra Ultra preset prevents generic clients from silently selecting Max in document mode.

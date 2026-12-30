@@ -1,5 +1,14 @@
 # Dot Provider
 
+## Hermes speed mode
+
+Set `DOT_HERMES_SPEED=1` for the Provider process. This opt-in mode uses the `/hermes/v1` endpoint. Keep document mode enabled separately only if you accept the upload described below. Restart the Provider after changing options.
+
+- Auto recognizes standalone greetings such as «ку» with standard Hermes wrappers. Dot answers directly with a restricted greeting; system and user context are still delivered. No simulated answers. Session titles are local first-line previews, not model replies.
+- Eligible text requests with six or more optional tools send names first. The same helper may request up to eight definitions in a single extra round. Calls still require schema validation; nothing runs in Provider. Forced calls, mixed attachments and specialized modes retain normal delivery.
+- A stable per-chat `X-Dot-Binding` and storage enabled are required for exact prefix reuse. Never reuse identifiers between conversations. Matching sessions send only new messages and skip the unchanged catalog. Unbound clients, including clients that do not send a conversation ID, do not share cached context.
+- Cancellation removes queued work. Already submitted browser work is drained before allowing another send on that page. It does not undo an action or guarantee remote cancellation. No fixed latency is guaranteed.
+
 ## Large first turns in Hermes
 
 On a dedicated Browser connection, set `DOT_HERMES_DOCUMENT=1` in the Provider process environment before starting it. **Off by default.** Only enable this if you consent to uploading the full rendered request as a text file in the signed-in Dot chat. It may include system instructions, memory, conversation text, tool results and schemas. The file may persist in ChatGPT. Use trusted clients only. This is separate from local history search.

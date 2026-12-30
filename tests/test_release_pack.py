@@ -45,7 +45,7 @@ class ReleasePack(unittest.TestCase):
 
     def test_version_in_runtime_and_release_metadata(self):
         version = (ROOT / 'VERSION').read_text().strip()
-        self.assertEqual(version, '0.14.1')
+        self.assertEqual(version, '0.14.2')
         self.assertIn('ARG DOT_VERSION=' + version, self.files['Dockerfile'].decode().splitlines())
         self.assertIn('DOT SANDBOX ' + version + ' ', self.files['dashboard.py'].decode())
         workflow = (ROOT / '.github/workflows/release-restore.yml').read_text()
@@ -88,9 +88,9 @@ class ReleasePack(unittest.TestCase):
             self.assertTrue((dest / 'dot-sandbox').stat().st_mode & 0o100)
         self.assertEqual(hashes['amd64'], hashes['arm64'])
         self.assertEqual(json.loads((first / 'manifest.json').read_bytes()),
-                         dict(version='0.14.1', revision=self.rev, settings_schema=1, sha256=hashes))
+                         dict(version='0.14.2', revision=self.rev, settings_schema=1, sha256=hashes))
         self.assertEqual((ROOT/'VERSION').read_text().strip(), pack.VERSION)
-        self.assertIn(b'Dot Sandbox 0.14.1\'', self.files['dot.py'])
+        self.assertIn(b'Dot Sandbox 0.14.2\'', self.files['dot.py'])
 
     def test_previous_launcher_update_and_recovery(self):
         # HEAD^ of the 0.7.1 candidate, pinned so a later commit cannot silently
@@ -132,7 +132,7 @@ class ReleasePack(unittest.TestCase):
         choice = json.loads(activated)
         self.assertEqual(updater.checked(choice,'previous'),old)
         new = updater.checked(choice,'current')
-        self.assertEqual(run(launcher,'--version'),'Dot Sandbox 0.14.1')
+        self.assertEqual(run(launcher,'--version'),'Dot Sandbox 0.14.2')
         self.assertTrue(json.loads(run(launcher,'env','list')))
         self.assertEqual({p.relative_to(new).as_posix() for p in new.rglob('*') if p.is_file()},
                          (pack.FILES - {'cli.py'}) | {'cli040.py'})

@@ -5,7 +5,7 @@
 set -eu
 umask 077
 bootstrap() {
-    printf '%s\n' 'Dot Sandbox 0.14.1' 'What would you like to set up?' '' \
+    printf '%s\n' 'Dot Sandbox 0.14.2' 'What would you like to set up?' '' \
         '[1] Dot Provider' '[2] Dot Sandbox + MCP' '[3] Autopilot' '[4] All components' '[5] Check system requirements'
     printf '> '
     IFS= read -r choice
@@ -60,7 +60,7 @@ import tarfile
 import tempfile
 import urllib.request
 
-VERSION = '0.14.1'
+VERSION = '0.14.2'
 PREFIX = 'dot-sandbox-v' + VERSION
 ARCHIVE = PREFIX + '-source.tar.gz'
 BASE = 'https://github.com/persik-77/dot-sandbox/releases/download/v' + VERSION + '/'
@@ -69,7 +69,7 @@ LIMIT = 128 * 1024**2
 REQUIRED = {'dot-sandbox', 'dot.py', 'VERSION', 'host_setup/wizard.py', 'host_setup/common.py',
             'host_setup/__init__.py',
             'provider/setup.py', 'provider/setup_runtime.py', 'provider/manage.py',
-            'provider/server.py', 'provider/requirements.txt', 'autopilot/setup_wizard.py',
+            'provider/server.py', 'provider/speed.py', 'provider/requirements.txt', 'autopilot/setup_wizard.py',
             'autopilot/project_runner.py', 'host_setup/file_review.py', 'provider/clients.py',
             'autopilot/commands.py', 'host_setup/mcp_task.py', 'policy.py', 'wire_meter.py',
             'provider/clients_profiles.py', 'provider/provider_api.py', 'provider/provider_display.py',
@@ -145,7 +145,7 @@ def verify(work, pem, pin, sums, signature):
         match = re.fullmatch(r'([a-f0-9]{64}) [ *](?:\./)?([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)', line)
         require(match and match[2] not in entries, 'Malformed or ambiguous SHA256SUMS.')
         entries[match[2]] = match[1]
-    require(ARCHIVE in entries, 'Full source archive not signed for 0.14.1.')
+    require(ARCHIVE in entries, 'Full source archive not signed for 0.14.2.')
     return entries[ARCHIVE]
 
 
@@ -175,20 +175,7 @@ def unpack(work, raw, expected):
             with archive.extractfile(item) as src, dest.open('xb') as out:
                 shutil.copyfileobj(src, out)
             dest.chmod(0o700 if item.mode & 0o111 else 0o600)
-    # Compatibility with the signed release published before the path migration.
-    previous = {'dot-sandbox', 'dot.py', 'VERSION', 'host_setup/wizard.py', 'host_setup/common.py',
-            'host_setup/__init__.py',
-            'provider061/setup071.py', 'provider061/setup071_runtime.py', 'provider061/manage.py',
-            'provider061/server.py', 'provider061/requirements.txt', 'autopilot/setup_wizard.py',
-            'autopilot/project_runner.py', 'host_setup/file_review.py', 'provider061/clients071.py',
-            'autopilot/commands.py', 'host_setup/mcp_task.py', 'policy.py', 'wire_meter.py',
-            'provider061/clients071_profiles.py', 'provider061/api071.py', 'provider061/display071.py',
-            'remote/connect.py', 'run.sh', 'Dockerfile', '.dockerignore', 'review.py', 'core.py',
-            'intelligence.py', 'connect_guide.py', 'sessions.py', 'storage.py', 'autopilot/job_container.py',
-            'autopilot/goal_parser.py', 'autopilot/release.py',
-            'provider061/core070_state.py', 'provider061/core070_inputs.py', 'provider061/transport.py',
-            'provider061/performance070.py', 'examples/demo/sums.py', 'examples/demo/test_sums.py'}
-    require((REQUIRED <= files or (VERSION == '0.14.1' and previous <= files)) and (tree/'VERSION').read_bytes() in (VERSION.encode(), (VERSION+'\n').encode())
+    require(REQUIRED <= files and (tree/'VERSION').read_bytes() in (VERSION.encode(), (VERSION+'\n').encode())
             and os.access(tree/'dot-sandbox', os.X_OK), 'Wrong VERSION or incomplete distribution. No installer executed.')
     return tree
 
@@ -224,7 +211,7 @@ def install(base, choice):
         require(not journal.is_symlink(), 'Unsafe resume record.')
         done = json.loads(journal.read_text()) if journal.exists() else []
         require(type(done) is list and all(c in ('1','2','3') for c in done), 'Invalid resume record.')
-        setup = 'provider/setup.py' if (dest/'provider/setup.py').is_file() else 'provider061/setup071.py'
+        setup = 'provider/setup.py'
         actions = {'1': ('Provider', setup, 'up'),
                    '2': ('Sandbox + MCP', 'host_setup/wizard.py', 'connect'),
                    '3': ('Autopilot', 'host_setup/wizard.py', 'autopilot', 'setup')}
