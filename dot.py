@@ -542,6 +542,8 @@ def local_doctor(work, version, image=None):
 
 
 def main():
+    if os.path.lexists(FROM/'cli.py') == os.path.lexists(FROM/'cli040.py'):
+        raise SystemExit('Ambiguous CLI layout')
     if (FROM / 'cli.py').is_file():
         import cli
     else:  # Existing Core updater archive layout.

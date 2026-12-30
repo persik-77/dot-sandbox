@@ -136,6 +136,18 @@ class ReleasePack(unittest.TestCase):
         self.assertTrue(json.loads(run(launcher,'env','list')))
         self.assertEqual({p.relative_to(new).as_posix() for p in new.rglob('*') if p.is_file()},
                          (pack.FILES - {'cli.py'}) | {'cli040.py'})
+        # Both CLI layouts must never coexist, even behind an old launcher.
+        extra = new/'cli.py'
+        extra.write_text('raise AssertionError("unexpected module loaded")')
+        try:
+            with self.assertRaisesRegex(ValueError, 'Ambiguous CLI layout'):
+                updater.validate_tree(new)
+            result = subprocess.run([sys.executable, '-IB', str(launcher), '--version'],
+                                    env=env, cwd=self.root, capture_output=True, timeout=15)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn(b'unexpected module loaded', result.stderr)
+        finally:
+            extra.unlink()
         # No missing imports and no reliance on source-only shims, even if a
         # foreign module with the same name is present on the search path.
         for name in ('file_review','mcp_task'):

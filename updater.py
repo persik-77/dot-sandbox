@@ -46,6 +46,8 @@ def validate_tree(dest):
     if not dest.is_absolute() or dest.resolve()!=dest:
         raise ValueError('Unsafe installation path')
     hashes={}
+    if os.path.lexists(dest/'cli.py') and os.path.lexists(dest/'cli040.py'):
+        raise ValueError('Ambiguous CLI layout')
     for n in sorted(core_files()):
         if n=='cli.py' and not os.path.lexists(dest/n):
             n='cli040.py'  # Older installed Core layout and signed update archives.
