@@ -16,7 +16,7 @@ _EDITOR = 'textarea:visible,[contenteditable=true]:visible'
 _ROOT = ('form,[data-testid="composer"],[data-testid="composer-root"],'
          'div[data-composer-body],div[data-composer-footer-responsive][data-composer-rows]:not([data-composer-body] *)')
 _CARD = ('[data-testid="composer-attachment"],[data-testid="attachment"],'
-         '[data-testid="attachment-preview"],[data-testid="file-preview"],[data-attachment],[data-composer-attachments-row] > div')
+         '[data-testid="attachment-preview"],[data-testid="file-preview"],[data-attachment],[data-composer-attachments-row] > :is(div,span)')
 _BUTTON = ('button[type=button]:is([data-testid="attach-button"],'
            '[data-testid="composer-attach-button"],[aria-label="Attach files"],'
            '[aria-label="Add files and more"],[aria-label="Upload files"],[aria-label="Прикрепить файлы"])')
@@ -71,16 +71,17 @@ _STATE = """({root, edit, url, scope, card, names, picker, control, types, lease
     for (let i=0; i<cards.length; ++i) {
         const c = cards[i];
         if (!visible(c)) return 'waiting';
-        if (c.matches('[data-composer-attachments-row] > div')) {
+        if (c.matches('[data-composer-attachments-row] > :is(div,span)')) {
             // Native progress is aria-hidden. A loaded local preview alone
             // is not proof: observe a complete progress cycle on this card.
             if (!root.matches('[data-composer-body]') || c.querySelector(errors)) return 'wrong';
             if (c.querySelector(busy+', [role=status]') || (proof && !proof.seen(c))) return 'waiting';
             const img=c.querySelector('img'), buttons=c.querySelectorAll('button');
             if (/^context-[a-f0-9]{12}[.]txt$/.test(names[i])) {
+                if (c.innerText.startsWith('Uploading\\n')) return 'waiting';
                 const remove = [...buttons].filter(b=>b.ariaLabel==='Remove '+names[i]);
-                if (remove.length!==1 || !visible(remove[0]) || remove[0].disabled ||
-                    !c.innerText.includes(names[i])) return 'wrong';
+                if (remove.length!==1 || buttons.length!==1 || remove[0].disabled ||
+                    c.innerText.trim()!==names[i]) return 'wrong';
                 continue;
             }
             if (!img || !img.complete || !img.naturalWidth || !visible(img)) return 'waiting';
@@ -173,7 +174,9 @@ async def _upload(page, payloads, check_access, stack, handoff):
     if native:
         proof = track(await root.evaluate_handle("""r=>{
             const seen=new WeakSet(), observer=new MutationObserver(()=>{
-                for(const c of r.querySelectorAll('[data-composer-attachments-row] > div'))
+                for(const c of r.querySelectorAll('[data-composer-attachments-row] > :is(div,span)'))
+                    if (c.matches('span') && c.innerText.startsWith('Uploading\\ncontext-') &&
+                        c.querySelector('button[aria-label^="Remove context-"]')) seen.add(c);
                     if (c.querySelector('[role=status]') && c.querySelector('[role=progressbar]')) seen.add(c);
             });
             observer.observe(r,{childList:true,subtree:true});

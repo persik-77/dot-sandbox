@@ -849,7 +849,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                                  dot=dict(dot,base_model='gpt-6.2-astra',reasoning_efforts=['ultra'])))
             for entry in data:
                 # Conservative client planning budget, not the native helper window.
-                entry.update(context_length=32768)
+                entry.update(context_length=65536)
                 entry['dot'].update(document_bytes=524288,context_kind='client_budget')
         return web.json_response(dict(object='list',data=data,discovery=status,
                                       accepted_pairs=caps.thinking(available) if thinking else available),

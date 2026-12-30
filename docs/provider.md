@@ -1,5 +1,14 @@
 # Dot Provider
 
+## Large first turns in Hermes
+
+On a dedicated Browser connection, set `DOT_HERMES_DOCUMENT=1` in the Provider process environment before starting it. **Off by default.** Only enable this if you consent to uploading the full rendered request as a text file in the signed-in Dot chat. It may include system instructions, memory, conversation text, tool results and schemas. The file may persist in ChatGPT. Use trusted clients only. This is separate from local history search.
+
+The `/hermes/v1` route tries normal delivery first. For oversized text requests it can send a compact UTF-8 JSON document (up to 512 KiB) and a short tool index. Dot looks up the relevant definitions in the document; the client still executes tools. This is not lazy network fetching. It does not expand the model window. Mixed attachments and project memory are not supported by this fallback. Check the original draft before retrying an upload failure.
+
+The 65,536-token client planning budget is an estimate, not guaranteed capacity. The browser still limits inline prompts to 45,000 UTF-16 units. Reload the model list in a fresh session. Choose `dot-auto` for automatic effort. If your client maps Ultra to Max, select the explicit `astra-6.2-ultra` entry in document mode. It takes precedence over client effort. The base model still respects the effort sent by the client.
+
+
 Use a signed-in Dot session with a compatible coding client. Provider does not isolate your client's own tools.
 
 1. Check [platform requirements](../README.md#requirements) and download the full source.

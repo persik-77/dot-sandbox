@@ -32,6 +32,17 @@ def pack(prefix, data, tag, limit, units):
              'Read all messages in order, preserving system and developer constraints. '
              'Use the tools map as a catalog: look up the complete schema for each requested tool before proposing calls. '
              'Never execute tools. If the attachment is inaccessible or incomplete return ERROR.')
+    tools = data.get('tools', {})
+    if tools:
+        query = next((str(m.get('content', '')) for m in reversed(data['messages'])
+                      if m['role'] == 'user'), '')
+        words = set(re.findall(r'[a-z0-9]+', query.lower()))
+        ranked = sorted(tools, key=lambda n: -len(words.intersection(n.lower().split('_'))))
+        # Only names go inline. Do not remove any schemas from the authorized
+        # map, including the client's own deferred discovery tools.
+        wire += ' Tool index (full definitions by name in attachment): ' + ', '.join(ranked[:64])
+        if len(ranked) > 64:
+            wire += '; additional names in tools map.'
     if units(wire) > limit:
         raise InputError('Cannot fit dispatch instructions', 422, 'hermes_document_limit')
     return wire, doc

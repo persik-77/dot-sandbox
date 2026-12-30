@@ -16,10 +16,12 @@ class TestHermes141(base.Local):
                 resp = await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
                 self.assertEqual(resp.status,422,await resp.text())
                 self.assertEqual((await resp.json())['error']['code'],'first_turn_capacity')
-            b.pop('reasoning_effort') if model!='gpt-6.2-astra' else None
+            if model!='gpt-6.2-astra':
+                b.pop('reasoning_effort')
             docs=[]
             wire,_,_=server.prompt(b,server.prepare(b,hermes=True),'123456789abc',None,{},documents=docs)
             self.assertLess(server.browser_units(wire),45000)
+            self.assertIn('lookup',wire)
             body=json.loads(docs[0].raw)
             self.assertEqual(body['messages'],b['messages'])
             self.assertEqual(body['tools']['lookup'],b['tools'][0]['function'])

@@ -4,6 +4,12 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.14.1 (Hermes large first turns)
+
+- Hermes Auto accepts client Thinking defaults without forcing the manual model. An explicit Astra Ultra preset prevents generic clients from silently selecting Max in document mode.
+- Optional browser text document for oversized Hermes requests. Preserves roles, system instructions and the tool catalog. Schema lookup happens in the attached JSON, not via a second model call. No automatic resend after an uncertain upload.
+- Non-compressible first-turn capacity failures now return actionable validation errors. The model catalog reports a client budget separately from the browser input limit.
+
 ## 0.14.0 (Scaling and context)
 
 - Optional loopback Provider pool, per-client queue and local latency metrics. Preview, not a hosted service.

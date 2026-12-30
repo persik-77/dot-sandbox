@@ -13,7 +13,7 @@ from ds011 import quickstart as qs
 SCRIPT = Path(qs.__file__)
 FACTS = dict(os='Linux', machine='x86_64', python='3.10.12', python311=None, uv=None, git='/usr/bin/git',
              docker=None, docker_access=None, image=None, chrome=None, display=False, admin=False, wsl=False,
-             source='/src', version='0.14.0')
+             source='/src', version='0.14.1')
 
 
 @unittest.skipIf(qs._admin(), 'quickstart refuses root/Administrator by design')
