@@ -7,3 +7,4 @@ Ask about the goal, not product names. Check the target OS, architecture, local 
 Ask before privileged changes, package installation, profile edits, services or sending content. Let the user sign in and enter secrets locally. Never request credentials in chat, relax security checks, retry an uncertain send or enable experimental dispatch by default.
 
 Verify the chosen feature, not just installation. A list of models is not a reply and a saved goal is not a completed task. Report evidence, limitations, user actions, everyday commands and rollback. Without terminal access, guide one step at a time.
+[Provider setup](docs/provider.md) · [Supported apps](docs/supported-apps.md) · [Mac installation](docs/macos.md)

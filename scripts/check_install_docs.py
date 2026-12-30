@@ -8,7 +8,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 GUIDES = ('README.md', 'AGENTS.md', 'CLAUDE.md', 'llms.txt', 'docs/agent-install.md',
           'docs/start.md', 'docs/provider.md', 'docs/compatibility.md',
-          'windows/README.md', 'docs/darwin074.md')
+          'windows/README.md', 'docs/macos.md')
 REPO = 'persik-77/dot-sandbox/'
 
 
@@ -51,6 +51,33 @@ def help_text(*args):
                                    timeout=20, text=True, stderr=subprocess.STDOUT)
 
 
+# Old bookmarks and historical records are allowed, not new numbered guides.
+MOVED = {'docs/darwin074.md': 'docs/macos.md', 'docs/clients071.md': 'docs/supported-apps.md', 'docs/security071.md': 'docs/security.md', 'docs/walkthroughs072.md': 'docs/tutorials.md', 'docs/provider072.md': 'docs/provider-compatibility.md', 'docs/autopilot/project061.md': 'docs/autopilot/projects.md', 'docs/scaling140.md': 'docs/scaling-and-context.md'}
+ARCHIVE = {'docs/ds011.md', 'docs/install-060.md', 'docs/perf121.md',
+           'docs/native-mcp074.md', 'docs/provider012.md', 'docs/provider074.md',
+           'docs/provider070-acceptance.md', 'docs/compatibility.md', 'docs/dot-mcp-usage.md'}
+
+
+def current_guide(name, text, version):
+    if name in ARCHIVE or name == 'CHANGELOG.md':
+        return
+    if name in MOVED:
+        require(']('+Path(MOVED[name]).name+')' in text, name+': missing move link')
+        return
+    if name.startswith('docs/'):
+        require(not re.search(r'\d{3,}\.md$', name), name+': numbered guide')
+    if name in ('AGENTS.md', 'CLAUDE.md', 'llms.txt'):
+        for path in ('README.md', 'docs/agent-install.md'):
+            require(re.search(r'\]\((?:https://github.com/persik-77/dot-sandbox/blob/main/)?'+re.escape(path)+r'(?:#[^)]*)?\)', text), name+': missing shared setup '+path)
+    for line in text.splitlines():
+        if line.startswith('#') and re.search(r'\b(?:candidate|pre-release)\b', line, re.I):
+            require(not re.search(r'Dot (?:Sandbox|Provider)|'+re.escape(version), line), name+': stale release status')
+        for pin in re.findall(r'(?:dot-sandbox-v|--branch[= ]+v?|/dot-sandbox/releases/(?:tag|download)/v)(\d+\.\d+\.\d+)', line):
+            require(pin == version, name+': stale release command')
+        for old in MOVED:
+            require(']('+Path(old).name not in line and '/'+Path(old).name not in line, name+': use current guide')
+
+
 def check(root=ROOT, overrides=None):
     version = (root/'VERSION').read_text().strip()
     require(re.fullmatch(r'\d+\.\d+\.\d+', version), 'Invalid VERSION')
@@ -62,6 +89,7 @@ def check(root=ROOT, overrides=None):
         require(marker in readme, 'README: expected '+marker)
     for name, text in docs.items():
         links(root, name, text)
+        current_guide(name, text, version)
         require(text.count('<details>') == text.count('</details>') and not text.count('```')%2, name+': markup')
         pins = re.findall(r'(?:--branch[= ]+|/releases/tag/|dot-sandbox-v|Dot Sandbox )v?(\d+\.\d+\.\d+)', text)
         if name in ('AGENTS.md','CLAUDE.md'):
@@ -70,7 +98,10 @@ def check(root=ROOT, overrides=None):
             require(all(x == version for x in pins), name+': stale release reference')
     for path in tracked_docs(root):
         if path not in docs:
-            links(root, path, (root/path).read_text(encoding='utf8'))
+            text = (root/path).read_text(encoding='utf8')
+            links(root, path, text)
+            if path.startswith('docs/') or path in ('GUIDE.md','provider061/README.md'):
+                current_guide(path, text, version)
     require(set(matrix)=={'linux','windows','macos'}, 'Unexpected platform set')
     for key, label in [('linux','Linux'),('windows','Windows'),('macos','macOS')]:
         entry = matrix[key]
@@ -82,7 +113,10 @@ def check(root=ROOT, overrides=None):
             require(row in docs[name].splitlines(), name+': expected '+row)
         line = next(s for s in readme.splitlines() if s.startswith('| **'+label+'** |'))
         require(entry['provider'] in line.lower(), label+': README platform mismatch')
-        if key!='linux':
+        if key == 'macos':
+            require(docs[entry['guide']].startswith('# Install Dot Sandbox on macOS\n') and
+                    '/releases/tag/v'+version in docs[entry['guide']], 'macos: stale platform guide')
+        elif key!='linux':
             require(version in docs[entry['guide']].splitlines()[0], key+': stale platform guide')
     require(subprocess.check_output([str(root/'dot-sandbox'),'--version'],cwd=root,text=True,timeout=20).strip()
             == 'Dot Sandbox '+version, 'Launcher version mismatch')

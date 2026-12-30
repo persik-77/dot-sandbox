@@ -50,7 +50,7 @@ On Windows this is not a barrier against root inside the VM. WSL2 always lets ro
 
 ## Autopilot
 
-Write a plan as in the [project guide](autopilot/project061.md), with `source` as a path on your computer. You can leave out `image`.
+Write a plan as in the [project guide](autopilot/projects.md), with `source` as a path on your computer. You can leave out `image`.
 
 ```sh
 ./dot-sandbox vm autopilot start my-job --config plan.json --goal "Change the greeting"

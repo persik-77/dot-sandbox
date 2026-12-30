@@ -121,7 +121,7 @@ Without terminal access, guide me one step at a time.
 | --- | --- | --- |
 | **Linux** | Main platform. Managed Provider on amd64; Docker Sandbox on amd64 and arm64. Linux isolation is required for Native MCP workers and MP4 decoding. | [Linux setup](README.md#quick-install) |
 | **Windows** | Provider preview: setup and profile checks. Full Windows 11 support is not certified. | [Windows port notes](windows/README.md), [Linux VM for Sandbox, Autopilot, MCP and MP4](docs/vm-hosts.md), or a Linux VPS |
-| **macOS** | Apple Silicon preview. Without the Linux VM, there is no MP4 and documents are limited to CSV, TSV, TXT and Markdown up to 64 KiB. | [Mac setup](docs/darwin074.md), [Linux VM for Sandbox, Autopilot, MCP and MP4](docs/vm-hosts.md) |
+| **macOS** | Apple Silicon preview. Without the Linux VM, there is no MP4 and documents are limited to CSV, TSV, TXT and Markdown up to 64 KiB. | [Mac setup](docs/macos.md), [Linux VM for Sandbox, Autopilot, MCP and MP4](docs/vm-hosts.md) |
 
 **Using a phone?** You can sign in to a supported VPS setup from a browser. The server runs the software, not the phone.
 
@@ -146,7 +146,7 @@ Without terminal access, guide me one step at a time.
 In a reviewed **full checkout** use `./dot-sandbox --version` and `./dot-sandbox autopilot --help`. The signed Core updater ZIP does **not** install Provider or Native MCP. Keep your previous checkout and configuration until the new one has passed your own checks.
 
 - Linux: the [private Native MCP relay](docs/private-relay.md) is a one-task local transport, not a remote endpoint or an automatic replacement for your existing plugin. Do not retry an uncertain delivery. Reconcile the claim and result first.
-- macOS arm64: see [Darwin installation](docs/darwin074.md). If the address-space limit is unavailable, the document worker accepts only CSV, TSV, TXT and Markdown up to 64 KiB. MP4 is unavailable. The [Linux VM](docs/vm-hosts.md) removes both limits.
+- macOS arm64: see [Install on macOS](docs/macos.md). If the address-space limit is unavailable, the document worker accepts only CSV, TSV, TXT and Markdown up to 64 KiB. MP4 is unavailable. The [Linux VM](docs/vm-hosts.md) removes both limits.
 - Windows: Provider support is experimental. Use a private, local, user-owned directory. A refused ACL check is not permission to change an existing profile. Native MCP workers and MP4 decoding require Linux or the [WSL2 VM](docs/vm-hosts.md).
 
 </details>
@@ -156,9 +156,9 @@ In a reviewed **full checkout** use `./dot-sandbox --version` and `./dot-sandbox
 <details>
 <summary>Try a bug fix without a ChatGPT account or your own code</summary>
 
-After [downloading the source](README.md#quick-install) and [checking Docker](docs/walkthroughs072.md#1-check-your-linux-machine), run `./dot-sandbox setup --build --smoke`. The first build needs internet and can replace the local Docker image. The test runs offline. Review any sudo prompt.
+After [downloading the source](README.md#quick-install) and [checking Docker](docs/tutorials.md#1-check-your-linux-machine), run `./dot-sandbox setup --build --smoke`. The first build needs internet and can replace the local Docker image. The test runs offline. Review any sudo prompt.
 
-The demo changes `return a - b` to `return a + b` and reruns the same test. [See the diff](docs/walkthroughs072.md#how-it-works).
+The demo changes `return a - b` to `return a + b` and reruns the same test. [See the diff](docs/tutorials.md#how-it-works).
 
 **Expected output**
 
@@ -188,7 +188,7 @@ Sign in yourself in the dedicated Chrome window. Open one fresh Dot tab with the
 
 Run `./dot-sandbox provider doctor` to check the local server. **A model list is not a successful reply.** Ask your client to reply with a short unique phrase and check it in the Dot chat.
 
-[Hermes](#connect-hermes-and-send-a-first-request) · [OpenCode](#connect-opencode) · [Cline](#connect-cline-ide) · [OpenClaw and Continue](docs/clients071.md)
+[Hermes](#connect-hermes-and-send-a-first-request) · [OpenCode](#connect-opencode) · [Cline](#connect-cline-ide) · [OpenClaw and Continue](docs/supported-apps.md)
 
 <details>
 <summary>Models, measured response times and limits</summary>
@@ -226,7 +226,7 @@ For separate `model` and `reasoning_effort` fields, see the [request example and
 <details>
 <summary>Steps: VPS login from a PC or phone</summary>
 
-Run `./dot-sandbox provider up` over SSH. Use the private Chrome viewer to sign in, not a chat or the terminal. The API stays on VPS loopback. [Viewer requirements and SSH fallback](docs/walkthroughs072.md#vps-login-from-a-pc-or-phone).
+Run `./dot-sandbox provider up` over SSH. Use the private Chrome viewer to sign in, not a chat or the terminal. The API stays on VPS loopback. [Viewer requirements and SSH fallback](docs/tutorials.md#vps-login-from-a-pc-or-phone).
 
 </details>
 
@@ -235,7 +235,7 @@ Run `./dot-sandbox provider up` over SSH. Use the private Chrome viewer to sign 
 <details>
 <summary>Steps: Connect Hermes and send a first request</summary>
 
-For adjustable effort select **Dot Thinking** (`custom:dot-thinking`, `/hermes/v1`) and a base model. For Ultra use **Dot** (`custom:dot-local`) and `astra-6.2-ultra` without a separate effort. For a fixed preset on `/v1`, the top-level `reasoning_effort: none` sent by the Hermes launcher means no separate override: the preset still applies. The stock custom OpenAI selector can turn Ultra into Max before sending. See [compatibility and owner checks](docs/provider072.md) before upgrading an existing profile.
+For adjustable effort select **Dot Thinking** (`custom:dot-thinking`, `/hermes/v1`) and a base model. For Ultra use **Dot** (`custom:dot-local`) and `astra-6.2-ultra` without a separate effort. For a fixed preset on `/v1`, the top-level `reasoning_effort: none` sent by the Hermes launcher means no separate override: the preset still applies. The stock custom OpenAI selector can turn Ultra into Max before sending. See [compatibility and owner checks](docs/provider-compatibility.md) before upgrading an existing profile.
 
 ```sh
 ./dot-sandbox provider hermes chat -m astra-6.2-ultra
@@ -260,7 +260,7 @@ In a disposable project, use the absolute path to the launcher in your extracted
 
 If the JSON client produces no stdout for 300 seconds, the launcher stops it and exits 124. On Linux with `/usr/bin/setpriv`, the client also stops if the wrapper dies. This does not cancel a request already submitted to Dot. Check the original session before taking further action.
 
-The wrapper returns nonzero on incomplete JSON output. To allow one public session export for an incomplete final step, set `DOT_OPENCODE_RECOVER=export` **before** starting a new run. Only exit 0 with a known unfinished step qualifies. Recovered events have `recovered: true`. Empty stdout or exit 124 gives no recovery. For a fresh run, `DOT_OPENCODE_DIAGNOSTICS=1` adds bounded `dot-oc` milestones to stderr. Native logs and JSON remain private. An isolated `400` indicator is not an HTTP status. Never repeat an uncertain prompt. [Limits and acceptance](docs/provider072.md). OpenCode may also load your existing settings.
+The wrapper returns nonzero on incomplete JSON output. To allow one public session export for an incomplete final step, set `DOT_OPENCODE_RECOVER=export` **before** starting a new run. Only exit 0 with a known unfinished step qualifies. Recovered events have `recovered: true`. Empty stdout or exit 124 gives no recovery. For a fresh run, `DOT_OPENCODE_DIAGNOSTICS=1` adds bounded `dot-oc` milestones to stderr. Native logs and JSON remain private. An isolated `400` indicator is not an HTTP status. Never repeat an uncertain prompt. [Limits and acceptance](docs/provider-compatibility.md). OpenCode may also load your existing settings.
 
 </details>
 
@@ -271,7 +271,7 @@ The wrapper returns nonzero on incomplete JSON output. To allow one public sessi
 
 With a ready local provider run `./dot-sandbox provider connect --cline` from the full source. This guides a detected IDE extension, **not Cline CLI**. Require a separate empty IDE profile on the provider host, private key storage, OpenAI Compatible Chat Completions and custom headers. If these cannot be isolated, stop. Enter a listed preset ID to consent (or `yes` for the displayed default). In that profile only, use the displayed `/v1` base URL, model and headers, no separate effort override, and enter the key only in the protected UI. Send the one-time challenge from a new chat. Confirm only the exact reply.
 
-Reconnecting reuses the namespace and checks a fresh receipt. `./dot-sandbox provider disconnect --cline` guides restoration and forgets the local note with consent. It cannot change IDE settings or revoke the shared key. For native tools, an independent task ID is mandatory from the first request. [Profile and tool limits](docs/clients071.md).
+Reconnecting reuses the namespace and checks a fresh receipt. `./dot-sandbox provider disconnect --cline` guides restoration and forgets the local note with consent. It cannot change IDE settings or revoke the shared key. For native tools, an independent task ID is mandatory from the first request. [Profile and tool limits](docs/supported-apps.md).
 
 </details>
 
@@ -280,7 +280,7 @@ Reconnecting reuses the namespace and checks a fresh receipt. `./dot-sandbox pro
 <details>
 <summary>Steps: Short owner smoke</summary>
 
-[Check a disposable task for each client](docs/walkthroughs072.md#short-owner-smoke). For a [manual X11 setup](docs/walkthroughs072.md#manual-foreground-transport), use a separate display. [Test coverage and limitations](docs/provider072.md).
+[Check a disposable task for each client](docs/tutorials.md#short-owner-smoke). For a [manual X11 setup](docs/tutorials.md#manual-foreground-transport), use a separate display. [Test coverage and limitations](docs/provider-compatibility.md).
 
 </details>
 
@@ -308,16 +308,16 @@ For a managed instance run `./dot-sandbox provider stop`; for a foreground serve
 | Build | Add or edit files within the approved scope |
 | Optimize | Compare performance and check correctness |
 
-[Mode details](docs/advanced.md) · [Use a plain folder](docs/walkthroughs072.md#use-a-plain-folder-without-github-or-a-source-repository)
+[Mode details](docs/advanced.md) · [Use a plain folder](docs/tutorials.md#use-a-plain-folder-without-github-or-a-source-repository)
 
-You can skip the demo. Check the [Linux prerequisites](docs/walkthroughs072.md#1-check-your-linux-machine) and run `./dot-sandbox setup --check`. If only the image is missing, `./dot-sandbox setup --build` downloads dependencies and builds it. This may replace `dot-sandbox:local`; set `DOT_SANDBOX_IMAGE` to a new name first if needed.
+You can skip the demo. Check the [Linux prerequisites](docs/tutorials.md#1-check-your-linux-machine) and run `./dot-sandbox setup --check`. If only the image is missing, `./dot-sandbox setup --build` downloads dependencies and builds it. This may replace `dot-sandbox:local`; set `DOT_SANDBOX_IMAGE` to a new name first if needed.
 
 ### Use a plain folder without GitHub or a source repository
 
 <details>
 <summary>Steps: Use a plain folder without GitHub or a source repository</summary>
 
-[Run a folder task](docs/walkthroughs072.md#use-a-plain-folder-without-github-or-a-source-repository) without initializing Git in the original folder. For a committed Git project, follow the steps below.
+[Run a folder task](docs/tutorials.md#use-a-plain-folder-without-github-or-a-source-repository) without initializing Git in the original folder. For a committed Git project, follow the steps below.
 
 </details>
 
@@ -364,7 +364,7 @@ The group in `--operator-gid` must be trusted. Omit the flag if you will only ac
 <details>
 <summary>Steps: Check what changed</summary>
 
-Ask Dot to read `TASK.md`, reproduce the bug, fix only the selected source and run the unchanged tests. Stop the tunnel with Ctrl+C and stop all writers before running `sudo sh ./dot-sandbox export ./my-task`. Review `changes.patch`, `tests.log` and `result.json` before applying anything. [Prompts and export](docs/walkthroughs072.md#prompts-to-copy).
+Ask Dot to read `TASK.md`, reproduce the bug, fix only the selected source and run the unchanged tests. Stop the tunnel with Ctrl+C and stop all writers before running `sudo sh ./dot-sandbox export ./my-task`. Review `changes.patch`, `tests.log` and `result.json` before applying anything. [Prompts and export](docs/tutorials.md#prompts-to-copy).
 
 </details>
 
@@ -390,7 +390,7 @@ In your browser, open [Tunnels](https://platform.openai.com/settings/organizatio
 <details>
 <summary>Steps: Install OpenAI’s tunnel client</summary>
 
-[Download and verify the full Linux client](docs/walkthroughs072.md#install-openais-tunnel-client). Return to the source directory. Use `./dot-sandbox connect --task ./my-task` for your project or `./dot-sandbox connect` for the built-in task. Enter the ID and key only at the terminal prompt.
+[Download and verify the full Linux client](docs/tutorials.md#install-openais-tunnel-client). Return to the source directory. Use `./dot-sandbox connect --task ./my-task` for your project or `./dot-sandbox connect` for the built-in task. Enter the ID and key only at the terminal prompt.
 
 </details>
 
@@ -399,7 +399,7 @@ In your browser, open [Tunnels](https://platform.openai.com/settings/organizatio
 <details>
 <summary>Steps: Test your Dot connection</summary>
 
-Open [ChatGPT Plugins](https://chatgpt.com/plugins), choose **Add → Add custom MCP server → Tunnel**, then select your tunnel. In Dot, type `@`, choose the plugin and ask it to read the random file path printed in the terminal. Look for `Confirmed MCP read through the tunnel`. [Connection walkthrough](docs/walkthroughs072.md#test-your-dot-connection).
+Open [ChatGPT Plugins](https://chatgpt.com/plugins), choose **Add → Add custom MCP server → Tunnel**, then select your tunnel. In Dot, type `@`, choose the plugin and ask it to read the random file path printed in the terminal. Look for `Confirmed MCP read through the tunnel`. [Connection walkthrough](docs/tutorials.md#test-your-dot-connection).
 
 <a name="autopilot-offline-candidate"></a>
 
@@ -427,7 +427,7 @@ On a separately configured host, the example can assign text tasks to available 
 
 For a fix across several files with a time-limited grant, tests and checkpoints, use a [Trusted task](docs/autopilot/trusted.md) (Preview, off by default).
 
-Use [the runnable offline example](docs/autopilot/project061.md) to queue a Git project, run a regression and export a verified patch. A plain `start` only saves the goal. The [queue reference](docs/autopilot/README.md), [public Bridge](docs/public-bridge/README.md) and [Hermes tools](docs/hermes-tools/README.md) describe separate interfaces, not prerequisites for the offline executor.
+Use [the runnable offline example](docs/autopilot/projects.md) to queue a Git project, run a regression and export a verified patch. A plain `start` only saves the goal. The [queue reference](docs/autopilot/README.md), [public Bridge](docs/public-bridge/README.md) and [Hermes tools](docs/hermes-tools/README.md) describe separate interfaces, not prerequisites for the offline executor.
 
 ### Experimental single-file repair
 
@@ -435,7 +435,7 @@ Version 0.14.0 includes a separate [Docker repair command](provider061/README.md
 
 ### Try a local task
 
-[Save a task and check its status](docs/walkthroughs072.md#try-a-local-task). `CREATED` means saved locally, not dispatched. [Install or remove the launcher](docs/autopilot/install.md).
+[Save a task and check its status](docs/tutorials.md#try-a-local-task). `CREATED` means saved locally, not dispatched. [Install or remove the launcher](docs/autopilot/install.md).
 
 ## Advanced Provider controls
 
@@ -447,7 +447,7 @@ Version 0.14.0 includes a separate [Docker repair command](provider061/README.md
 
 **What can Dot see?** With Provider, client instructions, history and tool output can reach Dot. With Sandbox, review the selected files before sharing. Leave out credentials, private data and unrelated code. Check the patch and test logs before applying changes.
 
-Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.14.0) for independent verification. Review [which files to share](docs/security071.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
+Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.14.0) for independent verification. Review [which files to share](docs/security.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
 
 ### Verify the source archive
 

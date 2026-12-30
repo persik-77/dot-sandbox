@@ -32,7 +32,7 @@ Use the [Linux quick install](../README.md#quick-install) on the target machine 
 ## Windows and Mac
 
 - **Windows:** use [PowerShell preflight](../windows/README.md#install) first. Use a fresh private directory and the actual launcher path printed by the installer. For Linux-only features, see [VM setup](vm-hosts.md). Do not assume WSL, admin access or Windows 11 certification.
-- **Apple Silicon:** follow [macOS setup](darwin074.md#clean-setup). Check the supported Python range and Chrome. Without the [Linux VM](vm-hosts.md), there is no MP4 and only small text documents up to 64 KiB are accepted.
+- **Apple Silicon:** follow [macOS setup](macos.md#clean-setup). Check the supported Python range and Chrome. Without the [Linux VM](vm-hosts.md), there is no MP4 and only small text documents up to 64 KiB are accepted.
 - If a requested worker needs Linux, offer a compatible Linux host for that component. Do not silently switch hosts or install a different product.
 
 ## Verify what was requested
@@ -41,9 +41,9 @@ Use the [Linux quick install](../README.md#quick-install) on the target machine 
 
 **Routing and files.** Use [Auto](../README.md#provider-models) for eligible standalone requests; explicit Astra and Thinking presets request a route, not proof of execution or billing. Do not silently change a selected model. For [images and documents](../README.md#vision-and-documents), check the browser transport first. Desktop and accessibility transports are text-only. Local extraction does not mean the extracted text stays local. Ask before sending any attachment.
 
-**Sandbox.** Run `./dot-sandbox setup --check`. If an image must be built, describe the download and image replacement first. Choose [committed files](../README.md#prepare-a-task-from-your-own-repo) or a [plain folder](walkthroughs072.md#use-a-plain-folder-without-github-or-a-source-repository). Exclude secrets. For ChatGPT tools verify the [restricted tunnel](../README.md#connect-chatgpt-dot) and random file read. The [Native MCP local relay](private-relay.md) is a separate one-task path, not an automatic replacement for a ChatGPT connector. Inspect the exported patch, unchanged tests and logs before applying changes.
+**Sandbox.** Run `./dot-sandbox setup --check`. If an image must be built, describe the download and image replacement first. Choose [committed files](../README.md#prepare-a-task-from-your-own-repo) or a [plain folder](tutorials.md#use-a-plain-folder-without-github-or-a-source-repository). Exclude secrets. For ChatGPT tools verify the [restricted tunnel](../README.md#connect-chatgpt-dot) and random file read. The [Native MCP local relay](private-relay.md) is a separate one-task path, not an automatic replacement for a ChatGPT connector. Inspect the exported patch, unchanged tests and logs before applying changes.
 
-**Autopilot.** Run `./dot-sandbox autopilot setup` and `./dot-sandbox autopilot status --json` on Linux. For execution, [configure the executor](autopilot/project061.md), allowed inputs and checks. With permission, run a small task, confirm a terminal result, replay checks and review output. Distinguish offline execution from sharing a live task. Never treat a saved goal as a completed job. Do not enable automatic deployment.
+**Autopilot.** Run `./dot-sandbox autopilot setup` and `./dot-sandbox autopilot status --json` on Linux. For execution, [configure the executor](autopilot/projects.md), allowed inputs and checks. With permission, run a small task, confirm a terminal result, replay checks and review output. Distinguish offline execution from sharing a live task. Never treat a saved goal as a completed job. Do not enable automatic deployment.
 
 ## Upgrade and recovery
 

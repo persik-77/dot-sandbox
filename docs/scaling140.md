@@ -1,21 +1,10 @@
-# Scaling and context in 0.14.0
+# Multiple Dots and long conversations
 
-The single local Provider remains the default. Use the full signed source archive. Core ZIPs do not install Provider. Keep your previous checkout for rollback. Stop the old listener before upgrading. Existing client profiles are not silently rewritten: use `provider connect` to review changes, preserve private backups and verify each selected client with its one-time challenge. `provider doctor` reports browser and authorization state, binary presence (not proof of compatibility), context mode and a suggested next step. Discovery distinguishes verified capabilities from compatibility presets; unavailable models are not silently substituted.
+[Open the current guide](scaling-and-context.md).
 
-## Multi-Dot preview (POSIX)
+<a name="scaling-and-context-in-0140"></a>
+<a name="multi-dot-preview-posix"></a>
+<a name="context-and-tools"></a>
+<a name="acceptance-limits"></a>
 
-Run `./dot-sandbox provider pool /absolute/private/pool.json` as a regular user with uv. Use a private directory (0700), one private configuration (0600) per pool. Start a separate paired Provider for each node with its own profile, state and API key. Forward remote nodes to **distinct loopback ports** through owner-managed SSH. The pool does not create tunnels or sign in. Use separate random tokens (32–256 alphanumeric, period, underscore or hyphen characters). Never commit the configuration. Schema: `port` (default 18870), `limit` (1–128 including the running turn; default 8), `nodes` (map of stable names to objects with `port` and `key`), `clients` (map of stable names to unique bearer tokens). Do not reuse node or client names for different identities.
-
-Use a client bearer token, a unique ASCII `X-Dot-Binding` per conversation and a stable `Idempotency-Key` per logical action. Supported POST paths: `/v1/chat/completions` and `/hermes/v1/chat/completions`. GET `/health` and `/metrics` require authentication. Do not expose the port to other hosts. Use trusted local clients only: this is not a tenant security boundary. Do not route confidential projects through shared browsers. The gateway is not a full API proxy. Use a direct Provider for steering, model discovery, media approvals, project memory and recovery inspection.
-
-Routes survive restart in routes.sqlite. Only new sessions are distributed. A pinned offline route fails closed; no automatic transfer or duplicate dispatch. Cancel waiting work by disconnecting. Only routes and timings persist, not waiting request bodies. Inspect uncertain sends before retrying. Background clients can send `X-Dot-Priority: background`. Scheduling alternates clients, preserves per-client order and ages waiting requests. Queue estimates depend on measured service time. Up to 256 timing records per client contain no prompts. The panel accepts `--pool-port 18870`; enter the client token in the terminal. The private read link expires after an hour. Owner controls require a separate lease. Do not share links or snapshots. The panel shows active state, counts and recent latency, not remote process management.
-
-## Context and tools
-
-`./dot-sandbox provider context-test` runs a synthetic offline word-count retrieval check. `DOT_LONG_CONTEXT=1` enables private on-disk indexing of eligible stored, bound text histories. Treat the state directory as sensitive: records contain plaintext. Disable indexing for private sessions with `store:false`. Existing files are not erased by disabling it. Only use with trusted local clients. On an oversized fresh request the index retrieves relevant assistant excerpts by keyword. User and system instructions and tool boundaries must fit; otherwise the request can still be refused. Send full history on a fresh chat. No semantic embedding service, arbitrary file import or native model window expansion is implied. The wire budget remains 45,000 UTF-16 units. The optional project memory path is separate.
-
-`X-Dot-Reasoning-Policy: preset` explicitly gives the named preset precedence over a supported conflicting effort. Strict by default. Hermes can expand compatible multi-action `tool_call` envelopes before signing, up to 16 parallel calls. `DOT_POLL_TOOLS` is a comma-separated owner list of trusted read-only status tools; unchanged batches stop after 12 instead of three. Never include a mutation, dispatcher or generic execution tool. Poll intervals are the client's responsibility.
-
-## Acceptance limits
-
-Do not assume native client subagents, unlimited parallel execution, automatic cross-node recovery or early text streaming. Synthetic checks are not client acceptance. Tests on Windows Server and hosted macOS do not certify every desktop or IDE. Guided setup requires hashed wheel dependencies. Pillow 13.0.0 has an unresolved ImageMath advisory (CVE-2026-137940); this project does not call ImageMath. Keep installations current.
+[Continue to Multiple Dots and long conversations](scaling-and-context.md)

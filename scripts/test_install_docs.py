@@ -8,6 +8,15 @@ import check_install_docs as docs
 
 
 class TestDocs(unittest.TestCase):
+    def test_current_guides(self):
+        for path, text in [('docs/setup015.md', ''), ('docs/setup.md', 'cd dot-sandbox-v0.1.0'),
+                           ('docs/setup.md', '# Dot Sandbox pre-release'),
+                           ('docs/setup.md', '# Dot Provider candidate'),
+                           ('docs/setup.md', '[Mac](darwin074.md)'), ('CLAUDE.md', 'README.md')]:
+            with self.subTest(path=path, text=text), self.assertRaises(ValueError):
+                docs.current_guide(path, text, '1.0.0')
+        docs.current_guide('docs/compatibility.md', 'cd dot-sandbox-v0.1.0', '1.0.0')
+
     def test_reject_drift(self):
         cases = [
             ('AGENTS.md', 'For 0.0.1 use this version', 'version pin'),

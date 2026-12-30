@@ -14,7 +14,7 @@ In our Dot tests we saw no drop in the displayed Codex/Work balances. [What we m
 
 [Watch video (20s)](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/hermes-provider.mp4)
 
-> This is an unofficial project, not affiliated with OpenAI. Provider automates your signed-in browser. That may conflict with OpenAI’s terms and could restrict your account. Sign in yourself and complete any browser checks manually.
+> Dot Sandbox is an independent, unofficial project. It is not affiliated with, endorsed by, or sponsored by OpenAI. Provider automates your signed-in browser. That may conflict with OpenAI’s terms and could restrict your account. Sign in yourself and complete any browser checks manually.
 
 ## Choose a task
 
@@ -25,7 +25,7 @@ In our Dot tests we saw no drop in the displayed Codex/Work balances. [What we m
 | Fix a bug on a copy | [Sandbox Fix](#use-your-own-project) |
 | Change several files together | [Sandbox Build](#use-your-own-project) |
 | Save work for later | [Autopilot](#autopilot) |
-| Share requests across several Dots | [Multi-Dot preview](docs/scaling140.md) |
+| Share requests across several Dots | [Multi-Dot preview](docs/scaling-and-context.md) |
 | Try an example without an account | [Browser demo](#try-a-local-demo) |
 
 ## Does it consume usage limits?
@@ -51,7 +51,7 @@ These are observations, not a promise of unlimited access. ChatGPT limits can st
 | --- | --- |
 | **Linux** | Main platform. Managed Provider on Intel/AMD 64-bit with Chrome; Sandbox also supports ARM64. |
 | **Windows** | [Preview](windows/README.md). Full Windows 11 support is not certified. |
-| **macOS** | [Apple Silicon preview](docs/darwin074.md). File support is limited without Linux. |
+| **macOS** | [Apple Silicon preview](docs/macos.md). File support is limited without Linux. |
 
 <details>
 <summary>Which extra programs do I need?</summary>
@@ -129,7 +129,7 @@ Expect `Dot Sandbox 0.14.0`. Run `sh Install.command` from this folder to start 
 
 ## Supported AI agents
 
-[Hermes](GUIDE.md#connect-hermes-and-send-a-first-request) · [OpenCode](GUIDE.md#connect-opencode) · [Cline IDE](GUIDE.md#connect-cline-ide) · [OpenClaw and Continue](docs/clients071.md)
+[Hermes](GUIDE.md#connect-hermes-and-send-a-first-request) · [OpenCode](GUIDE.md#connect-opencode) · [Cline IDE](GUIDE.md#connect-cline-ide) · [OpenClaw and Continue](docs/supported-apps.md)
 
 OpenCode 1.15.12 can time out even when Dot has replied. Check the original chat before retrying. Cline support is for the editor extension, not its command-line app.
 
@@ -178,7 +178,7 @@ Open `examples/ai-playground/practice/index.html` from the extracted folder in y
 
 ### Vision and documents
 
-With the browser connection, select Astra for images. Try asking “Which row in this spreadsheet matches the screenshot?” Extracted document text can reach Dot. [Supported files and limits](provider061/README.md#contract-and-limits)
+With the browser connection, select Astra for images. Try asking “Which row in this spreadsheet matches the screenshot?” Extracted document text can reach Dot. [Supported files and limits](docs/provider.md)
 
 ![Match a screenshot to CSV rows and find the request counted twice.](docs/media/vision-csv.gif)
 
@@ -192,7 +192,7 @@ Give each assistant a different question about the same code. Compare their find
 
 [Watch video (40s)](https://raw.githubusercontent.com/persik-77/dot-sandbox/main/docs/media/six-agents.mp4)
 
-[Copy the six-assistant prompt](docs/walkthroughs072.md#run-six-subagents-in-parallel)
+[Copy the six-assistant prompt](docs/tutorials.md#run-six-subagents-in-parallel)
 
 <a name="try-a-local-task"></a>
 <a name="set-up-autopilot"></a>
@@ -209,7 +209,7 @@ Save tasks now and run them later. Saving or viewing the local queue makes no mo
 - **Use multiple Dots together (preview).** Distribute requests across sessions. We tested routing with two test servers, not two live Dots at once. One Provider remains the default.
 - **Monitor activity.** Check requests, queue status and performance in a local dashboard.
 
-[Set up these features](docs/scaling140.md) · [Release notes](https://github.com/persik-77/dot-sandbox/releases/tag/v0.14.0)
+[Set up these features](docs/scaling-and-context.md) · [Release notes](https://github.com/persik-77/dot-sandbox/releases/tag/v0.14.0)
 
 ## FAQ
 
@@ -238,7 +238,7 @@ Save tasks now and run them later. Saving or viewing the local queue makes no mo
 
 Review selected files for secrets. Your app may send instructions, history and tool results to Dot. Keep passwords and private keys out of messages. If a connection drops, check the original chat before resending.
 
-[Verify downloads and signing keys](GUIDE.md#verify-the-source-archive) · [Choose files safely](docs/security071.md) · [Update or restore](docs/compatibility.md)
+[Verify downloads and signing keys](GUIDE.md#verify-the-source-archive) · [Choose files safely](docs/security.md) · [Update or restore](docs/compatibility.md)
 
 <a name="troubleshooting"></a>
 

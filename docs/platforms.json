@@ -21,7 +21,7 @@
       "mp4": false
     },
     "macos": {
-      "guide": "docs/darwin074.md",
+      "guide": "docs/macos.md",
       "provider": "preview",
       "provider_arch": [
         "arm64"

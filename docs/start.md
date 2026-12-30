@@ -3,7 +3,7 @@
 Choose one path. Start with the [requirements](../README.md#requirements) for your operating system.
 
 - **Coding assistant:** [Connect Dot to your editor](provider.md). No separate model API key or Docker required for standalone Provider.
-- **Isolated code changes:** [Use selected project files](../README.md#use-your-own-project) or [a plain folder](walkthroughs072.md#use-a-plain-folder-without-github-or-a-source-repository).
+- **Isolated code changes:** [Use selected project files](../README.md#use-your-own-project) or [a plain folder](tutorials.md#use-a-plain-folder-without-github-or-a-source-repository).
 - **No account yet:** [Try an offline bug fix](../README.md#try-a-local-demo).
 
 ## Linux menu
@@ -12,4 +12,4 @@ After [downloading the full source](../README.md#quick-install), run `sh ./boots
 
 ## Queue a project
 
-[Configure a project and run an offline regression](autopilot/project061.md). Saving a task is local. It does not start a model, merge a patch or deploy a change.
+[Configure a project and run an offline regression](autopilot/projects.md). Saving a task is local. It does not start a model, merge a patch or deploy a change.
