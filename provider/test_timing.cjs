@@ -25,6 +25,20 @@ function reader() {
     assert.equal(notify,null);r.arm();return r;
 }
 (async()=>{
+    // Active reads must renew the idle timer; orphaned readers must expire.
+    const timers=new Map(), saveSet=global.setTimeout, saveClear=global.clearTimeout;
+    try {
+        global.setTimeout=(fn,delay)=>{const key={};timers.set(key,{fn,delay});return key;};
+        global.clearTimeout=key=>timers.delete(key);
+        const live=reader(), [old]=timers.keys();
+        const pending=live.next([null,1000]);
+        assert(!timers.has(old),'reader expires despite active polling');
+        assert.equal(timers.size,2);
+        [...timers.values()].find(x=>x.delay===130000).fn();
+        assert.equal(await pending,null);
+        assert.equal(notify,null);
+        assert.equal(timers.size,0);
+    } finally {global.setTimeout=saveSet;global.clearTimeout=saveClear;}
     // Python hasn't received the click acknowledgement yet. Both snapshots
     // really occurred; no reconstruction from the terminal string is allowed.
     let r=reader();

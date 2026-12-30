@@ -112,6 +112,9 @@ READER = r'''([mark,end,url,bound,recover,measure,boundary,prompt]) => {
     if(recover) arm();
     return {arm,close,next([last,ms]) {
         if(!observer || closed || waiter) return null;
+        // Python owns the absolute deadline. Only expire abandoned readers.
+        clearTimeout(expiry);
+        expiry=setTimeout(close,130000);
         read();
         if(closed) return null;
         if(latest!==undefined && latest!==last) return take();
