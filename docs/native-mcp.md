@@ -1,4 +1,4 @@
-# Native MCP 0.7.4 — private, opt-in, Linux
+# Native MCP — private, opt-in, Linux
 
 One owner, one reviewed disposable copy, one local client over private inherited stdio pipes, one task. Nothing listens. No browser, Provider, model, webhook, HTTP transport, credentials, Docker socket or coding-tools-mcp in this path. This is not a new default or an alias for `run.sh`. Existing profiles, remote access, mcp_task bearer API and coding tools stay separate. Do not relay this stdio capability to multiple principals or attach it to the public bridge. `clientInfo`, a task name, and a return challenge are not authentication.
 

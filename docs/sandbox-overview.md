@@ -1,4 +1,4 @@
-# Dot Sandbox 0.11.0 additions
+# Dot Sandbox overview
 
 New product modules live in `sandbox/`; Provider and Trusted Autopilot integrations are isolated in the separate
 wiring patch. Project memory remains off unless `DOT_SANDBOX_MEMORY` is configured and the Provider request opts

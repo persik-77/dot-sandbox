@@ -1,4 +1,4 @@
-# Provider 0.12.0: contracts and limitations
+# Provider contracts and limitations
 
 ## Queue steering
 

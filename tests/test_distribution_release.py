@@ -78,7 +78,7 @@ class PackPrivacy(unittest.TestCase):
         self.tree.reverse()
         self.assertEqual(pack.archive(self.rev), first)
         with zipfile.ZipFile(io.BytesIO(first)) as archive:
-            self.assertEqual(archive.namelist(), sorted(pack.FILES))
+            self.assertEqual(archive.namelist(), sorted('cli040.py' if n == 'cli.py' else n for n in pack.FILES))
             self.assertEqual(archive.read("NOTICE"), self.blobs["NOTICE"])
 
 

@@ -1,4 +1,4 @@
-# Operator reference · v0.4.0
+# Core operator reference
 
 Use `sh ./dot-sandbox --version` for the checkout and `~/.local/bin/dot-sandbox --version` for the managed launcher. Only the latter follows the active update selector. See [installation and rollback](compatibility.md#managed-installation).
 

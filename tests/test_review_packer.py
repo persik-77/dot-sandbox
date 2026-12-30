@@ -83,14 +83,15 @@ class PackerContract(unittest.TestCase):
             data = first[f"dot-sandbox-linux-{arch}.zip"]
             expected_hashes[arch] = hashlib.sha256(data).hexdigest()
             with zipfile.ZipFile(io.BytesIO(data)) as z:
-                self.assertEqual(z.namelist(), self.names)
+                self.assertEqual(z.namelist(), ['cli040.py' if n == 'cli.py' else n for n in self.names])
                 self.assertIsNone(z.testzip())
                 for item in z.infolist():
+                    source = 'cli.py' if item.filename == 'cli040.py' else item.filename
                     self.assertEqual(item.date_time, (1980, 1, 1, 0, 0, 0))
                     self.assertEqual(item.create_system, 3)
                     self.assertEqual(item.compress_type, zipfile.ZIP_STORED)
-                    self.assertEqual(item.external_attr >> 16, int(self.modes[item.filename], 8))
-                    self.assertEqual(z.read(item), self.objects[item.filename])
+                    self.assertEqual(item.external_attr >> 16, int(self.modes[source], 8))
+                    self.assertEqual(z.read(item), self.objects[source])
         self.assertEqual(len(set(expected_hashes.values())), 1)
         expected = dict(version=self.pack.VERSION, settings_schema=1,
                         revision=self.commit, sha256=expected_hashes)

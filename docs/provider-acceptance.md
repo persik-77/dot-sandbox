@@ -1,4 +1,4 @@
-# Provider 0.7.0 acceptance protocol
+# Provider acceptance protocol
 
 This is a runbook, not live evidence. Use an authorized disposable test account, a dedicated graphical session and synthetic fixtures only. Do not copy cookies or profiles. Keep live runs separate from local tests. Compare the assembled pre-integration commit `706353ec97cfab0985bc0ebc9ac0406a45826fda` (A) with the exact source-manifest revision (B), not historic release numbers. Supply the same Python 3.11 environment with B's Provider requirements and the same OCR data to both arms. Record CPU, memory, load, region, browser, client, model, effort, transport, fixture hashes and network conditions.
 

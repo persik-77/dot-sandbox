@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1]/'bootstrap.sh'
 boot = types.ModuleType('standalone')
-exec(compile(SCRIPT.read_text().split("<<'PY071'\n", 1)[1].split('\nPY071\n', 1)[0], str(SCRIPT), 'exec'), vars(boot))
+exec(compile(SCRIPT.read_text().split("<<'BOOTSTRAP_PY'\n", 1)[1].split('\nBOOTSTRAP_PY\n', 1)[0], str(SCRIPT), 'exec'), vars(boot))
 
 
 def sha(data):

@@ -1,7 +1,7 @@
 name: Guided installer QA
 on:
   push:
-    branches: ['qa/installer-0111-*']
+    branches: ['qa/installer-*']
   workflow_dispatch:
 permissions:
   contents: read

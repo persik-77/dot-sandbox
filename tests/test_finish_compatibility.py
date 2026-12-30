@@ -76,8 +76,8 @@ class Distribution(unittest.TestCase):
         self.assertEqual(raw, memory_zip(pack, dict(reversed(list(blobs.items())))))
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             self.assertIsNone(z.testzip())
-            self.assertEqual(z.namelist(), sorted(blobs))
-            self.assertEqual({name: z.read(name) for name in blobs}, blobs)
+            self.assertEqual(z.namelist(), sorted('cli040.py' if n == 'cli.py' else n for n in blobs))
+            self.assertEqual({name: z.read('cli040.py' if name == 'cli.py' else name) for name in blobs}, blobs)
             self.assertTrue(all(i.date_time == (1980, 1, 1, 0, 0, 0) for i in z.infolist()))
 
     def test_core_must_not_stand_in_for_full_checkout(self):

@@ -1,4 +1,4 @@
-# Install Dot Sandbox 0.6.0 from source
+# Historical source installation and archive verification
 
 Use native Linux (x86-64 or ARM64), Git, Python 3.11 or newer with SQLite, Docker Engine and sudo. Run these commands in a terminal as a regular user with access to a trusted Docker daemon. Docker access is privileged. Use a fresh directory, not an existing project or agent-writable checkout.
 

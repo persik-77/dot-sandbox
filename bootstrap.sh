@@ -44,7 +44,7 @@ bootstrap() {
         case "$ok" in y|Y|yes) sudo -- apt-get install --no-install-recommends $need ;; *) exit 1 ;; esac
     fi
     "$py" -IBS -c 'import sys; sys.exit(sys.version_info < (3,11))' || { printf '%s\n' 'Install Python 3.11+ and retry.' >&2; exit 1; }
-    exec "$py" -IBS - "$choice" 3<&0 <<'PY071'
+    exec "$py" -IBS - "$choice" 3<&0 <<'BOOTSTRAP_PY'
 import fcntl
 import hashlib
 import io
@@ -288,6 +288,6 @@ if __name__ == '__main__':
         sys.exit(str(exc))
     except (Exception, KeyboardInterrupt) as exc:
         sys.exit(type(exc).__name__ + ': installation interrupted. Check the release, private paths and last step; rerun to resume.')
-PY071
+BOOTSTRAP_PY
 }
 if [ -t 0 ]; then bootstrap; else bootstrap </dev/tty; fi

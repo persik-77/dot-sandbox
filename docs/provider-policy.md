@@ -1,4 +1,4 @@
-# Provider 0.7.4 — private wave 1
+# Provider policy and private testing
 
 This changes local Provider policy only. The API remains authenticated, loopback-only Chat Completions. No MCP dependency. Use a disposable parent per trust boundary: local bindings cannot isolate what Dot can see inside one parent.
 

@@ -60,10 +60,10 @@ class CoreBoundary(unittest.TestCase):
         self.data["run.sh"] = b'export API_KEY="${SYNTHETIC_KEY}"\n'
         self.data["core.py"] = b"token = read_from_config()\n"
         with zipfile.ZipFile(io.BytesIO(pack.archive(self.rev))) as z:
-            self.assertEqual(z.namelist(), sorted(CORE))
+            self.assertEqual(z.namelist(), sorted('cli040.py' if n == 'cli.py' else n for n in CORE))
             self.assertIsNone(z.testzip())
             for name in CORE:
-                self.assertEqual(z.read(name), self.data[name])
+                self.assertEqual(z.read('cli040.py' if name == 'cli.py' else name), self.data[name])
         self.assertCountEqual(self.reads, CORE)
 
     def test_unexpected_tree_entries_reject_before_loading_any_blob(self):
