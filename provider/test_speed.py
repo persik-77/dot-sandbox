@@ -24,7 +24,19 @@ class Fast(base.Local):
         self.assertNotEqual(r.status,200)
 
     @patch.dict(os.environ,DOT_HERMES_FAST='1',DOT_HERMES_GUARDED='1')
+    async def test_untrusted_policy_never_forces_greeting(self):
+        b=dict(model='dot-auto',messages=[dict(role='system',content='You are Hermes Agent, an intelligent AI assistant. Do not send greetings.'),base.user('ку')])
+        self.driver.answer='No greeting.'
+        await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+        wire=self.driver.sent[0][0]
+        self.assertIn('Launch exactly ONE fresh',wire)
+        self.assertIn('Do not send greetings',wire)
+        self.assertNotIn('DIRECT:',wire)
+
+    @patch.dict(os.environ,DOT_HERMES_FAST='1',DOT_HERMES_GUARDED='1')
     async def test_guarded_policy_refusal(self):
+        import hashlib
+        os.environ['DOT_HERMES_GREETING_PIN']=hashlib.sha256(b'You are Hermes Agent, an intelligent AI assistant. KEEP_ME').hexdigest()
         self.driver.helper='ERROR'
         self.driver.answer='POLICY unavailable'
         b=dict(model='dot-auto',messages=[dict(role='system',content='You are Hermes Agent, an intelligent AI assistant. KEEP_ME'),base.user('ку')])

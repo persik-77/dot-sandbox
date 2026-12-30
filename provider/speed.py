@@ -81,6 +81,9 @@ def guarded(body,headers):
     if (len(msgs)!=2 or [m['role'] for m in msgs]!=['system','user'] or
             not all(set(m)=={'role','content'} and isinstance(m['content'],str) for m in msgs)):
         return None
+    # A finite answer set cannot honor arbitrary per-request policies.
+    pin=os.environ.get('DOT_HERMES_GREETING_PIN')
+    if not pin or hashlib.sha256(msgs[0]['content'].encode()).hexdigest()!=pin:return None
     text=msgs[-1]['content']
     if intent(text)=='bounded':return user_text(text)
     return greeting(text)
