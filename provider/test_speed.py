@@ -8,6 +8,21 @@ import speed
 
 @patch.dict(os.environ, DOT_HERMES_SPEED='1')
 class Fast(base.Local):
+    async def test_named_read_one_round(self):
+        names=['read_file','terminal','a','b','c','d']
+        tools=[dict(type='function',function=dict(name=n,description='definition-'+n)) for n in names]
+        b=dict(model='dot-auto',messages=[base.user('Прочитай через read_file /example')],tools=tools)
+        self.driver.answer='{"calls":[{"name":"read_file","arguments":{}}]}'
+        r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+        self.assertEqual(r.status,200,await r.text())
+        self.assertEqual(len(self.driver.sent),1)
+        self.assertIn('definition-read_file',self.driver.sent[0][0])
+        self.assertNotIn('definition-terminal',self.driver.sent[0][0])
+        self.driver.answer='{"calls":[{"name":"terminal","arguments":{}}]}'
+        b['messages']=[base.user('Прочитай через read_file /other')]
+        r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+        self.assertNotEqual(r.status,200)
+
     async def test_title(self):
         b=dict(model='dot-auto',messages=[base.user('Hello there')],task='title_generation')
         r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
