@@ -235,6 +235,13 @@ def _memory_bridge011():
     from sandbox import memory_bridge
     return memory_bridge
 
+def check_inline(wire,documents):
+    # Only for requests already eligible for single-turn document transport.
+    if documents is None:return
+    limit=os.getenv('DOT_HERMES_INLINE_LIMIT','')
+    if re.fullmatch('[0-9]{4,5}',limit) and 4096<=int(limit)<browser_units(wire):
+        raise inputs.InputError('inline budget exceeded',413,'browser_prompt_too_large')
+
 def browser_prompt(prefix,data,report,*,exact_echo=True,hits=None):
     # Only attach-existing compares the rendered user article. Other routes
     # keep the compact wire and the original UTF-16 budget for dense text.
@@ -414,6 +421,7 @@ def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True,hits=None
     if report is not None:report['resumed']=bool(resume)
     try:
         wire=browser_prompt(prefix,data,report,exact_echo=exact_echo,hits=hits)
+        check_inline(wire,documents)
     except inputs.InputError as exc:
         if exc.code not in ('browser_schema_too_large','browser_prompt_too_large'):
             raise
@@ -1317,6 +1325,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                             payload=dict(messages=rendered)
                             try:
                                 q=browser_prompt(prefix,payload,meta['dot'],exact_echo=True)
+                                check_inline(q,docs)
                             except inputs.InputError as failure:
                                 if docs is None or failure.status!=413:raise
                                 from context_document import pack

@@ -6,6 +6,21 @@ import server
 
 
 class TestHermes141(base.Local):
+    @patch.dict(os.environ, DOT_HERMES_INLINE_LIMIT='12000')
+    async def test_soft_limit(self):
+        for n in (100,12000,40000):
+            b=dict(model='dot-auto',messages=[dict(role='system',content='a'*n),base.user('Explain rain')])
+            parts=server.prepare(b,hermes=True)
+            docs=[]
+            wire,_,_=server.prompt(b,parts,'123456789abc',None,{},documents=docs)
+            if n==100:
+                self.assertFalse(docs)
+            else:
+                self.assertEqual(len(docs),1)
+                self.assertEqual(json.loads(docs[0].raw)['messages'],b['messages'])
+                self.assertLess(server.browser_units(wire),2000)
+                self.assertIn('a'*n,server.prompt(b,parts,'123456789abc',None,{})[0])
+
     async def test_real_size(self):
         for model, effort in [('dot-auto','medium'),('gpt-6.2-astra','ultra'),('astra-6.2-ultra','max')]:
             b = dict(model=model, reasoning_effort=effort,
