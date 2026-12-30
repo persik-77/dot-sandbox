@@ -57,7 +57,7 @@ def provision(guest, *, wsl):
     step(['systemctl', 'enable', '--now', 'docker'])
     source = guest.install()
     step(['python3', '-m', 'venv', '/opt/dot-sandbox-vm'])
-    step(['sh', '-c', f'grep -iE "^(pillow|pypdfium2)==" {source}/provider061/requirements.txt '
+    step(['sh', '-c', f'grep -iE "^(pillow|pypdfium2)==" {source}/provider/requirements.txt '
                       f'| {PYTHON} -m pip install -q --only-binary=:all: -r /dev/stdin'])
     print('Building the sandbox image in the VM...', flush=True)
     step(['docker', 'build', '-q', '--build-arg', 'DOT_BASE_IMAGE=' + BASE_IMAGE, '-t', 'dot-sandbox:local', source])

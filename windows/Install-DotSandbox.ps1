@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Split-Path -Parent $here
 $cli = Join-Path $here 'cli.py'
-$requirements = Join-Path $repo 'provider061\runtime.lock'
+$requirements = Join-Path $repo 'provider\runtime.lock'
 
 function Find-Python {
     foreach ($name in @('python', 'python3')) {

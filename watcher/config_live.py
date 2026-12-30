@@ -16,10 +16,10 @@ from typing import Mapping
 
 from . import controller, coordinator, receiver_host, runner
 
-LEGACY = "integrate46r3"
-PILOT = "pilot15h"
+LEGACY = "integration"
+PILOT = "pilot"
 RESULT = "watcher/result.txt"
-NEXT = "pilot15h-2"
+NEXT = "pilot-2"
 TITLE = "Выполни TASK.md через Dot Sandbox 3"
 _FOREIGN = re.compile(
     r"(?<![a-z0-9])(?:dot(?:[ _-]*sandbox)?[ _-]*|№[ ]*)(?!0*3(?![a-z0-9]))"

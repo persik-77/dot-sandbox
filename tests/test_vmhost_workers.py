@@ -220,9 +220,9 @@ class Workers(unittest.TestCase):
         self.assertIn('error', workers.document(self.vm, 'docx', b'broken', 'auto', python=sys.executable))
 
     def test_cancelled_document_stops_in_the_vm(self):
-        fake, began, stopped = self.folder / 'provider061', self.folder / 'began', self.folder / 'stopped'
+        fake, began, stopped = self.folder / 'provider', self.folder / 'began', self.folder / 'stopped'
         fake.mkdir()
-        (fake / 'documents070.py').write_text(
+        (fake / 'documents.py').write_text(
             f'def _run(ext, data, cancel, language):\n    open({str(began)!r}, "w").close()\n'
             f'    if cancel.wait(20): open({str(stopped)!r}, "w").close()\n    raise InterruptedError\n')
         cancel = threading.Event()

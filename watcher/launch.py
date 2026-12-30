@@ -60,15 +60,15 @@ _REQUIRED = {
     "autopilot.hermes_tools": "HermesTools",
     "autopilot.personal_bridge": "create_personal_bridge",
     "autopilot.release": "command review_attempt validated_report",
-    "autopilot.runtime46": "Supervisor control Meter",
-    "autopilot.runtime46.controls": "control",
-    "autopilot.runtime46.ledger": "Ledger",
-    "autopilot.runtime46.supervisor": "Supervisor",
-    "autopilot.verify46": "Verifier validate_export",
-    "autopilot.verify46._export": "validate_export",
-    "autopilot.verify46._flow": "Verifier",
-    "autopilot.verify46._patch": "verify_patch",
-    "autopilot.verify46._schema": "VerificationError",
+    "autopilot.runtime": "Supervisor control Meter",
+    "autopilot.runtime.controls": "control",
+    "autopilot.runtime.ledger": "Ledger",
+    "autopilot.runtime.supervisor": "Supervisor",
+    "autopilot.verification": "Verifier validate_export",
+    "autopilot.verification._export": "validate_export",
+    "autopilot.verification._flow": "Verifier",
+    "autopilot.verification._patch": "verify_patch",
+    "autopilot.verification._schema": "VerificationError",
     "watcher.atspi_preflight": "Probe preflight",
     "watcher.config_live": "load_config",
     "watcher.controller": "Controller",
@@ -76,12 +76,12 @@ _REQUIRED = {
     "watcher.driver": "Driver validate_binding",
     "watcher.launch": "main",
     "watcher.live": "preflight run provision check_provision",
-    "watcher.pilot15h": "main",
+    "watcher.pilot": "main",
     "watcher.receiver_host": "ReceiverHost",
     "watcher.runner": "Runner _check",
     "watcher.transport": "Transport",
 }
-_PACKAGES = {"bridge", "autopilot.runtime46", "autopilot.verify46", "watcher.coordinator"}
+_PACKAGES = {"bridge", "autopilot.runtime", "autopilot.verification", "watcher.coordinator"}
 
 
 def _require_release() -> None:
@@ -133,7 +133,7 @@ def _observe(path: Path) -> int:
     import json
     from dataclasses import asdict
 
-    from . import atspi_preflight, config_live, driver, live, pilot15h, receiver_host
+    from . import atspi_preflight, config_live, driver, live, pilot, receiver_host
 
     cfg = config_live.load_config(path)
     if cfg.project != config_live.PILOT:
@@ -149,11 +149,11 @@ def _observe(path: Path) -> int:
                     or tuple(receiver_host._identity(p, config=True) for p in controls) != identities):
                 raise ValueError("control changed")
             live._check_lock(lock, fd)
-            pilot15h._absent(cfg.lock_dir / "pilot15h.once")
-            pilot15h._absent(cfg.gate)
+            pilot._absent(cfg.lock_dir / "pilot.once")
+            pilot._absent(cfg.gate)
 
         guard()
-        pilot15h._check(path)
+        pilot._check(path)
         if live.preflight(path) is not True:
             return _hold()
         guard()
@@ -168,7 +168,7 @@ def _observe(path: Path) -> int:
             return 2
         if result != atspi_preflight.Probe("CHECKED", "SNAPSHOT", "OBSERVATION_ONLY"):
             return _hold()
-        pilot15h._check(path)
+        pilot._check(path)
         # The snapshot is not usable if the Autopilot ledger stopped being pristine.
         live._pristine(cfg)
         guard()

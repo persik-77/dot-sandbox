@@ -6,7 +6,7 @@ client=''
 if [ "${1:-}" = quickstart ]; then
     shift
     for candidate in python3 python; do
-        command -v "$candidate" >/dev/null 2>&1 && exec "$candidate" -I -B "$here/ds011/quickstart.py" "$@"
+        command -v "$candidate" >/dev/null 2>&1 && exec "$candidate" -I -B "$here/sandbox/quickstart.py" "$@"
     done
     printf '%s\n' 'quickstart needs Python 3.8 or newer: https://www.python.org/downloads/' >&2
     exit 127
@@ -19,7 +19,7 @@ if [ "${1:-}" = vm ]; then
     fi
     shift
 elif [ "${1:-}" = provider ]; then
-    if [ ! -f "$here/provider061/manage.py" ]; then
+    if [ ! -f "$here/provider/manage.py" ]; then
         printf '%s\n' 'Provider requires the full source archive, not the Core updater ZIP.' >&2
         exit 5
     fi
@@ -28,7 +28,7 @@ elif [ "${1:-}" = provider ]; then
     case "$client" in
         setup|serve|pair|hermes|opencode|autopilot|pool) ;;
         *)
-            entry=$here/provider061/setup071.py
+            entry=$here/provider/setup.py
             if [ ! -f "$entry" ]; then
                 printf '%s\n' 'Provider management requires the full source archive.' >&2
                 exit 5
@@ -36,11 +36,11 @@ elif [ "${1:-}" = provider ]; then
     esac
 fi
 if [ -n "$client" ] && [ -f "$here/.venv074/.dot074-owned" ] && [ ! -L "$here/.venv074" ] && [ "$(uname -s)" = Darwin ]; then
-    if [ "$entry" = "$here/dot.py" ]; then entry=$here/provider061/manage.py; fi
+    if [ "$entry" = "$here/dot.py" ]; then entry=$here/provider/manage.py; fi
     exec "$here/.venv074/bin/python" -IB "$entry" "$@"
 fi
 if [ "$entry" = "$here/dot.py" ] && [ -n "$client" ]; then
-    set -- uv run --no-project --python 3.11 --with-requirements "$here/provider061/requirements.txt" python -IB "$here/provider061/manage.py" "$@"
+    set -- uv run --no-project --python 3.11 --with-requirements "$here/provider/requirements.txt" python -IB "$here/provider/manage.py" "$@"
     if [ "$client" = opencode ] && [ -f /proc/meminfo ]; then
         available=$(awk '$1 == "MemAvailable:" {print $2}' /proc/meminfo)
         if [ "${available:-0}" -lt 1572864 ]; then

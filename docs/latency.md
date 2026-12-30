@@ -1,0 +1,11 @@
+# Provider performance and recovery
+
+Use `dot-auto` with a single plain user message, no tools, history or formatting options. Examples: `Convert 42 minutes to seconds`, `Translate apple to Russian`, `What does HTTP stand for?`. The limited public vocabulary and conversion templates are in provider/auto_route.py. An answer must match the expected public value with its `[Dot direct]` label. The parent still has to answer. This is not a cache or arbitrary translation service. Open-ended or contextual questions need an isolated helper. Explicit model choices are not rerouted.
+
+For Hermes only, an operator may explicitly approve skipping ONE exact, reviewed system boilerplate for these bounded messages using `DOT_FAST_PUBLIC_SHA256` (lowercase hexadecimal SHA-256 of exact UTF-8 bytes). Never pin instructions you need enforced, private context, or a changing prompt. This is separate from the greeting setting. Unset by default. Keep the legacy DOT_HERMES_FAST off to require exact matching.
+
+Browser transport waits up to 180 seconds for first progress and gives growing tagged text a further 90 seconds of idle time, capped by `DOT_REPLY_LIMIT` seconds since submission (default 300, range 120–600). The hard limit overrides the first wait. Raise the client timeout accordingly, accounting for preparation and queueing. Cancellation and ambiguous-delivery fences still apply. The limit does not reset when a client reconnects.
+
+For text-only recovery set a unique binding and Idempotency-Key **before** sending, keep storage enabled and use the exact same request and owner headers. If the connection drops, check GET /v1/requests/<id>. For a completed stored response, repeat the same body with `X-Dot-Replay-Only: 1`. This version refuses to submit missing results. Never use this header on older servers that could ignore it. This does not restore expired, unrecorded or ambiguous results. Inspect an unknown turn in the original UI; do not blindly resend.
+
+DOT_PROVIDER_TRACE=1 adds counts of observed prefixes and emitted text deltas, and flags for early display and verified helper evidence. A growing parent response does not authenticate a child. Without a trusted callback the direct helper channel is unverified. No artificial streaming or extra keep-alive model requests are used.

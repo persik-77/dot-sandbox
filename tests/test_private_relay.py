@@ -3,7 +3,7 @@ import copy
 import threading
 import unittest
 
-from native_mcp074.private_relay import (
+from native_mcp.private_relay import (
     RelayClient,
     RelayInterrupted,
     RelayPeerError,

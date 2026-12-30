@@ -1,4 +1,4 @@
-"""Windows host for the shared Provider. Conversation I/O stays in provider061."""
+"""Windows host for the shared Provider. Conversation I/O stays in provider."""
 from __future__ import annotations
 
 import json
@@ -19,7 +19,7 @@ def _prepare_imports():
     if sys.platform == "win32":
         from .posix_compat import install
         install()
-    provider = str(ROOT / "provider061")
+    provider = str(ROOT / "provider")
     if provider not in sys.path:
         sys.path.insert(0, provider)
     if str(ROOT) not in sys.path:
@@ -37,7 +37,7 @@ def private_file(path):
 def checked_key(home):
     from .win_os import reject_reparse, private_ok
     _prepare_imports()
-    from api071 import private_key
+    from provider_api import private_key
     if not private_ok(reject_reparse(home)) or private_file(home / 'owner').read_bytes() != b'dot061':
         raise ValueError('invalid owner marker')
     return private_key(private_file(home / 'key'))
@@ -66,9 +66,9 @@ def shared_modules():
     _prepare_imports()
     import manage
     import transport
-    import binding071
+    import binding
     import server
-    return manage, transport, binding071, server
+    return manage, transport, binding, server
 
 
 class State:
@@ -106,23 +106,23 @@ async def _remove_record(path, nonce):
 
 
 def start(home, port, page_url=None, chrome_exe=None):
-    """Start the shared aiohttp Provider with provider061.transport.Browser."""
+    """Start the shared aiohttp Provider with provider.transport.Browser."""
     _prepare_imports()
     home = prepare_home(home)
     if chrome_exe:
         os.environ["DOT_WIN_CHROME"] = str(chrome_exe)
     os.environ["DOT_HOME"] = str(home)
     os.environ["DOT_PORT"] = str(int(port) if int(port) else 18861)
-    manage, transport, binding071, server = shared_modules()
+    manage, transport, binding, server = shared_modules()
     # Evidence hook for tests: these are the imported shared callables.
     start.shared = {
         "browser": transport.Browser,
         "submit": transport.Browser._submit,
         "turn": transport.Browser.turn,
-        "binding": binding071,
+        "binding": binding,
         "server": server.app,
         "transport_file": transport.__file__,
-        "binding_file": binding071.__file__,
+        "binding_file": binding.__file__,
         "server_file": server.__file__,
     }
     state = State(home, port)
@@ -165,7 +165,7 @@ def start(home, port, page_url=None, chrome_exe=None):
                 await opening
             else:
                 await driver.start(home)
-            import performance070 as perf
+            import performance as perf
             perf.bind_state(driver, home)
             api = server.app(home, state.key, driver)
             manage.instrument(api, driver)

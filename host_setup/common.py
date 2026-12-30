@@ -110,7 +110,7 @@ def docker(*, need_git=True):
         tools.append(('git', 'git'))
     packages([pkg for cmd, pkg in tools if not shutil.which(cmd)])
     if platform.system() == 'Darwin':
-        from darwin074.docker_local import selected
+        from macos.docker_local import selected
         try:
             sock = selected()
         except ValueError as exc:

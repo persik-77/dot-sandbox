@@ -22,7 +22,7 @@ Use [Linux](docs/agent-install.md#linux), [Windows Preview](windows/README.md) o
 
 ## Provider
 
-On Linux, managed setup needs Linux amd64, Python 3.11+ and Chrome Stable. Run `./dot-sandbox provider up` as a regular user. For a new profile, have the user open a single fresh Dot tab. To reuse a supported dedicated Chrome session, follow the [existing chat checks](provider061/README.md#reuse-an-existing-dot-conversation-linux) instead. Keep the API on loopback. Run `./dot-sandbox provider doctor`; a catalog alone does not prove a model responded. Ask before sending a harmless phrase and check for the exact response. Never replay a timeout.
+On Linux, managed setup needs Linux amd64, Python 3.11+ and Chrome Stable. Run `./dot-sandbox provider up` as a regular user. For a new profile, have the user open a single fresh Dot tab. To reuse a supported dedicated Chrome session, follow the [existing chat checks](provider/README.md#reuse-an-existing-dot-conversation-linux) instead. Keep the API on loopback. Run `./dot-sandbox provider doctor`; a catalog alone does not prove a model responded. Ask before sending a harmless phrase and check for the exact response. Never replay a timeout.
 
 - Hermes: [isolated launcher and Thinking settings](README.md#connect-hermes-and-send-a-first-request). Use explicit Ultra presets for Ultra.
 - OpenCode: [JSON and recovery](README.md#connect-opencode). Require final text and stop; note any recovery.

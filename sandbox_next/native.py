@@ -132,7 +132,7 @@ class Intent:
 
 
 class Workspace074(Protocol):
-    """Structural subset of native_mcp074.workspace.Workspace; never an RPC argument."""
+    """Structural subset of native_mcp.workspace.Workspace; never an RPC argument."""
     task: str
     recipient: str
     binding: str

@@ -175,7 +175,7 @@ class Projects(unittest.TestCase):
         self.assertFalse(self.state.exists())
 
     def test_cancel_before_upload(self):
-        from provider061 import setup071 as provider
+        from provider import setup as provider
         config = self.config()
         config['mode'] = 'provider'
         config['plan']['executor'] = 'provider'

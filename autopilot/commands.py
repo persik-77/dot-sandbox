@@ -337,7 +337,7 @@ def _check_history(events, version):
     if type(events) is not list or not events:
         raise ValueError
     changes = 0
-    previous_ms = 0  # As in runtime46, equal timestamps are valid; rollback is not.
+    previous_ms = 0  # As in runtime, equal timestamps are valid; rollback is not.
     for seq, event in enumerate(events, 1):
         if (type(event) is not dict or set(event) != {"seq", "kind", "at_ms"}
                 or type(event["seq"]) is not int or event["seq"] != seq
@@ -468,7 +468,7 @@ def main(argv: list[str]) -> int:
             from host_setup.wizard import main as wizard
             return wizard(['autopilot', 'setup'])
         if args.action == 'mcp':
-            from native_mcp074.trusted import serve
+            from native_mcp.trusted import serve
             if not _ID.fullmatch(args.task_id):
                 raise _Problem("Use a 32-character lowercase hexadecimal task ID from status.")
             return serve(_root(), args.task_id, args.legacy_tunnel)

@@ -1,8 +1,8 @@
-# Autopilot pilot15h: host procedure
+# Autopilot pilot: host procedure
 
-**Initial state: STOP.** The [autopilot-pilot15h.service.in](deploy/autopilot-pilot15h.service.in) template is not installed and activates nothing. Only the operator may run the commands below, with the appropriate approval. Read “Stopping” before setup. Do not run these instructions as a script.
+**Initial state: STOP.** The [autopilot-pilot.service.in](deploy/autopilot-pilot.service.in) template is not installed and activates nothing. Only the operator may run the commands below, with the appropriate approval. Read “Stopping” before setup. Do not run these instructions as a script.
 
-Pilot scope: Dot 3 only, **Dot Sandbox 3** already selected, a fresh `AP100/pilot15h`, two distinct challenges. The operator issues #1 manually. Only after independent verification of #1 may Autopilot issue #2 once via R5. The process ends after confirmed receipt and verification of #2. No third task is issued. Do not use the old `integrate46r3`, examples in `watcher/` for earlier releases, or direct transport calls. Use `watcher.launch` only from the **approved build with Autopilot integrated**. Stop if that integration is missing.
+Pilot scope: Dot 3 only, **Dot Sandbox 3** already selected, a fresh `AP100/pilot`, two distinct challenges. The operator issues #1 manually. Only after independent verification of #1 may Autopilot issue #2 once via R5. The process ends after confirmed receipt and verification of #2. No third task is issued. Do not use the old `integration`, examples in `watcher/` for earlier releases, or direct transport calls. Use `watcher.launch` only from the **approved build with Autopilot integrated**. Stop if that integration is missing.
 
 ## 1. Prerequisites for approval
 
@@ -20,7 +20,7 @@ Use physical, absolute paths without links, `..`, spaces, systemd parameters or 
 umask 077
 set -u
 set -o noclobber
-UNIT=autopilot-pilot15h.service
+UNIT=autopilot-pilot.service
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 id -u
 test -x /usr/bin/test
@@ -44,21 +44,21 @@ In a clean disposable copy, without connecting the real driver, network, chat or
 
 ```bash
 cd -- "${TEST_COPY:?}"
-"$PYTHON" -E -S -B -m unittest -v watcher.test_r3_acceptance watcher.test_r3_failures
+"$PYTHON" -E -S -B -m unittest -v watcher.test_acceptance_acceptance watcher.test_acceptance_failures
 "$PYTHON" -E -S -B -m unittest discover -s watcher/tests -p 'test_*.py' -v
-"$PYTHON" -E -S -B -m unittest -v tests.test_stage_selector tests.test_live15 tests.test_transport15
-"$PYTHON" -E -S -B -m unittest -v tests.test_pilot15h_config
-"$PYTHON" -E -S -B -m unittest -v tests.test_deploy15h_scope tests.test_deploy15h_transition
-"$PYTHON" -E -S -B -m unittest -v tests.test_deploy15h_acceptance
+"$PYTHON" -E -S -B -m unittest -v tests.test_stage_selector tests.test_live tests.test_transport_driver
+"$PYTHON" -E -S -B -m unittest -v tests.test_pilot_config
+"$PYTHON" -E -S -B -m unittest -v tests.test_deploy_scope tests.test_deploy_transition
+"$PYTHON" -E -S -B -m unittest -v tests.test_deploy_acceptance
 cd -- "${CODE:?}"
 "$PYTHON" -E -s -B -m watcher.launch --check
 ```
 
-Verify that test discovery in `watcher/tests` also ran `test_driver15h.py`. Check the release contents, full run and test count against the acceptance report. Zero tests, errors, skips or an unverified combined release rule out approval. `--check` checks imports only (`CHECKED / IMPORTS_ONLY`). For the live run, keep lowercase `-s`, not `-S`: system packages are required. A mock UI never proves delivery.
+Verify that test discovery in `watcher/tests` also ran `test_driver.py`. Check the release contents, full run and test count against the acceptance report. Zero tests, errors, skips or an unverified combined release rule out approval. `--check` checks imports only (`CHECKED / IMPORTS_ONLY`). For the live run, keep lowercase `-s`, not `-S`: system packages are required. A mock UI never proves delivery.
 
 ## 3. Only with approval for a new series and two tasks
 
-Verify that no other process is using the lane. Do not modify or remove an existing `dot3.lock`. `ROOT/AP100`, `LOCK_DIR`, `RECEIVER_DIR` and the parent directories for the new journals must already exist. The parents of `journal` and `coordinator` must be 0700. None of the following may exist yet: `journal`, `coordinator`, the `receiver_db` file and its auxiliary files, `pilot15h.sqlite3` and its sidecars, `pilot15h.once`, `RUN.state` or the `AP100/pilot15h` tree. Do not delete or reuse existing state or traces of earlier attempts.
+Verify that no other process is using the lane. Do not modify or remove an existing `dot3.lock`. `ROOT/AP100`, `LOCK_DIR`, `RECEIVER_DIR` and the parent directories for the new journals must already exist. The parents of `journal` and `coordinator` must be 0700. None of the following may exist yet: `journal`, `coordinator`, the `receiver_db` file and its auxiliary files, `pilot.sqlite3` and its sidecars, `pilot.once`, `RUN.state` or the `AP100/pilot` tree. Do not delete or reuse existing state or traces of earlier attempts.
 
 ```bash
 cd -- "${CODE:?}"
@@ -68,9 +68,9 @@ test ! -e "${JOURNAL:?}"
 test ! -L "$JOURNAL"
 test ! -e "${COORDINATOR:?}"
 test ! -L "$COORDINATOR"
-test ! -e "$ROOT/AP100/pilot15h"
-test ! -L "$ROOT/AP100/pilot15h"
-cp -T --no-clobber -- watcher/pilot15h.operator.example.json "$CONTROL/operator.json"
+test ! -e "$ROOT/AP100/pilot"
+test ! -L "$ROOT/AP100/pilot"
+cp -T --no-clobber -- watcher/pilot.operator.example.json "$CONTROL/operator.json"
 "$EDITOR" "$CONTROL/operator.json"
 stat --format='%a %u %h %F' -- "$CONTROL/operator.json"
 ```
@@ -84,8 +84,8 @@ Follow the template exactly, outside both the release and `ROOT`, with no comman
 Generation creates inputs without grants or RUN:
 
 ```bash
-"$PYTHON" -E -s -B -m watcher.pilot15h --generate "$CONTROL/operator.json"
-wc --bytes -- "$ROOT/AP100/pilot15h/1/challenge" "$ROOT/AP100/pilot15h/2/challenge"
+"$PYTHON" -E -s -B -m watcher.pilot --generate "$CONTROL/operator.json"
+wc --bytes -- "$ROOT/AP100/pilot/1/challenge" "$ROOT/AP100/pilot/2/challenge"
 ```
 
 Expect `GENERATED_NO_GRANTS`. Check two new, distinct challenges (each 64 lowercase hex digits plus LF, 65 bytes), both `TASK.md` files and the private `live.json` and `receiver.json`. Independently verify lane 3, authors, deadlines, manifests, the single 1 → 2 transition and no transition after 2. Verify unchanged permissions and isolation before issuing grants. Both `out/` directories must be **absent** at this step.
@@ -93,19 +93,19 @@ Expect `GENERATED_NO_GRANTS`. Check two new, distinct challenges (each 64 lowerc
 **Separate authorization required:** the next command actually grants access for two tasks and creates one-time state. Proceed only with explicit approval of this exact plan. Do not repeat the command, even after a partial failure.
 
 ```bash
-"$PYTHON" -E -s -B -m watcher.pilot15h --provision "$CONTROL/live.json" --approve-two-tasks
+"$PYTHON" -E -s -B -m watcher.pilot --provision "$CONTROL/live.json" --approve-two-tasks
 ```
 
 Require `PROVISIONED_NO_RUN`. Do not change input contents, permissions, inode or ctime. If the existing isolation requires empty `out/` directories in advance, prepare only those after provisioning and before preflight:
 
 ```bash
-mkdir -m 0700 -- "$ROOT/AP100/pilot15h/1/out" "$ROOT/AP100/pilot15h/2/out"
+mkdir -m 0700 -- "$ROOT/AP100/pilot/1/out" "$ROOT/AP100/pilot/2/out"
 ```
 
 Controls, release and inputs must remain protected. Before the first task, **without RUN** and with no results:
 
 ```bash
-"$PYTHON" -E -s -B -m watcher.pilot15h --check "$CONTROL/live.json"
+"$PYTHON" -E -s -B -m watcher.pilot --check "$CONTROL/live.json"
 "$PYTHON" -E -s -B -m watcher.launch --check-config "$CONTROL/live.json"
 "$PYTHON" -E -s -B -m watcher.launch --preflight "$CONTROL/live.json"
 ```
@@ -118,7 +118,7 @@ Use a **new** user unit name with no prior service, third-party dependencies, dr
 
 ```bash
 systemctl --user show "$UNIT" -p LoadState -p ActiveState -p FragmentPath -p DropInPaths
-cp -T --no-clobber -- deploy/autopilot-pilot15h.service.in "$CONTROL/$UNIT"
+cp -T --no-clobber -- deploy/autopilot-pilot.service.in "$CONTROL/$UNIT"
 "$EDITOR" "$CONTROL/$UNIT"
 ```
 
@@ -165,7 +165,7 @@ stat --format='%a %u %h %F' -- "$CONTROL/STOP.ready"
 
 **Only the operator**, with separate approval for live dispatch, manually sends the following exactly once to the verified chat:
 
-> Run TASK.md in AP100/pilot15h/1 via Dot Sandbox 3.
+> Run TASK.md in AP100/pilot/1 via Dot Sandbox 3.
 
 Confirm that the exact new user row appears. If in any doubt, do not repeat it or open RUN. The first slot may already have START or a complete submission after dispatch. The second output must remain empty until normal dispatch. Wait until idle and leave the target editor empty and focused. Run subsequent commands from an independent local control terminal without stealing X11 focus. Any concurrent input, other automation or ambiguity bars startup.
 
@@ -191,7 +191,7 @@ systemctl --user show "$UNIT" -p ConditionResult -p ActiveState -p SubState -p R
 journalctl --user -u "$UNIT" --no-pager -o cat
 ```
 
-Inspect events for the current run locally only. `ConditionResult=no` means skipped, not successful. `ExecStartPre` repeats only the configuration check, not `--preflight`: RUN is already open and #1 may be ready by then. After checking configuration, the service atomically creates `LOCK_DIR/pilot15h.once` without reuse. This prevents unit reactivation even after a crash; it does not replace `flock`, the journal, Autopilot checks or R5. Entering `--live` does not mean delivery.
+Inspect events for the current run locally only. `ConditionResult=no` means skipped, not successful. `ExecStartPre` repeats only the configuration check, not `--preflight`: RUN is already open and #1 may be ready by then. After checking configuration, the service atomically creates `LOCK_DIR/pilot.once` without reuse. This prevents unit reactivation even after a crash; it does not replace `flock`, the journal, Autopilot checks or R5. Entering `--live` does not mean delivery.
 
 ## 6. Stopping, verification and rollback
 
@@ -210,7 +210,7 @@ On normal completion, verify separately:
 
 1. In each fresh submission, `START.txt` came first and matches its `challenge` byte for byte, `REPORT.md` is nonempty and `DONE.txt` was written last. The sole result `files/watcher/result.txt` is exactly 64 lowercase hex digits without LF, the SHA-256 of all 65 bytes of its challenge. Trees remain unchanged after the terminal marker. Check only regular files in immutable, link-free trees. For an independent local comparison without printing values (each command must return 0):
    ```bash
-   cd -- "$ROOT/AP100/pilot15h"
+   cd -- "$ROOT/AP100/pilot"
    cmp --silent -- 1/challenge 1/out/START.txt
    cmp --silent -- 2/challenge 2/out/START.txt
    wc --bytes -- 1/challenge 2/challenge 1/out/files/watcher/result.txt 2/out/files/watcher/result.txt
@@ -221,7 +221,7 @@ On normal completion, verify separately:
 2. The journal and Autopilot state confirm independent verification of #1, **one** ISSUE for #2 and its match to the sole new user row in the same chat. Verify the original key, binding, authorization window, `intents.state=CONFIRMED` and `receipts.status=ACCEPTED` for the same ISSUE, not SIGNAL. An outbox entry, INTENT, PENDING, text in the editor and a keypress do not prove receipt. During normal operation, PENDING may allow checking the original dispatch without new input; after interruption, recovery requires separate reconciliation.
 3. Only then may #2 be verified, both DONE records appear in order for root 3, and the process exit normally with code 0 and stop on its own without further action. A zero exit code from an individual check, successful `systemctl start` or manual stop does not prove pilot success.
 
-**Rollback** only after stopping: keep private originals on the same host of the configuration, inputs, results, journal with markers, `coordinator.sqlite3`, receiver database, `LOCK_DIR/pilot15h.sqlite3`, all sidecar files, lock and latch. Do not edit SQLite, revert the database to an earlier version, restore an old RUN or reissue grants. Rollback does not retract a sent message.
+**Rollback** only after stopping: keep private originals on the same host of the configuration, inputs, results, journal with markers, `coordinator.sqlite3`, receiver database, `LOCK_DIR/pilot.sqlite3`, all sidecar files, lock and latch. Do not edit SQLite, revert the database to an earlier version, restore an old RUN or reissue grants. Rollback does not retract a sent message.
 
 Only for the new unit installed here, if the path, owner and bytes still match and there are no unrelated overrides, move it off the search path without deleting history. The archive directory below must not be a systemd load path:
 

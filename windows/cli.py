@@ -193,7 +193,7 @@ def cmd_provider(argv):
             raise ValueError('Provider installation mismatch')
         # Foreground server. Browser transport is required for completions.
         state = provider.start(home, port)
-        print(json.dumps({"serving": True, "port": state.port, "backend": "provider061.transport.Browser"}))
+        print(json.dumps({"serving": True, "port": state.port, "backend": "provider.transport.Browser"}))
         try:
             state.thread.join()
         except KeyboardInterrupt:

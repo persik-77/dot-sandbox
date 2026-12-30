@@ -24,8 +24,8 @@ LOCKED = ['setpriv', '--reuid=65534', '--regid=65534', '--clear-groups', '--no-n
 PARSER = dict(root=True, cwd='/', env={'HOME': '/nonexistent'})  # Root only to start setpriv.
 _MEDIA = '''import base64,json,sys
 sys.path.insert(0,sys.argv[1])
-from media073_mp4 import prepare
-from vision070_https import VisionError
+from media_input_mp4 import prepare
+from vision_https import VisionError
 try: data,times=prepare(sys.stdin.buffer.read(),sys.argv[2]=="1",extract=sys.argv[3]=="1")
 except VisionError as e: r=dict(error=str(e))
 else: r=dict(urls=data,times=times) if times else dict(mp4=base64.b64encode(data).decode())
@@ -41,11 +41,11 @@ if p.get("source_kind","git")=="git":
 # The host keeps stdin open while it waits. End of input means it gave up, so stop the parser.
 _DOCUMENT = '''import base64,json,os,sys,threading
 sys.path.insert(0,sys.argv[1])
-import documents070
+import documents
 data=sys.stdin.buffer.read(int(sys.argv[4]))
 gone=threading.Event()
 threading.Thread(target=lambda:(os.read(0,1),gone.set()),daemon=True).start()
-try: r=documents070._run(sys.argv[2],data,gone,sys.argv[3])
+try: r=documents._run(sys.argv[2],data,gone,sys.argv[3])
 except InterruptedError: sys.exit(1)
 except ValueError as e: r=dict(error=str(e))
 else: r['images']=[base64.b64encode(x).decode() for x in r['images']]
@@ -144,7 +144,7 @@ def mcp_prepare(guest, source, target, files, options):
     copied, trusted, key = _folder(source, files), guest.install(), secrets.token_hex(16)
     base = _home(guest, 'mcp', key)
     guest.write(copied, base + '/source')
-    command = ['python3', '-ISB', trusted + '/native_mcp074/prepare.py', '--source', base + '/source',
+    command = ['python3', '-ISB', trusted + '/native_mcp/prepare.py', '--source', base + '/source',
                '--destination', base + '/copy', '--task', 'case1', '--recipient', 'offline-local']
     for name in files:
         command.append('--file=' + name)
@@ -169,13 +169,13 @@ def mcp_serve(guest, target):
         task_id(trusted.removeprefix(STATE + '/src/'))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise VMError('bad_task', 'This folder is not an MCP task created by this tool') from None
-    return guest.attach(['python3', '-ISB', trusted + '/native_mcp074/serve.py', '--state', base + '/copy/state',
+    return guest.attach(['python3', '-ISB', trusted + '/native_mcp/serve.py', '--state', base + '/copy/state',
                          '--task', 'case1', '--disposable', base + '/copy/project'], umask=0o077)
 
 
 def mp4(guest, raw, sound, extract, *, python=PYTHON):
     source = guest.install()
-    out = guest.run([*LOCKED, python, '-IBc', _MEDIA, source + '/provider061', str(int(sound)), str(int(extract))],
+    out = guest.run([*LOCKED, python, '-IBc', _MEDIA, source + '/provider', str(int(sound)), str(int(extract))],
                     data=raw, timeout=90, **PARSER).stdout
     result = json.loads(out)
     if 'error' in result:
@@ -188,7 +188,7 @@ def mp4(guest, raw, sound, extract, *, python=PYTHON):
 def document(guest, ext, data, language, *, python=PYTHON, cancel=None):
     """Return the parser's JSON, with images still in base64."""
     source = guest.install()
-    argv = guest.argv([*LOCKED, python, '-IBc', _DOCUMENT, source + '/provider061', ext, language,
+    argv = guest.argv([*LOCKED, python, '-IBc', _DOCUMENT, source + '/provider', ext, language,
                        str(len(data))], **PARSER)
     deadline = time.monotonic() + 60
     with tempfile.TemporaryFile() as out, sp.Popen(argv, stdin=sp.PIPE, stdout=out, stderr=sp.DEVNULL,

@@ -9,8 +9,8 @@ from hashlib import sha256
 import json
 import re
 
-from ._legacy.alpha17 import recovery as _attempt
-from ._legacy.beta17 import recovery as _project
+from ._legacy.alpha import recovery as _attempt
+from ._legacy.beta import recovery as _project
 
 _MAX_INT = (1 << 63) - 1
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")

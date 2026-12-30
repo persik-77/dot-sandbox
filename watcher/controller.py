@@ -23,8 +23,8 @@ from pathlib import Path
 from types import MappingProxyType, MethodType
 from typing import Callable, ClassVar, Iterator, Mapping, Sequence
 
-PROJECT = "integrate46r3"
-PILOT_PROJECT = "pilot15h"
+PROJECT = "integration"
+PILOT_PROJECT = "pilot"
 _MAX_CHALLENGE = 4096
 ACTIVE_ROOTS = frozenset({"3", "4", "9"})
 
@@ -491,7 +491,7 @@ def _private(info, *, directory: bool = False) -> None:
 
 
 def _journal_tag(task: Task) -> bytes:
-    return b"pilot15h:journal:1\n" if type(task) is PilotTask else _READY
+    return b"pilot:journal:1\n" if type(task) is PilotTask else _READY
 
 
 def _ready(folder: int, task: Task) -> None:

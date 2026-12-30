@@ -16,7 +16,7 @@ LIMIT = 64 * 1024 * 1024
 FILES = frozenset('''
 .dockerignore Dockerfile LICENSE NOTICE requirements.lock requirements-test.lock
 install.sh dot dot-sandbox run.sh remote/connect.py
-build_env.py checkpoints.py cli040.py compare.py connect_guide.py core.py dashboard.py
+build_env.py checkpoints.py cli.py compare.py connect_guide.py core.py dashboard.py
 dot.py environments.py handoff.py init_wizard.py integrations.py intelligence.py
 lifecycle.py policy.py projects.py results.py review.py sessions.py setup_cli.py
 smoke.py storage.py updater.py verify.py wire_meter.py
@@ -90,7 +90,8 @@ def archive(revision):
             _preflight(name, data)
             if name == 'dot.py' and f"version='Dot Sandbox {VERSION}'".encode() not in data:
                 raise ValueError('Unexpected CLI version')
-            info = zipfile.ZipInfo(name)
+            # Existing Core updaters enforce an exact archive allowlist.
+            info = zipfile.ZipInfo('cli040.py' if name == 'cli.py' else name)
             info.create_system = 3
             info.external_attr = int(mode, 8) << 16
             package.writestr(info, data)

@@ -32,8 +32,8 @@ from .transport import Transport
 # A030 owns stage selection; A014/A015 own state and attempts. The single
 # external action requires a committed A016 reservation AND the existing
 # R5 journal / controller / transport fences, including after process loss.
-_PROJECT = "pilot15h"
-_DB = "pilot15h.sqlite3"
+_PROJECT = "pilot"
+_DB = "pilot.sqlite3"
 _RESULT = "watcher/result.txt"
 _PLAN = (
     stage_selector.Stage("first", (), ("first.sha256",), 1, True),
@@ -94,7 +94,7 @@ def _binding(cfg):
     # provisioned databases and source files as well, not only their paths.
     _profile(cfg)
     return {
-        "profile": "pilot15h-sha256-v1",
+        "profile": "pilot-sha256-v1",
         "policy": [p.hex() for p in cfg.policy],
         "stores": [receiver_host._identity(path) for path in (
             cfg.lock_dir / _DB, cfg.receiver_db, cfg.coordinator / "coordinator.sqlite3")],
@@ -270,7 +270,7 @@ def _cold(cfg, *, grants):
             for task in cfg.tasks:
                 # The two grants are provisioned with the exact operator expiry.
                 _require(bridge._approval(db, task, coordinator.approval_id(task)) == route.expires)
-    _require(route.folder == "AP100/pilot15h/2" and route.lane == cfg.lane
+    _require(route.folder == "AP100/pilot/2" and route.lane == cfg.lane
              and route.expires > time.time())
 
 
@@ -318,7 +318,7 @@ def preflight(path: Path) -> bool:
         controls = (path, cfg.receiver_config)
         identities = tuple(receiver_host._identity(p, config=True) for p in controls)
         _pristine(cfg)
-        probe, _ = _sealed(b"pilot15h")
+        probe, _ = _sealed(b"pilot")
         # This is not a review, approval or driver check. Fail before manual
         # assignment if the trusted isolated checker cannot run on this host.
         frame = struct.pack(">BI", runner._KINDS[".txt"], len(probe)) + probe
@@ -359,7 +359,7 @@ def _sealed(body):
     Require a kernel-enforced read-only seal before checking any evidence.
     A declared DONE, a file mode, or a quiet directory is not this proof.
     """
-    fd = os.memfd_create("pilot15h", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    fd = os.memfd_create("pilot", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
     try:
         _require(os.write(fd, body) == len(body))
         mask = fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL

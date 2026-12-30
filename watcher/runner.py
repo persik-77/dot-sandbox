@@ -1,4 +1,4 @@
-"""Local watcher for AP100/integrate46r3 (CPython 3.10+, Linux x86-64).
+"""Local watcher for AP100/integration (CPython 3.10+, Linux x86-64).
 
 Only a private, pre-provisioned plan selects tasks and destinations. The
 syntax-utf8-v1 profile checks a detached byte snapshot, never imports or runs
@@ -26,7 +26,7 @@ _KINDS = {".py": 1, ".json": 2, ".md": 3, ".txt": 3, ".diff": 3, ".patch": 3}
 def _isolate() -> None:
     """Fail closed. Only Linux x86-64, CPython, clean isolated interpreter."""
     if sys.platform == "darwin":
-        from darwin074.watcher import reason
+        from macos.watcher import reason
         raise SystemExit(reason())
     if (sys.platform != "linux" or sys.implementation.name != "cpython"
             or os.uname().machine != "x86_64" or struct.calcsize("P") != 8
@@ -192,7 +192,7 @@ except ImportError:
 
 
 def _require_policy() -> None:
-    if (PROJECT != "integrate46r3" or ACTIVE_ROOTS != {"3", "4", "9"}
+    if (PROJECT != "integration" or ACTIVE_ROOTS != {"3", "4", "9"}
             or PROFILE != "syntax-utf8-v1"):
         raise ValueError("incompatible installation")
 
@@ -519,7 +519,7 @@ def load_plan(path: Path):
             or set(plan["roots"]) != ACTIVE_ROOTS | {"1"}
             or plan["roots"]["1"] is not None
             or type(plan["tasks"]) is not list or not 3 <= len(plan["tasks"]) <= 18):
-        raise ValueError("inactive or invalid integrate46r3 plan")
+        raise ValueError("inactive or invalid integration plan")
     roots = {alias: _path(plan["roots"][alias]) for alias in sorted(ACTIVE_ROOTS)}
     journal = _path(plan["journal"])
     coordinator = _path(plan["coordinator"])
@@ -617,7 +617,7 @@ def main() -> int:
         root = str(Path(__file__).resolve().parents[1])
         if root not in sys.path:
             sys.path.insert(0, root)
-        from darwin074.watcher import reason
+        from macos.watcher import reason
         print(reason(), file=sys.stderr)
         return 2
     parser = argparse.ArgumentParser(description="Offline watcher; trusted R3 plan only",

@@ -1,8 +1,8 @@
 # Private relay: integrating one approved local client
 
-The owner-side `native_mcp074.local_client.execute(project, state, task, recipient, expected_server_sha256, work)` runs in the isolated Linux container on a trusted read-only checkout. Pin the server digest independently from the reviewed build, verify the entire checkout and use a separate locked state directory per task. `work(prompt, tool)` is a trusted local callable, never supplied by a chat or network caller. It returns an answer; the sealed result is still UNVERIFIED. Check `receipt` on interruption, never reconnect/retry a claim. This does not authenticate a remote Dot. Test: `python -B -m unittest tests.test_local_client074` as non-root.
+The owner-side `native_mcp.local_client.execute(project, state, task, recipient, expected_server_sha256, work)` runs in the isolated Linux container on a trusted read-only checkout. Pin the server digest independently from the reviewed build, verify the entire checkout and use a separate locked state directory per task. `work(prompt, tool)` is a trusted local callable, never supplied by a chat or network caller. It returns an answer; the sealed result is still UNVERIFIED. Check `receipt` on interruption, never reconnect/retry a claim. This does not authenticate a remote Dot. Test: `python -B -m unittest tests.test_local_client` as non-root.
 
-**Scope:** one owner-approved recipient, one disposable task, one already-inherited private stdio session, one attempt. `native_mcp074.private_relay` is a client-side helper. It does not open a port, discover peers, launch a process, select a provider, manage queues or forward incoming requests. Do not expose it as a bridge or register it as a tool in the existing plugin. No change to the server's authorization or operating limits is required.
+**Scope:** one owner-approved recipient, one disposable task, one already-inherited private stdio session, one attempt. `native_mcp.private_relay` is a client-side helper. It does not open a port, discover peers, launch a process, select a provider, manage queues or forward incoming requests. Do not expose it as a bridge or register it as a tool in the existing plugin. No change to the server's authorization or operating limits is required.
 
 ## Before giving a client the session
 
@@ -17,7 +17,7 @@ A second client constructed for the **same live adapter object** is refused loca
 Illustrative Python; the host supplies all four trusted binding values. There is intentionally no session factory, fallback transport or way to supply an endpoint in the payload.
 
 ```python
-from native_mcp074.private_relay import RelayClient
+from native_mcp.private_relay import RelayClient
 
 def submit_one(inherited_session, pinned_peer, approved_recipient, approved_task, payload):
     relay = RelayClient(
@@ -48,4 +48,4 @@ Hermes can run the new file in the trusted checkout with the companion module on
 
 ## Owner queue (Linux)
 
-Use `Queue` from `native_mcp074.queue` inside a trusted supervisor. Create its directory outside the project with mode 0700. Call `enqueue(task, approved_bytes)` with an immutable reviewed grant. A tick accepts trusted `dispatch(task, binding)` and `verify(task, binding)` callbacks, not shell commands from a grant. Recheck the grant digest and recipient before starting a fresh isolated worker for that task. Return verified receipt bytes only after checking the binding, selected files and independent acceptance criteria. `None` means unavailable. A failed or interrupted launch stays unknown; later ticks only check for a receipt and never resubmit. An unresolved job blocks subsequent work. Creating `pause` in the queue directory prevents new launches. Do not remove the queue database to retry a send. No service is installed implicitly.
+Use `Queue` from `native_mcp.queue` inside a trusted supervisor. Create its directory outside the project with mode 0700. Call `enqueue(task, approved_bytes)` with an immutable reviewed grant. A tick accepts trusted `dispatch(task, binding)` and `verify(task, binding)` callbacks, not shell commands from a grant. Recheck the grant digest and recipient before starting a fresh isolated worker for that task. Return verified receipt bytes only after checking the binding, selected files and independent acceptance criteria. `None` means unavailable. A failed or interrupted launch stays unknown; later ticks only check for a receipt and never resubmit. An unresolved job blocks subsequent work. Creating `pause` in the queue directory prevents new launches. Do not remove the queue database to retry a send. No service is installed implicitly.

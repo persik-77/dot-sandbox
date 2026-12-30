@@ -10,14 +10,14 @@ From an isolated, reviewed checkout containing the three revised components
 and this test, run:
 
 ```sh
-python3 -B -S -m unittest discover -s tests -p test_y9_6_bridge_tools.py -v
+python3 -B -S -m unittest discover -s tests -p test_handoff_bridge_tools.py -v
 ```
 
 Require **14 tests, zero skips, OK**, exit 0. No listener or real account is
 required. Do not copy fixture markers into a running service. Missing
 `stream_http` or `step_completion` is a missing prerequisite, not a pass.
 
-[The test](../../tests/test_y9_6_bridge_tools.py) uses the real local
+[The test](../../tests/test_handoff_bridge_tools.py) uses the real local
 `create_personal_bridge`, `create_bridge`, `HermesTools` and A039/A041/A049–052
 checks. Browser observations, handoff, receipts, approvals, typed provider
 turns, stream source and sink are **test doubles**. There is no live dispatch.

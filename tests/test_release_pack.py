@@ -74,7 +74,8 @@ class ReleasePack(unittest.TestCase):
             data = path.read_bytes()
             hashes[arch] = hashlib.sha256(data).hexdigest()
             with zipfile.ZipFile(path) as z:
-                self.assertEqual(z.namelist(), sorted(pack.FILES))
+                self.assertEqual(z.namelist(), sorted((pack.FILES - {'cli.py'}) | {'cli040.py'}))
+                self.assertEqual(z.read('cli040.py'), self.files['cli.py'])
                 self.assertEqual(z.read('NOTICE'), self.files['NOTICE'])
                 self.assertNotIn('.env', z.namelist())
                 self.assertNotIn('build/local.py', z.namelist())
@@ -100,6 +101,8 @@ class ReleasePack(unittest.TestCase):
         env = dict(PATH=os.environ['PATH'], HOME=str(self.root), DOT_HOME=str(self.root/'home'),
                    GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='')
         for name in sorted(updater.core_files() - {'host_setup/file_review.py','host_setup/mcp_task.py'}):
+            if name == 'cli.py':
+                name = 'cli040.py'
             path = old/name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(subprocess.check_output(['git','--no-replace-objects','show',rev+':'+name],
@@ -131,7 +134,8 @@ class ReleasePack(unittest.TestCase):
         new = updater.checked(choice,'current')
         self.assertEqual(run(launcher,'--version'),'Dot Sandbox 0.14.1')
         self.assertTrue(json.loads(run(launcher,'env','list')))
-        self.assertEqual({p.relative_to(new).as_posix() for p in new.rglob('*') if p.is_file()},pack.FILES)
+        self.assertEqual({p.relative_to(new).as_posix() for p in new.rglob('*') if p.is_file()},
+                         (pack.FILES - {'cli.py'}) | {'cli040.py'})
         # No missing imports and no reliance on source-only shims, even if a
         # foreign module with the same name is present on the search path.
         for name in ('file_review','mcp_task'):

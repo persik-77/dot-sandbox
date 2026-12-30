@@ -6,8 +6,8 @@ import os
 import secrets
 from pathlib import Path
 
-from provider061 import api071
-from provider061.clients071_profiles import entries, thinking
+from provider import provider_api
+from provider.clients_profiles import entries, thinking
 from .win_os import atomic_write, ensure_private_dir
 
 CLIENTS = ("hermes", "opencode", "openclaw", "continue", "cline")
@@ -17,11 +17,11 @@ def write_disposable(root, client, port, key_env="DOT_LOCAL_API_KEY", *, pairs=N
     if client not in CLIENTS:
         raise ValueError("unknown client")
     # Offline setup has compatibility syntax only, never implied 6.3 access.
-    levels = api071.EFFORTS if pairs is None else api071.caps.sanitized(pairs)
-    models = api071.caps.presets(levels)
+    levels = provider_api.EFFORTS if pairs is None else provider_api.caps.sanitized(pairs)
+    models = provider_api.caps.presets(levels)
     if preset is None:
-        preset = os.environ.get(api071.caps.PRESET_ENV, api071.caps.DEFAULT)
-    preset = api071.caps.select_preset(models, preset)
+        preset = os.environ.get(provider_api.caps.PRESET_ENV, provider_api.caps.DEFAULT)
+    preset = provider_api.caps.select_preset(models, preset)
     if key_env != "DOT_LOCAL_API_KEY":
         raise ValueError("Unsupported credential reference")
     namespace = client + '-' + secrets.token_hex(12)

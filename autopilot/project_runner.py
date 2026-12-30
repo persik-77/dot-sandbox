@@ -18,7 +18,7 @@ import policy
 from autopilot import task_journal, task_ownership, direct_config, goal_parser, workspace_tree, job_container, release
 from autopilot.contracts import CheckStatus, ConflictError, State, digest, new_id
 from autopilot.job_container import require
-from autopilot.verify46 import _patch
+from autopilot.verification import _patch
 
 
 _GIT_ENV = {'PATH': '/usr/bin:/bin', 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
@@ -344,11 +344,11 @@ def verified(directory, tid, events):
 
 def _driver(display_hash):
     from importlib.util import module_from_spec, spec_from_file_location
-    path = Path(__file__).resolve().parents[1]/'provider061'/'transport.py'
+    path = Path(__file__).resolve().parents[1]/'provider'/'transport.py'
     require(path.resolve(strict=True) == path)
-    perf = path.with_name('performance070.py')
+    perf = path.with_name('performance.py')
     require(perf.resolve(strict=True) == perf)
-    spec = spec_from_file_location('provider061.transport', path)
+    spec = spec_from_file_location('provider.transport', path)
     if spec is None or spec.loader is None:
         raise ValueError('Missing transport')
     module = module_from_spec(spec)

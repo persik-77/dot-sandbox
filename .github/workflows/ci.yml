@@ -18,6 +18,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -q ruff==0.15.0
+      - run: python -IB scripts/check_stable_paths.py
       - run: ruff check --no-cache .
   provider:
     runs-on: ubuntu-latest
@@ -34,8 +35,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core
           google-chrome --version
-          "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: -r provider061/requirements.txt
-          DOT_TEST_LOCAL_CHROME=1 "$RUNNER_TEMP/venv/bin/python" -B -m unittest discover -s provider061 -v
+          "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: -r provider/requirements.txt
+          DOT_TEST_LOCAL_CHROME=1 "$RUNNER_TEMP/venv/bin/python" -B -m unittest discover -s provider -v
   tests:
     runs-on: ubuntu-latest
     steps:
@@ -51,7 +52,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: -r provider061/requirements.txt pytest==9.0.3 uv==0.9.18
+          "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: -r provider/requirements.txt pytest==9.0.3 uv==0.9.18
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       # -B keeps bytecode out of the checkout; the installer tests refuse a tree that has any.
       - run: python -B -m unittest discover -s tests -v
@@ -70,7 +71,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: "python -m pip install -q --only-binary=:all: -r provider061/requirements.txt"
+      - run: "python -m pip install -q --only-binary=:all: -r provider/requirements.txt"
       - run: python -B windows/tests/run.py
         env:
           # The default TEMP is a short 8.3 path, which the no-follow checks refuse.
@@ -91,11 +92,11 @@ jobs:
       - name: Build pinned image
         run: docker build --build-arg 'DOT_BASE_IMAGE=${{ matrix.base }}' -t dot-sandbox:local .
       - name: Offline acceptance, cleanup fixtures and CLI regressions
-        run: python3 -IB -m unittest discover -s tests -p 'test_040*.py' -v
+        run: python3 -IB -m unittest discover -s tests -p 'test_command*.py' -v
       - name: Unsigned release packaging contract
         run: |
           python3 -IB -m unittest discover -s tests -p test_release_pack.py -v
-          python3 -IB -m unittest discover -s tests -p test_distribution061.py -v
+          python3 -IB -m unittest discover -s tests -p test_distribution.py -v
       - name: Run isolation and MCP smoke test
         run: sudo python3 -I -B smoke.py
       - name: Prepare and export an offline task

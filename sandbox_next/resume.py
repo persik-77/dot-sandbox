@@ -1,4 +1,4 @@
-"""Private 0.7.5 candidate: strict, observational provider061 continuation guard.
+"""Private 0.7.5 candidate: strict, observational provider continuation guard.
 
 No transport, permission persistence, execution or model discovery. Supply trusted
 services explicitly. Both checks run under the provider's existing turn fence.
@@ -116,7 +116,7 @@ class Request:
     completion: str
     model: str
     effort: str
-    # (role, content) pairs after provider061 prepare; strict text-only subset.
+    # (role, content) pairs after provider prepare; strict text-only subset.
     messages: tuple[tuple[str, str], ...]
 
 
@@ -209,7 +209,7 @@ class Guard:
              and _helper(prev[3]) and prev[4] == r.previous
              and type(prev[5]) in (int, bool) and prev[5] == 0,
              "no matching provider context")
-        # Use the actual provider061 algorithm, with its OWN legacy digest.
+        # Use the actual provider algorithm, with its OWN legacy digest.
         # Do not substitute our canonical hash or permit a fresh fallback.
         cfg, resume = self._check({"model": r.model, "reasoning_effort": r.effort},
                                   parts, prev)

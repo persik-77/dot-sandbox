@@ -19,12 +19,12 @@ Keep this terminal open. Run `./dot-sandbox provider doctor` from another termin
 **Unverified on live clients.** Use a trusted disposable environment, no auto-approval or automatic retries. Check `./dot-sandbox provider doctor` first. Use the same `DOT_HOME` and `DOT_PORT` in two private terminals. Require current isolated Hermes/OpenCode configs and a separately connected Cline IDE. Run one case at a time from the source root:
 
 ```sh
-python3.11 -IB examples/clients071/host_smoke.py hermes
-python3.11 -IB examples/clients071/host_smoke.py opencode
-python3.11 -IB examples/clients071/host_smoke.py cline
+python3.11 -IB examples/clients/host_smoke.py hermes
+python3.11 -IB examples/clients/host_smoke.py opencode
+python3.11 -IB examples/clients/host_smoke.py cline
 ```
 
-The [verifier](../examples/clients071/host_smoke.py) creates a disposable folder; **you** run the printed CLI command or IDE task and enter just the reply marker. Check Hermes Thinking High in the Dot parent, one OpenCode read followed by native text and stop, and one Cline read and edit with the temporary conversation header. Remove that header even on failure. Stop on unsupported controls, unexpected tools, timeout or mismatch. Inspect and discard each folder afterwards. Report only version, requested pair, marker match and tool counts, never logs, headers or keys.
+The [verifier](../examples/clients/host_smoke.py) creates a disposable folder; **you** run the printed CLI command or IDE task and enter just the reply marker. Check Hermes Thinking High in the Dot parent, one OpenCode read followed by native text and stop, and one Cline read and edit with the temporary conversation header. Remove that header even on failure. Stop on unsupported controls, unexpected tools, timeout or mismatch. Inspect and discard each folder afterwards. Report only version, requested pair, marker match and tool counts, never logs, headers or keys.
 
 ### Use a plain folder without GitHub or a source repository
 
@@ -187,9 +187,9 @@ Try the same task three ways: double a number.
 1. Run the same command in your SSH terminal. Approve a private Xvfb desktop. The wizard checks for a usable saved session before requesting access to the display.
 2. If sign-in is necessary, approve the one-time HTTPS viewer. Open the terminal link directly in your browser and choose **Open private Chrome**. No viewer install, domain or manual port forwarding is required for HTTPS. Do not copy the link into a messenger or share it.
 3. Sign in **inside the VPS Chrome window**, not in the terminal. On a phone, tap the remote field, then **Keyboard**. Swipe to scroll, pinch to zoom. Open a new Dot on first use, or the previously paired Dot when reconnecting. No Enter or refocusing is needed. The viewer closes before the API starts. Cancel with Ctrl+C; after a disconnect or expiry (at most five minutes), use `./dot-sandbox provider login` for a new link.
-4. The API remains on **the VPS's** `127.0.0.1`, not on the client device. To restore a valid session at VPS boot, use `./dot-sandbox provider up --autostart` or `./dot-sandbox provider autostart on` after setup. `provider stop` stops the current instance; `provider autostart off` removes boot registration. See [Provider lifecycle and trust boundaries](../provider061/README.md#managed-sign-in-and-recovery).
+4. The API remains on **the VPS's** `127.0.0.1`, not on the client device. To restore a valid session at VPS boot, use `./dot-sandbox provider up --autostart` or `./dot-sandbox provider autostart on` after setup. `provider stop` stops the current instance; `provider autostart off` removes boot registration. See [Provider lifecycle and trust boundaries](../provider/README.md#managed-sign-in-and-recovery).
 
-**Viewer test scope:** local synthetic TLS, screen/input and process recovery tests only. For current Linux VPS sign-in use [Cloudflare Quick Tunnel + noVNC](../provider061/README.md) or SSH. Public deployment, real Dot sign-in, a physical phone and an actual reboot are not attested. If HTTPS fails, the wizard offers a separately confirmed **SSH fallback**. To select it explicitly run `./dot-sandbox provider login --ssh`. Only in this fallback, forward the printed loopback port locally to that same port on the VPS, open the printed loopback URL and choose Connect. Remove the forward afterwards.
+**Viewer test scope:** local synthetic TLS, screen/input and process recovery tests only. For current Linux VPS sign-in use [Cloudflare Quick Tunnel + noVNC](../provider/README.md) or SSH. Public deployment, real Dot sign-in, a physical phone and an actual reboot are not attested. If HTTPS fails, the wizard offers a separately confirmed **SSH fallback**. To select it explicitly run `./dot-sandbox provider login --ssh`. Only in this fallback, forward the printed loopback port locally to that same port on the VPS, open the printed loopback URL and choose Connect. Remove the forward afterwards.
 
 ### Prompts to copy
 
@@ -264,6 +264,6 @@ The first test fails. The second passes. You can read the change before deciding
 
 **Can I use Hermes, Claude Code or Cursor?** Yes, the [client setup guide](../docs/integrations.md) covers configuration for each. Check your client's version and permissions. The Dot demo doesn't test those clients.
 
-**What the local tests cover.** A controlled browser page exercised image and document preparation, tool-result matching and delivery of text before the final response. Those tests did not use a signed-in Dot. With `stream: true`, a final-only source can still yield just one text chunk. Tool arguments are buffered. Neither client configuration nor a requested reasoning level proves what ran. See the [live acceptance protocol](../docs/provider070-acceptance.md).
+**What the local tests cover.** A controlled browser page exercised image and document preparation, tool-result matching and delivery of text before the final response. Those tests did not use a signed-in Dot. With `stream: true`, a final-only source can still yield just one text chunk. Tool arguments are buffered. Neither client configuration nor a requested reasoning level proves what ran. See the [live acceptance protocol](../docs/provider-acceptance.md).
 
 **What you share.** The client may send system instructions, conversation history, tool definitions and tool results to the connected Dot chat. The client executes approved tools, not the provider. Use a dedicated test project and a separate chat for each trust boundary. This is not an official Dot API. [Usage observations](../README.md#does-it-consume-usage-limits) are not a promise of unlimited access.

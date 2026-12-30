@@ -229,7 +229,7 @@ call cannot preempt a hung port. Close the connection on any failed stream.
 
 The label is local, **not** evidence of a particular upstream model, plan,
 or cost. Neither this adapter nor a cancellation guarantees zero usage.
-The source regression `tests/test_y9_4_public.py` exercises progressive
+The source regression `tests/test_handoff_public.py` exercises progressive
 delivery and cancellation offline. Live transport, external SDK, real
 provider, wheel and host acceptance remain NOT_RUN.
 

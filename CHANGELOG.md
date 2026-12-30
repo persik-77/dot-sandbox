@@ -29,11 +29,11 @@ Provider, Native MCP and Autopilot need the full source. The Core ZIPs only upda
 
 ## 0.12.1 (Provider performance)
 
-- Bounded public Auto queries, longer browser observation with progress, and explicit replay-only recovery. [Usage and limitations](docs/perf121.md).
+- Bounded public Auto queries, longer browser observation with progress, and explicit replay-only recovery. [Usage and limitations](docs/latency.md).
 
 ## 0.12.0 (Provider context and timing)
 
-- Optional queue replacement for bound user requests, named-model effort compatibility in Hermes, exact shared tool descriptions and pinned first greetings. [Contracts and limitations](docs/provider012.md).
+- Optional queue replacement for bound user requests, named-model effort compatibility in Hermes, exact shared tool descriptions and pinned first greetings. [Contracts and limitations](docs/provider-agents.md).
 
 ## 0.11.1 (Guided setup)
 
@@ -42,7 +42,7 @@ Choose Provider alone or add Sandbox and Autopilot. The full source now includes
 ## 0.11.0 (2026-12-28)
 
 - Experimental Provider: detached delivery, scoped reconciliation, validation before enqueue.
-- Opt-in project memory, context packing and experimental local search. See [the guide](docs/ds011.md).
+- Opt-in project memory, context packing and experimental local search. See [the guide](docs/sandbox-overview.md).
 - Quickstart, seven regression recipes and a local dashboard. No new runner grants.
 - Windows and macOS remain Preview. No live client acceptance is implied by offline tests.
 
@@ -94,7 +94,7 @@ Choose Provider alone or add Sandbox and Autopilot. The full source now includes
 ## 0.7.4 (2026-12-21)
 
 - Adaptive Auto, CSV routing and desktop paste checks.
-- Optional [Native MCP](docs/native-mcp074.md) with a single-owner [local relay](docs/private-relay.md) and persistent queue. Existing connectors are not migrated.
+- Optional [Native MCP](docs/native-mcp.md) with a single-owner [local relay](docs/private-relay.md) and persistent queue. Existing connectors are not migrated.
 - macOS arm64 Preview: small plain documents, no MP4. Windows Preview: private profile checks, setup and locking.
 
 ## 0.7.3 (2026-12-21)
@@ -111,7 +111,7 @@ Choose Provider alone or add Sandbox and Autopilot. The full source now includes
 - Structured history no longer loses lines based on keywords. Oversize messages fail before dispatch.
 - A silent OpenCode JSON client stops after 300 seconds.
 - `provider connect --cline` and `provider disconnect --cline` guide a separate IDE profile.
-- See [compatibility and migration](docs/provider072.md).
+- See [compatibility and migration](docs/provider-clients.md).
 
 ## 0.7.1 (2026-12-19)
 
@@ -122,8 +122,8 @@ Choose Provider alone or add Sandbox and Autopilot. The full source now includes
 
 ## 0.7.0 (2026-12-19)
 
-- Optional loopback [Dot Provider](provider061/README.md) with streaming, local document extraction and browser-only image delivery.
-- [Configured Autopilot projects](docs/autopilot/project061.md): offline queue, pinned files and images, disposable builds, output checks and clean patch replay.
+- Optional loopback [Dot Provider](provider/README.md) with streaming, local document extraction and browser-only image delivery.
+- [Configured Autopilot projects](docs/autopilot/project.md): offline queue, pinned files and images, disposable builds, output checks and clean patch replay.
 - Separate client configurations for Hermes and OpenCode.
 - Private profiles, API keys and pending turns from 0.6.0 are not migrated.
 

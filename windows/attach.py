@@ -1,4 +1,4 @@
-"""Windows attach to one dedicated Chrome. Port of attach073 without fcntl or /proc."""
+"""Windows attach to one dedicated Chrome. Port of browser_attach without fcntl or /proc."""
 from __future__ import annotations
 
 from pathlib import Path

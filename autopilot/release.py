@@ -64,7 +64,7 @@ def _report_evidence(directory: Path, binding: Binding):
     if type(binding) is not Binding or not isinstance(directory, Path):
         raise ReleaseError("invalid", "An export and its current binding are required.")
     try:
-        from autopilot.verify46 import validate_export
+        from autopilot.verification import validate_export
         record = validate_export(directory, binding=binding)
         expected = {"task_id": binding.task_id, "stage_id": binding.stage_id,
                     "attempt_id": binding.attempt_id, "status": CheckStatus.PASSED.value}
@@ -174,7 +174,7 @@ def review_attempt(supervisor, directory: Path, *, binding: Binding, now_ms: int
     profile the execution ACK pins SHA-256 of the exact patch bytes. This is
     not a dispatch or completion gate and cannot change state.
     """
-    from autopilot.runtime46 import Supervisor
+    from autopilot.runtime import Supervisor
     if type(supervisor) is not Supervisor or type(binding) is not Binding:
         raise ReleaseError("invalid", "A current supervised attempt is required.")
     if not callable(getattr(supervisor, "inspect_locked", None)):
@@ -346,12 +346,12 @@ def _row(db, tid):
 
 
 def _control(db, directory, tid, action, expected=None):
-    from autopilot.runtime46 import control
+    from autopilot.runtime import control
     row = _row(db, tid)
     if expected is not None and (row['project'],row['version']) != expected:
         raise ConflictError('project or task version changed')
     # Reject impossible controls without changing ownership or history; the
-    # actual write is still versioned and fenced by runtime46.control.
+    # actual write is still versioned and fenced by runtime.control.
     current = State(row["state"])
     if action == "resume":
         if current not in (State.PAUSED, State.RECOVERING):

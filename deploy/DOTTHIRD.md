@@ -95,11 +95,11 @@ Do not fix an unsupported format by substitution. Any other failure also means H
   do not replace independent read-only AT-SPI observation in the same context.
   Incomplete history, a negative count, an ambiguous window, an unverified
   binding or an inconsistent result means HOLD. Do not substitute test data
-  for observation. Dot 3 and Dot Sandbox 3 only, AP100/pilot15h, two tasks.
+  for observation. Dot 3 and Dot Sandbox 3 only, AP100/pilot, two tasks.
 - Even after these checks, this template cannot launch the process. For a **separately**
   authorized operator launch, the supervisor must recheck the context
   and configuration, verify the exact existing RUN, persist the one-shot latch
-  `LOCK_DIR/pilot15h.once` by atomic creation without replacement before the single
+  `LOCK_DIR/pilot.once` by atomic creation without replacement before the single
   entry into the standard watcher, and retain the shared `dot3.lock`.
   The latch does not replace the lock or receipt. Without one-shot enforcement
   or emergency stop capability, do not issue even the first task.

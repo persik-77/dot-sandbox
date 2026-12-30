@@ -52,10 +52,10 @@ def help_text(*args):
 
 
 # Old bookmarks and historical records are allowed, not new numbered guides.
-MOVED = {'docs/darwin074.md': 'docs/macos.md', 'docs/clients071.md': 'docs/supported-apps.md', 'docs/security071.md': 'docs/security.md', 'docs/walkthroughs072.md': 'docs/tutorials.md', 'docs/provider072.md': 'docs/provider-compatibility.md', 'docs/autopilot/project061.md': 'docs/autopilot/projects.md', 'docs/scaling140.md': 'docs/scaling-and-context.md'}
-ARCHIVE = {'docs/ds011.md', 'docs/install-060.md', 'docs/perf121.md',
-           'docs/native-mcp074.md', 'docs/provider012.md', 'docs/provider074.md',
-           'docs/provider070-acceptance.md', 'docs/compatibility.md', 'docs/dot-mcp-usage.md'}
+MOVED = {'docs/macos-notes.md': 'docs/macos.md', 'docs/clients.md': 'docs/supported-apps.md', 'docs/security-notes.md': 'docs/security.md', 'docs/walkthroughs.md': 'docs/tutorials.md', 'docs/provider-clients.md': 'docs/provider-compatibility.md', 'docs/autopilot/project.md': 'docs/autopilot/projects.md', 'docs/scaling-notes.md': 'docs/scaling-and-context.md'}
+ARCHIVE = {'docs/sandbox-overview.md', 'docs/install-notes.md', 'docs/latency.md',
+           'docs/native-mcp.md', 'docs/provider-agents.md', 'docs/provider-policy.md',
+           'docs/provider-acceptance.md', 'docs/compatibility.md', 'docs/dot-mcp-usage.md'}
 
 
 def current_guide(name, text, version):
@@ -100,7 +100,7 @@ def check(root=ROOT, overrides=None):
         if path not in docs:
             text = (root/path).read_text(encoding='utf8')
             links(root, path, text)
-            if path.startswith('docs/') or path in ('GUIDE.md','provider061/README.md'):
+            if path.startswith('docs/') or path in ('GUIDE.md','provider/README.md'):
                 current_guide(path, text, version)
     require(set(matrix)=={'linux','windows','macos'}, 'Unexpected platform set')
     for key, label in [('linux','Linux'),('windows','Windows'),('macos','macOS')]:
@@ -132,7 +132,7 @@ def check(root=ROOT, overrides=None):
                     require(re.search(r'(?<![\w-])'+re.escape(word)+r'(?![\w-])',catalogs[group]),
                             f'{name}: unknown CLI command {group} {word}')
     if '--attach-existing' in docs['docs/agent-install.md']:
-        require('--attach-existing' in (root/'provider061/manage.py').read_text(), 'Missing attach flag')
+        require('--attach-existing' in (root/'provider/manage.py').read_text(), 'Missing attach flag')
     print(f'Checked {len(docs)} installation guides, all Markdown links, platform matrix and CLI for {version}')
 
 

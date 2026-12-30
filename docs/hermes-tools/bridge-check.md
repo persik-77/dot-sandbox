@@ -5,11 +5,11 @@ this test. No server, Hermes installation, profile, real credentials or network
 are needed. Do not copy fixture markers into any running service.
 
 ```sh
-python3 -B -S -m unittest discover -s tests -p test_g9_6_hermes_bridge.py -v
+python3 -B -S -m unittest discover -s tests -p test_gateway_hermes_bridge.py -v
 ```
 
 Expect **7 tests**, `OK`, exit 0. Zero discovered tests is not a pass. The
-[test](../../tests/test_g9_6_hermes_bridge.py) calls the in-memory handler
+[test](../../tests/test_gateway_hermes_bridge.py) calls the in-memory handler
 returned by `create_bridge` and uses the real `HermesTools` coordinator. The backend, approvals,
 receipt markers and label values are fixtures. They neither grant permissions
 nor perform actions. The test does not install an adapter in Bridge.

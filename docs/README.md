@@ -19,9 +19,9 @@ Start with the exact revision and file list from an independent review. A filena
 
 | Delivery | How to recognize it | What is not included |
 | --- | --- | --- |
-| Complete candidate checkout | Top-level `dot-sandbox`, `dot.py`, Core modules, `install46.sh`, the full `autopilot/` tree with `runtime46/` and `verify46/`, `bridge/`, docs, examples and tests | No evidence of live service access, a signed upgrade or a verified deployment. |
+| Complete candidate checkout | Top-level `dot-sandbox`, `dot.py`, Core modules, `install-autopilot.sh`, the full `autopilot/` tree with `runtime/` and `verification/`, `bridge/`, docs, examples and tests | No evidence of live service access, a signed upgrade or a verified deployment. |
 | Core v0.4.0 updater | [The packer](../release_pack.py) selects 50 paths from a Git commit. The portable ZIP has two architecture names, with a separate manifest. | No Autopilot tree, private launcher installer, Bridge, Python bot example or Docker images. The packer does not sign the manifest. |
-| Autopilot launcher | [The installer](../install46.sh) checks 31 required paths in this revision before installing a wrapper. | It does not copy those files. That preflight is neither a complete inventory nor a check of their contents. |
+| Autopilot launcher | [The installer](../install-autopilot.sh) checks 31 required paths in this revision before installing a wrapper. | It does not copy those files. That preflight is neither a complete inventory nor a check of their contents. |
 | Optional Public Bridge | [Package metadata](../bridge/pyproject.toml) describes the standalone `bridge` package. | No personal coordinator, credentials, Hermes adapter, listener or model. The personal coordinator and Hermes contracts are separate source modules. |
 
 A Core version string of `Dot Sandbox 0.4.0` does **not** identify this candidate. Cloning the v0.4.0 tag or activating the Core ZIP is not an Autopilot upgrade. Keep the old checkout and its private state intact. Use a separate source directory, launcher prefix and state root for the candidate. To return to the old version, use its original launcher and state. Do not let an older CLI open a newer database. See [launcher removal](autopilot/install.md#remove-or-roll-back) and [managed Core rollback](compatibility.md#managed-installation).
@@ -32,7 +32,7 @@ A Core version string of `Dot Sandbox 0.4.0` does **not** identify this candidat
 2. In a clean, disposable source copy containing this guide, run the focused static check below using Python 3.11+. It parses manifests, example paths and local links without importing the application or running commands from the guides.
 
    ```sh
-   python3 -I -B -S tests/test_g4_6_delivery.py -v
+   python3 -I -B -S tests/test_distribution_delivery.py -v
    ```
 
 3. Check actual archives independently against the authorized revision, matching architecture, file list, hashes and signature where required. A static source check cannot validate an archive you have not received. Review any source archive separately: a full Git archive does not use the narrower Core ZIP allowlist.

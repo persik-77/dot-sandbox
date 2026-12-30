@@ -14,7 +14,7 @@ These are instructions for an owner-run check, not a live transcript. Use a priv
 
 Ultra: stock selectors have historically clamped Ultra to Max. For a named Dot preset such as `astra-6.2-ultra`, use no separate override. `provider hermes chat` adds `--reasoning none` when given an explicit preset and no explicit reasoning flag. Never reinterpret an incoming Max. Check the actual wire with Hermes 1.1.1 and the separately versioned current client; neither is certified here.
 
-Both APIs accept `reasoning_effort` and `reasoning.effort`. Matching explicit levels agree. With no concrete level, absent, null, `auto` or `default` can leave a named preset in control, or an explicitly marked title can use High. An ordinary base ID needs a concrete level. Auto routing requires an explicit `dot-auto` model without a concrete effort. Distinct markers in two fields, a marker mixed with an explicit level, empty effort or malformed object, an unsupported level or preset conflict fail with 400 before dispatch. Titles are independent of normal continuation. The 45000 UTF-16 limit is the final composer string, not a context window. No arbitrary descriptions or middle sections are dropped. See [wire details](../provider061/README.md#tool-catalogs-in-browser-mode).
+Both APIs accept `reasoning_effort` and `reasoning.effort`. Matching explicit levels agree. With no concrete level, absent, null, `auto` or `default` can leave a named preset in control, or an explicitly marked title can use High. An ordinary base ID needs a concrete level. Auto routing requires an explicit `dot-auto` model without a concrete effort. Distinct markers in two fields, a marker mixed with an explicit level, empty effort or malformed object, an unsupported level or preset conflict fail with 400 before dispatch. Titles are independent of normal continuation. The 45000 UTF-16 limit is the final composer string, not a context window. No arbitrary descriptions or middle sections are dropped. See [wire details](../provider/README.md#tool-catalogs-in-browser-mode).
 
 `provider models` without a listener describes syntax only. A host embedding `server.app` or `manage.start` can provide a trusted local `capability_source`; no HTTP registration, client claim, browser selection or model self-report is accepted. `discover` must independently authenticate a fresh challenge-bound helper-runtime record (paired parent, profile/runtime generation, mode, exact previous helper or null, timestamp at most 60 seconds old, allowed pairs). The adapter must change generation on profile or runtime changes. Discovery intersects `capabilities.POLICY`; no positive cache. Recheck before dispatch. Without an adapter only compatibility syntax remains, marked UNVERIFIED. `gpt-6.3-astra` with `persistent` effort is distinct from the separate candidate `gpt-6.3-astra-persistent` with an ordinary effort. Neither identifier is vendor availability evidence. Auto will not substitute either for a refused request.
 
@@ -39,20 +39,20 @@ export DOT_HOME="${DOT_HOME:?set a private absolute provider directory}" DOT_POR
 hermes chat --help
 ```
 
-For **isolated** generated profiles, run `./dot-sandbox provider setup` while stopped. It refreshes generated Hermes/OpenCode files, not user profiles. Keep personal edits elsewhere. Start `./dot-sandbox provider serve`, sign in and pair as in the [Provider guide](../provider061/README.md). In a second terminal with the same environment, run `./dot-sandbox provider doctor`. Require a ready, authorized and idle transport without pending verification. Managed `provider up` initializes these files on first installation only; it also sends its own live challenge.
+For **isolated** generated profiles, run `./dot-sandbox provider setup` while stopped. It refreshes generated Hermes/OpenCode files, not user profiles. Keep personal edits elsewhere. Start `./dot-sandbox provider serve`, sign in and pair as in the [Provider guide](../provider/README.md). In a second terminal with the same environment, run `./dot-sandbox provider doctor`. Require a ready, authorized and idle transport without pending verification. Managed `provider up` initializes these files on first installation only; it also sends its own live challenge.
 
-For an existing managed profile use `./dot-sandbox provider disconnect --hermes` then `./dot-sandbox provider connect --hermes` with the server ready, selecting only the intended profile and confirming the fresh challenge. A new connection adds Thinking only if there are eligible levels. Collisions and changed managed entries are refused. For this path replace `./dot-sandbox provider hermes` below with `python3.11 -IB examples/clients071/with_key.py hermes` using that profile's environment. A unique conversation ID enables stored continuation; stateless tools start fresh with a single-use signed batch.
+For an existing managed profile use `./dot-sandbox provider disconnect --hermes` then `./dot-sandbox provider connect --hermes` with the server ready, selecting only the intended profile and confirming the fresh challenge. A new connection adds Thinking only if there are eligible levels. Collisions and changed managed entries are refused. For this path replace `./dot-sandbox provider hermes` below with `python3.11 -IB examples/clients/with_key.py hermes` using that profile's environment. A unique conversation ID enables stored continuation; stateless tools start fresh with a single-use signed batch.
 
 ### Direct stream control
 
-Each command makes **one live turn** on a verified local listener, with a different random challenge. Run only the checks you intend, one at a time. Stop on failure. The [stdlib probe](../examples/clients071/check_stream.py) requires a matching requested pair, exact text, one stop, `[DONE]` and a finished HTTP body. It does not attest execution or test Hermes.
+Each command makes **one live turn** on a verified local listener, with a different random challenge. Run only the checks you intend, one at a time. Stop on failure. The [stdlib probe](../examples/clients/check_stream.py) requires a matching requested pair, exact text, one stop, `[DONE]` and a finished HTTP body. It does not attest execution or test Hermes.
 
 ```sh
-python3.11 -IB examples/clients071/check_stream.py gpt-6.2-astra high
-python3.11 -IB examples/clients071/check_stream.py gpt-6.2-astra xhigh
-python3.11 -IB examples/clients071/check_stream.py gpt-6.2-astra max
-python3.11 -IB examples/clients071/check_stream.py gpt-6.2-astra ultra
-python3.11 -IB examples/clients071/check_stream.py astra-6.2-ultra
+python3.11 -IB examples/clients/check_stream.py gpt-6.2-astra high
+python3.11 -IB examples/clients/check_stream.py gpt-6.2-astra xhigh
+python3.11 -IB examples/clients/check_stream.py gpt-6.2-astra max
+python3.11 -IB examples/clients/check_stream.py gpt-6.2-astra ultra
+python3.11 -IB examples/clients/check_stream.py astra-6.2-ultra
 ```
 
 ### Stock Hermes
@@ -84,7 +84,7 @@ Require one matching `text` and `step_finish` with `reason: stop`. The wrapper f
 From the source root, with temporary fixtures in the checkout:
 
 ```sh
-TMPDIR="$PWD" python3.11 -IB -c 'import sys,unittest; sys.path.insert(0,"provider061"); unittest.main(module=None,argv=["test","test_wire071","test_clients18","test_portable072","test_oc072"])'
+TMPDIR="$PWD" python3.11 -IB -c 'import sys,unittest; sys.path.insert(0,"provider"); unittest.main(module=None,argv=["test","test_wire","test_client_adapters","test_portable","test_opencode"])'
 ```
 
 These tests exercise synthetic clients, an in-process recording HTTP boundary, the actual handler and provider ledger, plus simulated OpenCode subprocess output. They do not use a browser or SDK. Run the existing full provider tests separately in the provisioned environment before release.

@@ -8,7 +8,7 @@ Start in the root of a complete, independently reviewed checkout on Linux. Use a
 
 ## Record a local goal
 
-Use the candidate checkout with `install46.sh` and Python with SQLite support. You do not need a launcher installation, Docker, an account, a key or a network connection. The Core v0.4.0 tag alone is not sufficient.
+Use the candidate checkout with `install-autopilot.sh` and Python with SQLite support. You do not need a launcher installation, Docker, an account, a key or a network connection. The Core v0.4.0 tag alone is not sufficient.
 
 ```sh
 python3 --version &&

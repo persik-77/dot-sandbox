@@ -96,7 +96,7 @@ block = session.step_completion(
   The existing authenticated SSE path remains separate via `step_stream`.
 
 Offline regression from a merged source checkout:
-`python3 -B -S -m unittest -v tests.test_y9_5_hermes`. These tests use no
+`python3 -B -S -m unittest -v tests.test_handoff_hermes`. These tests use no
 network, real tool, profile or live provider and do not certify a Hermes runtime.
 
 ## Install or enable only for a separately approved test

@@ -7,12 +7,12 @@ For Apple Silicon Macs, use the [full source archive](https://github.com/persik-
 From the checkout directory:
 
 ```sh
-sh ./install074.sh
+sh ./install-macos.sh
 ./dot-sandbox --version
 ./dot-sandbox provider doctor
 ```
 
-`install074.sh` creates a project-local virtual environment and installs the pinned Provider requirements plus PyYAML. It selects Python 3.11 through 3.14, because those pinned packages publish matching wheels. A newer default `python3` is skipped when it cannot install those wheels. The script does not use sudo, does not install Docker, and does not register a LaunchAgent.
+`install-macos.sh` creates a project-local virtual environment and installs the pinned Provider requirements plus PyYAML. It selects Python 3.11 through 3.14, because those pinned packages publish matching wheels. A newer default `python3` is skipped when it cannot install those wheels. The script does not use sudo, does not install Docker, and does not register a LaunchAgent.
 
 ## Provider
 

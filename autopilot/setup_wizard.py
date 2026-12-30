@@ -173,7 +173,7 @@ def validated(config, path, state, tree, changes=None) -> dict:
 def preflight(mode, plan, tree):
     job_container.inspect_image(plan['image'])
     if mode == 'provider':
-        from provider061 import setup071 as provider
+        from provider import setup as provider
         provider.focus()
         provider.health(*provider.settings())
     # Verify binary availability without executing any project program.
@@ -186,7 +186,7 @@ def preflight(mode, plan, tree):
 
 
 def proposal(config, tree):
-    from provider061 import setup071 as provider
+    from provider import setup as provider
     plan = config['plan']
     data = dict(goal=config['goal'], files={p: b.decode() for p, b, _ in tree},
                 editable=plan['editable'], create=plan['create'])

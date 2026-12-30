@@ -59,7 +59,7 @@ class Pin:
     profile: str
     page: str       # trusted stable tab identity, not its title
     document: str   # non-recycled document/loader generation, not URL alone
-    url_sha256: str # raw UTF-8 URL bytes, as in provider061.Desktop.url_hash
+    url_sha256: str # raw UTF-8 URL bytes, as in provider.Desktop.url_hash
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -139,7 +139,7 @@ class Page(Protocol):
 
 
 class BrowserDriver(Protocol):
-    """Structural subset of the existing provider061.transport.Browser, post-attach."""
+    """Structural subset of the existing provider.transport.Browser, post-attach."""
     attach_path: object
     lease: Lease
     peer: Peer
@@ -156,7 +156,7 @@ class BrowserTurn(Protocol):
 
 
 class AttachedBrowser:
-    """Reuse an explicit provider061 Browser attach; never start/repair it here."""
+    """Reuse an explicit provider Browser attach; never start/repair it here."""
     def __init__(self, driver: BrowserDriver, *, exact_driver_type: type,
                  expected_path: object, pin: Pin, witness: Callable[[BrowserDriver], Pin],
                  single_turn: BrowserTurn):

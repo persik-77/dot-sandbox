@@ -8,7 +8,7 @@ Choose one path. Start with the [requirements](../README.md#requirements) for yo
 
 ## Linux menu
 
-After [downloading the full source](../README.md#quick-install), run `sh ./bootstrap071.sh` in the project directory. The digits are part of the filename, not the version you are installing. Option 5 checks requirements. Options 1–4 install signed release files. Verify the publisher fingerprint independently. Do not pipe downloaded scripts into a root shell.
+After [downloading the full source](../README.md#quick-install), run `sh ./bootstrap.sh` in the project directory. Option 5 checks requirements. Options 1–4 install signed release files. Verify the publisher fingerprint independently. Do not pipe downloaded scripts into a root shell.
 
 ## Queue a project
 

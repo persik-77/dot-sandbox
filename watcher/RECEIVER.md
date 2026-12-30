@@ -8,7 +8,7 @@ keep the system paused.
 
 ## Before issuing the first task
 
-- Follow the requirements in [INSTALL.md](INSTALL.md) and the [R3 plan](PLAN.integrate46r3.md).
+- Follow the requirements in [INSTALL.md](INSTALL.md) and the [R3 plan](PLAN.integration.md).
   The operator verifies the exact plan, journal and v3 queue with `routes` and separate
   `approvals` for `syntax-utf8-v1`. If `next_id = null`, nothing is issued after PASS.
 - `ReceiverHost(config_path, db_path, transport)` takes **two files**:
@@ -202,9 +202,9 @@ python3 -E -S -B -m unittest discover -s watcher/tests -p 'test_receiver*.py' -v
 ```
 
 Expect 48 receiver tests: 22 existing and 26 new. To measure latency
-separately: `python3 -E -S -B -m watcher.tests.test_receiver_r5_e2e -v`.
+separately: `python3 -E -S -B -m watcher.tests.test_receiver_delivery_e2e -v`.
 
-`test_receiver_r5_e2e.py` uses the real `runner.run`, controller,
+`test_receiver_delivery_e2e.py` uses the real `runner.run`, controller,
 journal and two SQLite databases. Byte verification and transport are mocked.
 The synchronous `send` delay is 5.2 s on the monotonic clock.
 Objects are recreated between phases, but the journal and both databases persist.

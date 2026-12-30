@@ -1,0 +1,40 @@
+name: Guided installer QA
+on:
+  push:
+    branches: ['qa/installer-0111-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s tests -p test_launch.py
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:DOT_WIN_ROOT = Join-Path $env:RUNNER_TEMP 'Clean Dot'
+          cmd /c 'Install.cmd < NUL' | Out-Host
+          if ($LASTEXITCODE -eq 0 -or (Test-Path $env:DOT_WIN_ROOT)) { throw 'Unsafe cancellation' }
+          powershell -NoProfile -File windows/Install-DotSandbox.ps1 -PreflightOnly
+      - if: runner.os == 'macOS'
+        run: |
+          ./Install.command --plan Darwin full
+          sh install-macos.sh
+          sh install-macos.sh
+          ./dot-sandbox --version
+      - if: runner.os == 'Linux'
+        run: |
+          printf '2\ny\ny\ny\n' | ./Install.command
+          printf '2\ny\ny\n' | ./Install.command

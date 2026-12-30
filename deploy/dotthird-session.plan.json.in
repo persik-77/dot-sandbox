@@ -1,5 +1,5 @@
 {
-  "kind": "dotthird-pilot15h-review-only-v1",
+  "kind": "dotthird-pilot-review-only-v1",
   "activation": false,
   "autostart": false,
   "restart": "never",
@@ -73,10 +73,10 @@
     ]
   ],
   "required_external_guards": {
-    "project": "AP100/pilot15h",
+    "project": "AP100/pilot",
     "plugin": "Dot Sandbox 3",
     "run_gate": "@CONTROL@/RUN.state",
-    "persistent_once_latch": "@LOCK_DIR@/pilot15h.once",
+    "persistent_once_latch": "@LOCK_DIR@/pilot.once",
     "shared_lane_lock": "@LOCK_DIR@/dot3.lock",
     "independent_approval_required": true,
     "automatic_recovery": false

@@ -36,7 +36,7 @@ def core_files():
     # and task handlers live in connect_guide and integrations, not sidecars.
     required = set(RECIPE_FILES) | {'dot','dot-sandbox','run.sh','remote/connect.py','examples/demo/sums.py',
                              'examples/demo/test_sums.py','examples/demo/README.md'}
-    required.update(n+'.py' for n in ('build_env checkpoints cli040 compare connect_guide core dashboard '
+    required.update(n+'.py' for n in ('build_env checkpoints cli compare connect_guide core dashboard '
         'dot environments handoff init_wizard integrations intelligence lifecycle policy projects results '
         'review sessions setup_cli smoke storage updater verify wire_meter').split())
     return required
@@ -47,6 +47,8 @@ def validate_tree(dest):
         raise ValueError('Unsafe installation path')
     hashes={}
     for n in sorted(core_files()):
+        if n=='cli.py' and not os.path.lexists(dest/n):
+            n='cli040.py'  # Older installed Core layout and signed update archives.
         path=dest/n
         if not path.is_file() or path.resolve()!=path:
             raise ValueError('Incomplete installation: '+n)
@@ -136,6 +138,9 @@ def extract(data,dest):
         # Core module. The packer ships install.sh; older source-based archives
         # can contain release_pack.py instead. Neither is imported by the CLI.
         allowed = core_files() | {"install.sh", "release_pack.py"}
+        if 'cli040.py' in archive.namelist():
+            allowed.remove('cli.py')
+            allowed.add('cli040.py')
         directories = {p for name in allowed for p in PurePosixPath(name).parents}
         seen = set()
         files = []

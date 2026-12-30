@@ -14,9 +14,9 @@ import unittest
 from unittest.mock import patch
 
 from autopilot import job_container, project_runner, release
-from autopilot.verify46 import _patch
-from native_mcp074.trusted import Broker
-from native_mcp074.workspace import Public
+from autopilot.verification import _patch
+from native_mcp.trusted import Broker
+from native_mcp.workspace import Public
 from sandbox_next.test_project_grant import EDITABLE, FILES, IMAGE, ROOT, SELECTED, Trusted as Base
 
 NODE = os.getenv('DOT_TEST_IMAGE')

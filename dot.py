@@ -542,7 +542,10 @@ def local_doctor(work, version, image=None):
 
 
 def main():
-    import cli040
+    if (FROM / 'cli.py').is_file():
+        import cli
+    else:  # Existing Core updater archive layout.
+        import cli040 as cli
     if len(sys.argv) == 1 and sys.stdin.isatty() and sys.stdout.isatty():
         import dashboard
         return dashboard.main([])
@@ -555,13 +558,13 @@ def main():
                 from sandbox_next.cli import main as next_main
                 return next_main(operation, argv)
             if operation == 'provider':
-                entry = FROM / 'provider061/setup071.py'
+                entry = FROM / 'provider/setup.py'
                 if not entry.is_file() or entry.resolve() != entry:
                     raise SetupError('Provider requires the full source archive')
                 if argv[:1] and argv[0] in ('setup','pair','serve','hermes','opencode','autopilot'):
                     return sp.call(['sh', str(FROM/'dot-sandbox'), 'provider', *argv])
                 return sp.call([sys.executable, '-IB', str(entry), *argv])
-            if operation == 'connect' and any((FROM/name).exists() for name in ('host_setup/wizard.py','bootstrap071.sh','provider061/manage.py')):
+            if operation == 'connect' and any((FROM/name).exists() for name in ('host_setup/wizard.py','bootstrap.sh','provider/manage.py')):
                 entry = FROM/'host_setup/wizard.py'
                 if not entry.is_file() or entry.resolve() != entry:
                     raise SetupError('Incomplete connect wizard; recover the full source archive')
@@ -600,9 +603,9 @@ def main():
                         print('dot-sandbox: ' + message, file=sys.stderr)
                     return 5
                 return autopilot_main(argv)
-            if operation in cli040.NEW or (
-                    operation == 'doctor' and len(argv) == 1 and cli040.named(argv[0])):
-                return cli040.dispatch(operation, argv)
+            if operation in cli.NEW or (
+                    operation == 'doctor' and len(argv) == 1 and cli.named(argv[0])):
+                return cli.dispatch(operation, argv)
             if operation in {'project', 'shell', 'start', 'review-fix'}:
                 import projects
                 return projects.parser(operation, argv)
@@ -624,9 +627,9 @@ def main():
     sub = parser.add_subparsers(dest='operation', required=True)
     parser.add_argument('--version', action='version', version='Dot Sandbox 0.14.1')
     sub.add_parser('autopilot', help='manage local Autopilot tasks')
-    if (FROM/'provider061/manage.py').is_file():
+    if (FROM/'provider/manage.py').is_file():
         sub.add_parser('provider', help='set up and manage the local Dot API')
-    for command, help_text in cli040.HELP.items():
+    for command, help_text in cli.HELP.items():
         sub.add_parser(command, help=help_text)
     prep = sub.add_parser('prepare', help='prepare an isolated task')
     prep.add_argument('repo', type=Path)

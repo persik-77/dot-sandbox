@@ -9,7 +9,7 @@ import time
 import core
 from autopilot import release
 from autopilot.job_container import MAX_BYTES, require
-from autopilot.verify46 import _patch
+from autopilot.verification import _patch
 
 _SCHEMA = ('CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, body BLOB NOT NULL, mode INTEGER NOT NULL)',
            '''CREATE TABLE IF NOT EXISTS points(id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL,

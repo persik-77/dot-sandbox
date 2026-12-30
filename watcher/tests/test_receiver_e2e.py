@@ -1,6 +1,6 @@
 """R3 runner -> coordinator -> ReceiverHost. No operator transport.
 
-Run in a disposable copy with the original watcher/test_r3_acceptance.py.
+Run in a disposable copy with the original watcher/test_acceptance_acceptance.py.
 Its fixture supplies private synthetic roots, grants and a byte-frame checker.
 All other watcher components, including both SQLite databases, are real.
 """
@@ -17,7 +17,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from watcher import controller, coordinator, test_r3_acceptance as r3
+from watcher import controller, coordinator, test_acceptance_acceptance as r3
 from watcher.receiver_host import Delivery, Lane, Readiness, RECEIVER_DDL, ReceiverHost
 
 

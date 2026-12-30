@@ -12,7 +12,7 @@ class TestDocs(unittest.TestCase):
         for path, text in [('docs/setup015.md', ''), ('docs/setup.md', 'cd dot-sandbox-v0.1.0'),
                            ('docs/setup.md', '# Dot Sandbox pre-release'),
                            ('docs/setup.md', '# Dot Provider candidate'),
-                           ('docs/setup.md', '[Mac](darwin074.md)'), ('CLAUDE.md', 'README.md')]:
+                           ('docs/setup.md', '[Mac](macos-notes.md)'), ('CLAUDE.md', 'README.md')]:
             with self.subTest(path=path, text=text), self.assertRaises(ValueError):
                 docs.current_guide(path, text, '1.0.0')
         docs.current_guide('docs/compatibility.md', 'cd dot-sandbox-v0.1.0', '1.0.0')

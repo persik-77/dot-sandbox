@@ -1,4 +1,4 @@
-# Watcher setup and acceptance: integrate46r3 plan, R5 receiver
+# Watcher setup and acceptance: integration plan, R5 receiver
 
 This package does not install a service, grant permissions or include
 a transport for a live chat. Both templates are **inactive**. An entry in
@@ -16,9 +16,9 @@ In a disposable **clean copy**, verify all files from a single release:
 
 - `watcher/controller.py`, `watcher/runner.py`, `watcher/coordinator/__init__.py`
   and `watcher/receiver_host.py`;
-- templates and schemas `plan.integrate46r3*.json`, `receiver_host*.json`,
-  [plan description](PLAN.integrate46r3.md), [receiver contract](RECEIVER.md);
-- `watcher/test_r3_acceptance.py`, `watcher/test_r3_failures.py` and the full
+- templates and schemas `plan.integration*.json`, `receiver_host*.json`,
+  [plan description](PLAN.integration.md), [receiver contract](RECEIVER.md);
+- `watcher/test_acceptance_acceptance.py`, `watcher/test_acceptance_failures.py` and the full
   `watcher/tests/` suite, including the earlier queue and receiver tests.
 
 Do not copy live data or entire submission directories. Do not mix versions.
@@ -30,7 +30,7 @@ functions. The old `RUNNER.md` does not describe this protocol.
 Run only from the parent of `watcher/` in the verified disposable copy:
 
 ```text
-python3 -E -S -B -m unittest -v watcher.test_r3_acceptance watcher.test_r3_failures
+python3 -E -S -B -m unittest -v watcher.test_acceptance_acceptance watcher.test_acceptance_failures
 python3 -E -S -B -m unittest discover -s watcher/tests -p 'test_*.py' -v
 ```
 
@@ -41,7 +41,7 @@ Some R3 Failures tests run an isolated syntax check
 on synthetic data. R5 tests cover timeout boundaries, reentrancy
 during a send, a busy chat, a draft, approval revocation, a crash, a late
 receipt and the absence of retries after a restart.
-`test_receiver_r5_e2e.py` includes a real 5.2-second pause inside a mock
+`test_receiver_delivery_e2e.py` includes a real 5.2-second pause inside a mock
 `send`. Passing this test does not prove that the external port works or the chat
 received the message. If isolation, locks or threads are unavailable, do not weaken
 the safeguards or consider acceptance complete.
@@ -56,11 +56,11 @@ regular files owned by the process owner with mode 0600 and no links. Submission
 write access to controls or history. SQLite tables do not isolate permissions.
 
 1. Without authorization, processing stays paused. The empty
-   `watcher/plan.integrate46r3.json` is not a working plan. Validate a private
-   copy against the [description](PLAN.integrate46r3.md),
-   the [schema](plan.integrate46r3.schema.json) and with `runner.load_plan`.
+   `watcher/plan.integration.json` is not a working plan. Validate a private
+   copy against the [description](PLAN.integration.md),
+   the [schema](plan.integration.schema.json) and with `runner.load_plan`.
    The `journal` and `coordinator` fields refer to directories.
-2. `run_id` must be exactly `integrate46r3`. `roots["1"]` is always `null`. No
+2. `run_id` must be exactly `integration`. `roots["1"]` is always `null`. No
    path to Lab is allowed. Roots 3, 4 and 9 are distinct physical paths **above** `AP100`.
    The root, journal and queue paths must not overlap. The destination lane does not
    grant access to the root of the same name.
@@ -128,7 +128,7 @@ irreversibly registered. Authorization is read from the private
 any other content or an access error means pause. Pausing does not cancel an action
 already in progress or reset timers.
 
-Only `AP100/integrate46r3/<slot>/out/` is read in each active root.
+Only `AP100/integration/<slot>/out/` is read in each active root.
 First comes `START.txt` with an ASCII number, then the exact `files/` set,
 the agreed `cards/` (if any), a nonempty `REPORT.md` and finally
 `DONE.txt` on success or `BLOCKED.txt` instead. Do not change the tree

@@ -151,7 +151,7 @@ class Verdict:
 class ExistingWorker(Protocol):
     def run_check(self, state: object, files: dict[str, str], check: Literal["unittest"],
                   cancelled: Callable[[], bool], /) -> object:
-        """Pinned native_mcp074.commands.run_check, injected from the host, no fallback."""
+        """Pinned native_mcp.commands.run_check, injected from the host, no fallback."""
         ...
 
 

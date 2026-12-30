@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $cli = Join-Path $here 'windows\cli.py'
-if ($args.Count -gt 0 -and $args[0] -eq 'quickstart') { $cli = Join-Path $here 'ds011\quickstart.py' }
+if ($args.Count -gt 0 -and $args[0] -eq 'quickstart') { $cli = Join-Path $here 'sandbox\quickstart.py' }
 $python = $null
 foreach ($name in @('python', 'python3')) {
     $cmd = Get-Command $name -ErrorAction SilentlyContinue

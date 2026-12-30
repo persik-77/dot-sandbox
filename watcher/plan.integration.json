@@ -1,0 +1,12 @@
+{
+  "run_id": "integration",
+  "roots": {
+    "1": null,
+    "3": null,
+    "4": null,
+    "9": null
+  },
+  "journal": null,
+  "coordinator": null,
+  "tasks": []
+}

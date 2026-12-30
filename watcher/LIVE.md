@@ -6,7 +6,7 @@ is supplied, discovered or launched. Examples with `null`
 are intentionally unusable. Do not substitute a test stub,
 OCR based on a matching title or executables from REF for the driver.
 
-The pilot watches only `<root>/AP100/integrate46r3/{1,2}/out`. **Here 1 and 2 are
+The pilot watches only `<root>/AP100/integration/{1,2}/out`. **Here 1 and 2 are
 slots, not Dot numbers.** Only physical root and lane 3 are allowed. Lab, Dots 1,
 2 and all other lanes are excluded. Neither the old `watcher.runner` CLI nor
 the three-root R3 plan is suitable for this pilot.
@@ -23,15 +23,15 @@ to start an isolated child process. No network dependencies are required.
 
 ```text
 python3 -E -S -B -m watcher.launch --check
-python3 -E -S -B -m unittest -v watcher.test_r3_acceptance watcher.test_r3_failures
+python3 -E -S -B -m unittest -v watcher.test_acceptance_acceptance watcher.test_acceptance_failures
 python3 -E -S -B -m unittest discover -s watcher/tests -p 'test_*.py' -v
-python3 -E -S -B -m unittest -v tests.test_transport15 tests.test_live15
+python3 -E -S -B -m unittest -v tests.test_transport_driver tests.test_live
 ```
 
 `CHECKED / IMPORTS_ONLY` means only that the components imported successfully. There must be
 27 + 61 = 88 existing tests; run the new ones (12 + 7) **separately**. All must pass
 without failures or skips. A mock driver does not prove X11 works, and
-`test_live15` also mocks byte verification. Do not weaken isolation on error.
+`test_live` also mocks byte verification. Do not weaken isolation on error.
 
 ## 2. Operator preparation
 
@@ -66,13 +66,13 @@ private values or draft text in reports, the service template or logs.
    characters without spaces. It is not a password. In v2, `lanes` has one entry: `dot: "3"`,
    exact `window` and `chat_title` values, `plugin: "Dot Sandbox 3"`. The sole
    `mapping` entry contains the `task_hash`, `author` and `next_id` of the **first**
-   task, `dot: "3"`, `folder: "AP100/integrate46r3/2"`, a public `title`
+   task, `dot: "3"`, `folder: "AP100/integration/2"`, a public `title`
    and `expires` no later than either task deadline or the applicable approval expiry.
    Only the receiver builds the message from approved fields. English translation of the fixed Russian wire format:
 
    ```text
    Task test-2: Test task 2
-   Folder: AP100/integrate46r3/2
+   Folder: AP100/integration/2
    ```
 
 5. Three windows: `ready_timeout_ms`, `send_timeout_ms`, `confirm_timeout_ms`.

@@ -155,7 +155,7 @@ def load_connector():
     # Use a private import so this per-call adapter never changes the normal
     # connect / prepared-task routes. Keep all lifecycle, credential, lock,
     # health and cleanup handling in remote/connect.py.
-    spec = importlib.util.spec_from_file_location('setup071_connect', ROOT/'remote/connect.py')
+    spec = importlib.util.spec_from_file_location('setup_connect', ROOT/'remote/connect.py')
     if spec is None or spec.loader is None:
         raise Problem('Missing official connector.')
     connector = importlib.util.module_from_spec(spec)
@@ -272,7 +272,7 @@ def dispatch(argv):
         parser.add_argument('--task', type=Path, help='review selected source from a protected prepared task')
         return connect(parser.parse_args(argv[1:]))
     if argv == ['autopilot', 'setup']:
-        local_package('provider061')
+        local_package('provider')
         from autopilot.setup_wizard import setup
         return setup()
     raise Problem('Use connect [--session NAME] [--image IMAGE] [--reconfigure] or autopilot setup.')

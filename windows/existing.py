@@ -13,16 +13,16 @@ def load_capture(fixture_dir=None):
         return CAPTURE
     candidates = []
     if fixture_dir:
-        candidates.append(Path(fixture_dir) / "existing073.py")
+        candidates.append(Path(fixture_dir) / "existing_browser.py")
     here = Path(__file__).resolve().parent
-    candidates.append(here / "fixtures" / "existing073.py")
+    candidates.append(here / "fixtures" / "existing_browser.py")
     for path in candidates:
         if path.is_file():
             ns = {}
             exec(path.read_text(encoding="utf-8"), ns)
             CAPTURE = ns["CAPTURE"]
             return CAPTURE
-    raise FileNotFoundError("existing073.py fixture missing")
+    raise FileNotFoundError("existing_browser.py fixture missing")
 
 
 async def capture(page, fixture_dir=None):

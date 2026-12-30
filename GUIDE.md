@@ -182,7 +182,7 @@ Dot Provider sends requests from a local Chat Completions endpoint to a signed-i
 ./dot-sandbox provider up
 ```
 
-**On a Linux VPS?** [Phone login](provider061/README.md) uses noVNC and a temporary Cloudflare link. Install cloudflared first, or use `./dot-sandbox provider login --ssh` for private forwarding.
+**On a Linux VPS?** [Phone login](provider/README.md) uses noVNC and a temporary Cloudflare link. Install cloudflared first, or use `./dot-sandbox provider login --ssh` for private forwarding.
 
 Sign in yourself in the dedicated Chrome window. Open one fresh Dot tab with the standard English welcome, no draft or attachment. Keep Chrome running. Choose a detected client or skip. The wizard prints the local endpoint, profiles and a private key. Do not share that key.
 
@@ -217,7 +217,7 @@ Run `./dot-sandbox provider doctor` to check the local server. **A model list is
 
 These are individual Linux tests, not averages or speed guarantees. The parent Dot described the image to the helper. Hermes returned the expected text. Each tested reply arrived as one content event. SSE forwards real updates when available; it does not split a finished answer to simulate streaming.
 
-For separate `model` and `reasoning_effort` fields, see the [request example and limits](provider061/README.md#contract-and-limits). The experimental browser transport accepts multiple PNG, JPEG or WebP images. PDF, Office, tables, code and text are extracted locally; a scan also needs OCR and a confirmed image upload. **Desktop and accessibility are text-only.** This is not a full OpenAI API implementation.
+For separate `model` and `reasoning_effort` fields, see the [request example and limits](provider/README.md#contract-and-limits). The experimental browser transport accepts multiple PNG, JPEG or WebP images. PDF, Office, tables, code and text are extracted locally; a scan also needs OCR and a confirmed image upload. **Desktop and accessibility are text-only.** This is not a full OpenAI API implementation.
 
 </details>
 
@@ -289,7 +289,7 @@ Reconnecting reuses the namespace and checks a fresh receipt. `./dot-sandbox pro
 <details>
 <summary>Steps: Stop or remove</summary>
 
-For a managed instance run `./dot-sandbox provider stop`; for a foreground server use Ctrl+C. `./dot-sandbox provider remove` moves the private state directory aside for recovery. It does not erase stored history. Keep that directory private. See [Provider details](provider061/README.md) for storage, limits and transport options. The [older workspace adapter](experimental/workspace/README.md) is separate; its ports, keys and snapshots are not interchangeable with this provider.
+For a managed instance run `./dot-sandbox provider stop`; for a foreground server use Ctrl+C. `./dot-sandbox provider remove` moves the private state directory aside for recovery. It does not erase stored history. Keep that directory private. See [Provider details](provider/README.md) for storage, limits and transport options. The [older workspace adapter](experimental/workspace/README.md) is separate; its ports, keys and snapshots are not interchangeable with this provider.
 
 </details>
 
@@ -431,7 +431,7 @@ Use [the runnable offline example](docs/autopilot/projects.md) to queue a Git pr
 
 ### Experimental single-file repair
 
-Version 0.14.1 includes a separate [Docker repair command](provider061/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
+Version 0.14.1 includes a separate [Docker repair command](provider/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
 
 ### Try a local task
 
