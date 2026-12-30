@@ -77,6 +77,12 @@ _STATE = """({root, edit, url, scope, card, names, picker, control, types, lease
             if (!root.matches('[data-composer-body]') || c.querySelector(errors)) return 'wrong';
             if (c.querySelector(busy+', [role=status]') || (proof && !proof.seen(c))) return 'waiting';
             const img=c.querySelector('img'), buttons=c.querySelectorAll('button');
+            if (/^context-[a-f0-9]{12}[.]txt$/.test(names[i])) {
+                const remove = [...buttons].filter(b=>b.ariaLabel==='Remove '+names[i]);
+                if (remove.length!==1 || !visible(remove[0]) || remove[0].disabled ||
+                    !c.innerText.includes(names[i])) return 'wrong';
+                continue;
+            }
             if (!img || !img.complete || !img.naturalWidth || !visible(img)) return 'waiting';
             if (c.querySelectorAll('img').length!==1 || buttons.length!==2 ||
                 !buttons[0].contains(img) || img.alt!==names[i] || buttons[0].ariaLabel!==names[i] ||

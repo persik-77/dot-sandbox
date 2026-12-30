@@ -349,7 +349,7 @@ def continuation(b,parts,prev,memory_meta=None):
             if digest(candidate)==prev[2]:return candidate,True
     return settings,resume
 
-def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True,hits=None):
+def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True,hits=None,documents=None):
     msgs,tools,fmt,model,level=parts
     settings,resume=checked or continuation(b,parts,prev)
     if resume:level=settings[5]
@@ -389,7 +389,20 @@ def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True,hits=None
     # Separate the delimiter in the request from the response.
     prefix=prefix.replace('B'+tag+'|', 'B'+tag+'[pipe]').replace('|E'+tag,'[pipe]E'+tag)+'Replace both [pipe] with literal |. '
     if report is not None:report['resumed']=bool(resume)
-    return browser_prompt(prefix,data,report,exact_echo=exact_echo,hits=hits),digest(settings),prev[3] if resume else None
+    try:
+        wire=browser_prompt(prefix,data,report,exact_echo=exact_echo,hits=hits)
+    except inputs.InputError as exc:
+        if exc.code not in ('browser_schema_too_large','browser_prompt_too_large'):
+            raise
+        if documents is None:
+            raise
+        if any(inputs.image_in_text(m.get('content') or '') for m in msgs if isinstance(m.get('content'),str)):
+            raise
+        from context141 import pack
+        wire,doc=pack(prefix,data,tag,api071.BROWSER_LIMIT_UTF16,browser_units)
+        documents.append(doc)
+        if report is not None:report.update(browser_units=browser_units(wire),context_document=True)
+    return wire,digest(settings),prev[3] if resume else None
 
 def unique_fields(pairs):
     result=dict(pairs)
@@ -830,6 +843,14 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             capable=media_capable(media_route,driver)
             data.append(dict(id=api071.AUTO_MODEL,name=api071.AUTO_LABEL,object='model',created=0,owned_by='dot',
                              dot=dict(dot,image_transport=bool(capable),requires_child_receipt=True,direct='greetings-and-bounded-numeric',confirmed_model=None)))
+        if thinking and isinstance(driver,Browser) and os.environ.get('DOT_HERMES_DOCUMENT')=='1':
+            if 'astra-6.2-ultra' in caps.presets(available):
+                data.append(dict(id='astra-6.2-ultra',object='model',created=0,owned_by='dot',
+                                 dot=dict(dot,base_model='gpt-6.2-astra',reasoning_efforts=['ultra'])))
+            for entry in data:
+                # Conservative client planning budget, not the native helper window.
+                entry.update(context_length=32768)
+                entry['dot'].update(document_bytes=524288,context_kind='client_budget')
         return web.json_response(dict(object='list',data=data,discovery=status,
                                       accepted_pairs=caps.thinking(available) if thinking else available),
                                  headers={'Cache-Control':'no-store'})
@@ -912,6 +933,10 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     b=strict_json((await r.read()).decode('utf-8'))
                 else:b=await r.json(loads=strict_json)
                 original=b
+                if hermes and isinstance(b,dict) and b.get('model')==api071.AUTO_MODEL:
+                    requested=auto073.requested_effort(b)
+                    if requested in ('none','medium','low','high','xhigh','max','ultra','minimal'):
+                        b=b.copy();b.pop('reasoning',None);b.pop('reasoning_effort',None)
                 # Hermes 1.1 transmits 'none' when a named model controls effort.
                 # Preserve the original body for the idempotency ledger.
                 if (hermes and isinstance(b,dict) and b.get('reasoning_effort')=='none'
@@ -938,7 +963,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 policy=r.headers.get('X-Dot-Reasoning-Policy','strict')
                 check(policy in ('strict','preset'),'unknown reasoning policy')
                 override=False
-                if policy=='preset':
+                if policy=='preset' or (hermes and not title and b.get('model')=='astra-6.2-ultra' and os.environ.get('DOT_HERMES_DOCUMENT')=='1'):
                     fixed=api071.PRESETS.get(b.get('model'))
                     check(fixed is not None and not title,'preset policy requires a named model preset')
                     requested=auto073.requested_effort(b)
@@ -1225,9 +1250,17 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                         except (OSError,ValueError,sqlite3.Error):
                             return err('local context unavailable',503)
                     with perf.stage('history'):
+                        docs=[] if (hermes and not images and not info and not media and not memory_meta
+                                    and isinstance(driver,Browser) and os.environ.get('DOT_HERMES_DOCUMENT')=='1') else None
                         q,config,expected=prompt(b,(rendered,tools,fmt,model,level),tag,prev,meta['dot'],(settings,resume),
-                                                 exact_echo=bool(getattr(driver,'existing_pin',None)),hits=hits)
-                except inputs.InputError as ex:return err(ex)
+                                                 exact_echo=bool(getattr(driver,'existing_pin',None)),hits=hits,documents=docs)
+                        if docs:images=docs[0]
+                except inputs.InputError as ex:
+                    if (hermes and ex.status==413 and ex.code in ('browser_schema_too_large','browser_prompt_too_large')
+                            and len([m for m in msgs if m['role'] not in ('system','developer')])<=1):
+                        return err(inputs.InputError('First turn cannot fit. Reduce optional tools or enable Hermes document mode.',
+                                                     422,'first_turn_capacity',ex.param))
+                    return err(ex)
                 except ValueError:return err('invalid request during preparation')
                 if event.is_set() or not r.transport or r.transport.is_closing():return err(inputs.InputError('cancelled before send',503,'not_submitted',None))
                 if not target_ok() or capability_source is not None and epoch!=admit_model(remote,expected,model,level,routed):

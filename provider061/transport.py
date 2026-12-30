@@ -732,7 +732,11 @@ class Browser:
                 try:
                     from vision070 import attach
                     with perf.stage('upload',self), pinned(lease):
-                        await asyncio.wait_for(attach(page,images),30)
+                        from context141 import Document
+                        if type(images) is Document:
+                            await asyncio.wait_for(images.upload(page),30)
+                        else:
+                            await asyncio.wait_for(attach(page,images),30)
                 except PickerRefused:
                     # A lost acknowledgement, changed draft, file handoff or
                     # send fence is never permission to clean up or retry.
@@ -775,7 +779,11 @@ class Browser:
         if images:
             import vision070
             validate=getattr(vision070,'validate_images',None)
-            if validate:
+            from context141 import Document
+            if type(images) is Document:
+                images.validate()
+                names=[images.name]
+            elif validate:
                 validate(images)
                 names=[p['name'] for p in images]
         if timing:timing.values['send_guard']=perf.ms(start,time.monotonic())
