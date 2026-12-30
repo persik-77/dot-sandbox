@@ -28,8 +28,9 @@ def user_text(text):
     value=text.strip()
     prefix,sep,fish=value.partition('<tinyfish-routing-context version="1">')
     if sep:
-        if not prefix.rstrip(' \t').endswith('\n'):return value
-        if hashlib.sha256((sep+fish).encode()).hexdigest()!='973b9f7207b3f77a2a2839d5637eae36b2c0180c55e4e3dbc53de4e4c9c1d855':return value
+        if not prefix.endswith('\n\n') or len(value)<984:return value
+        if hashlib.sha256(value[-984:].encode()).hexdigest()!='973b9f7207b3f77a2a2839d5637eae36b2c0180c55e4e3dbc53de4e4c9c1d855':return value
+        if len(sep)+len(fish)!=982:return value
         value=prefix.rstrip()
     head,sep,tail=value.partition('<memory-context>')
     if not sep:return value

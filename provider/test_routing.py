@@ -9,6 +9,15 @@ class Routes(unittest.TestCase):
                 self.assertNotIn(speed.intent(q+'\n'+tail),('greeting','bounded'))
         self.assertEqual(speed.intent('\n'*50000+'ку'),'agent')
 
+    def test_static_suffix_includes_separator(self):
+        import hashlib
+        from unittest.mock import patch
+        suffix='\n\n<tinyfish-routing-context version="1">'.ljust(984,'x')
+        with patch.object(hashlib,'sha256') as sha:
+            speed.intent('ку'+suffix)
+            sha.assert_called_once_with(suffix.encode())
+        self.assertEqual(speed.intent('ку'+suffix+'run'),'agent')
+
     def test_examples(self):
         greetings=['Йо','ку','КУУ','хай','Привееет','здарова','Привет','салют','Добрый день','Hello','hey','hi','йоу','здравствуй','прив','дарова']
         cases={word+suffix:'greeting' for word in greetings for suffix in ('','!',' 👋','!!',' :)')}

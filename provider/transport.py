@@ -906,15 +906,17 @@ class Browser:
             require(not cancel.is_set(),'cancelled locally')
             require(self.page is page and self.peer is peer and self.matches(),'wrong tab')
             try:
-                changed=await asyncio.wait_for(self.wait_change(tag,last,deadline-time.monotonic()),3)
+                remaining=max(0,deadline-time.monotonic())
+                changed=await asyncio.wait_for(self.wait_change(tag,last,remaining),min(3,remaining))
             except Exception:
                 if recoveries or self.page is not page or self.peer is not peer or not self.matches():raise
                 recoveries+=1
-                await self._close_reader()
-                await self.page.wait_for_load_state('domcontentloaded',timeout=2000)
-                if self.existing_pin:
-                    require(self.page is page and self.peer is peer and self.matches(),'changed tab')
-                    await self._open_reader(tag,True,prompt)
+                async with asyncio.timeout(max(0,deadline-time.monotonic())):
+                    await self._close_reader()
+                    await self.page.wait_for_load_state('domcontentloaded',timeout=2000)
+                    if self.existing_pin:
+                        require(self.page is page and self.peer is peer and self.matches(),'changed tab')
+                        await self._open_reader(tag,True,prompt)
                 continue  # reattach only the reader to the same tagged response
             self.observed_at=time.monotonic()
             require(changed is not None and self.page is page and self.peer is peer and self.matches(),'changed tab or ambiguous response')

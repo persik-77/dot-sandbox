@@ -16,6 +16,22 @@ from transport import Accessible, Browser, Desktop, TransportError
 
 
 class Recovery(unittest.IsolatedAsyncioTestCase):
+    async def test_stalled_rearm_respects_route_timeout(self):
+        d=Browser();d.page=AsyncMock();d.peer=Mock();d.existing_pin='bound'
+        d.matches=lambda: True
+        d._submit=AsyncMock();d.submitted_at=1
+        d.wait_change=AsyncMock(side_effect=OSError())
+        d._close_reader=AsyncMock()
+        async def stalled(*args):await asyncio.sleep(2)
+        d._open_reader=AsyncMock(side_effect=stalled)
+        with patch('transport.route_limit',return_value=.1):
+            start=time.monotonic()
+            with self.assertRaises((TransportError,TimeoutError)):
+                await anext(d._respond('q','tag',asyncio.Event(),None))
+            self.assertLess(time.monotonic()-start,1)
+        d._submit.assert_awaited_once()
+        d._open_reader.assert_awaited_once()
+
     async def test_pinned_rearm_requires_live_boundary_and_echo(self):
         d=Browser();d.page=AsyncMock();d.existing_pin='bound';d.url='https://chatgpt.com/dots/fixture'
         d.boundary=AsyncMock();d.boundary.evaluate.return_value=0
