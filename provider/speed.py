@@ -16,13 +16,36 @@ def greeting(text):
     if sep and not tail.strip().startswith(('<memory-context>\n','<tinyfish-routing-context ')):return None
     if sep and not re.fullmatch(r'\s*(?:<memory-context>.*?</memory-context>\s*)?(?:<tinyfish-routing-context version="1">\s*TinyFish tool-routing guidance:.*?(?:unavailable|available) rather than silently dropping it\.(?:\s*</tinyfish-routing-context>)?)?' ,tail,re.S):
         return None
-    return line if line.lower().removesuffix('!') in auto_route._GREETINGS else None
+    if len(line)>60:return None
+    clean=re.sub(r'(?:[\s!.👋🙂😊🙌🏻🏼🏽🏾🏿️]|:\))+$','',line.casefold())
+    clean=re.sub(r'([аеёиоуыэюяaeiou])\1+',r'\1',clean)
+    if re.fullmatch(r'(?:(?:ну|и|всем|э[йи]) +)?(?:йо[у]?|ку(?:-?ку)?|прив(?:ет(?:ик|ствую)?)?|з?даро?в[ао]|салют|хай|здравствуй(?:те)?|добры[йе] (?:день|вечер)|доброе утро|hi|hey|hello|yo)(?:[, ]+(?:бро|братан|друг|всем|bro))?',clean):
+        return line
+    return None
+
+
+def user_text(text):
+    # Used only for routing. Never strip instructions from the forwarded payload.
+    if not isinstance(text,str):return ''
+    return re.split(r'\n\s*<(?:memory-context>|tinyfish-routing-context version="1">)',text,1)[0].strip()
+
+
+def intent(text):
+    if greeting(text):return 'greeting'
+    q=user_text(text)
+    if not q:return 'agent'
+    if q.lower() in auto_route._PUBLIC or auto_route.number(q) is not None:return 'bounded'
+    if (len(q)>450 or auto_route.classify(q) not in ('low','medium') or
+            re.search(r'(?i)https?://|[/\\@`]|\b(?:проверь|запусти|найди|открой|покажи|удали|отправь|погод\w*|сейчас|курс|файл\w*|сервер\w*|бот\w*|check|read|write|file|run|tool|search|open|send|current|today|logs?)\b',q)):
+        return 'agent'
+    return 'normal'
+
 
 
 def hello(body, headers):
     if (body.get('model')!='dot-auto' or body.get('tool_choice','auto')!='auto'
             or body.get('response_format',{'type':'text'})!={'type':'text'}
-            or any(k.lower().startswith('x-dot-') for k in headers)):
+            or any(k.lower().startswith('x-dot-') and k.lower()!='x-dot-binding' for k in headers)):
         return None
     msgs=body['messages']
     if len(msgs)!=2 or [m['role'] for m in msgs]!=['system','user']:
@@ -30,9 +53,27 @@ def hello(body, headers):
     if not all(set(m)=={'role','content'} and isinstance(m['content'],str) for m in msgs):
         return None
     pin=os.environ.get('DOT_HERMES_GREETING_PIN')
-    if not pin or hashlib.sha256(msgs[0]['content'].encode()).hexdigest()!=pin:
+    text=msgs[-1]['content']
+    if pin and hashlib.sha256(msgs[0]['content'].encode()).hexdigest()==pin:
+        return greeting(text)
+    return None
+
+
+def guarded(body,headers):
+    # The host explicitly opts into passing the entire policy to the parent.
+    # A conflict is a refusal, never a canned reply or a second dispatch.
+    if (os.getenv('DOT_HERMES_GUARDED')!='1' or body.get('model')!='dot-auto'
+            or body.get('tool_choice','auto')!='auto' or body.get('response_format',{'type':'text'})!={'type':'text'}
+            or any(k.lower().startswith('x-dot-') and k.lower()!='x-dot-binding' for k in headers)):
         return None
-    return greeting(msgs[-1]['content'])
+    msgs=body['messages']
+    if (len(msgs)!=2 or [m['role'] for m in msgs]!=['system','user'] or
+            not all(set(m)=={'role','content'} and isinstance(m['content'],str) for m in msgs)):
+        return None
+    text=msgs[-1]['content']
+    if intent(text)=='bounded':return user_text(text)
+    return greeting(text)
+
 
 
 def local_title(body):

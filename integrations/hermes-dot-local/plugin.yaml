@@ -1,0 +1,6 @@
+name: hermes-dot-local
+label: Dot Local session routing
+version: 0.14.3
+kind: standalone
+provides_middleware: [llm_request]
+description: Bind dedicated local Dot chats to opaque per-session IDs without sharing history.
