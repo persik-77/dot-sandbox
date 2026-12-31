@@ -1030,6 +1030,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     # Rank the task, not debug terms in retrieved memories.
                     level='low' if purpose in ('greeting','bounded') else auto_route.classify(speed.user_text(msgs[-1]['content']))
                     parts=(msgs,tools,fmt,model,level)
+                claim_route=(model,level)  # Stable even after a first submission consumes freshness.
                 fresh_direct=(fast and guarded and not title and type(driver) is Browser and driver.fresh
                               and not driver.existing_pin and speed.fresh_question(b,r.headers))
                 if hello or fresh_direct:
@@ -1125,7 +1126,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                     return err('parent description requires a bound Auto inline photo turn',422)
                 claim.append(description)
             if title:claim.append(provider_api.TITLE_TASK)
-            if routed:claim.extend((model,level))
+            if routed:claim.extend(claim_route if fresh_direct else (model,level))
             d=digest(claim)
             ident=r.headers.get('Idempotency-Key',secrets.token_hex(16));check(re.fullmatch('[a-zA-Z0-9._:-]{1,128}',ident),'invalid request id')
             check(not re.fullmatch('chatcmpl-[a-f0-9]{64}',ident),'reserved request id')
@@ -1224,7 +1225,9 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
         try:
             async with turn_slot(lock,r,event,unavailable) as acquired:
                 if acquired is None:
-                    return err(inputs.InputError('Previous response still draining; not sent',409,'turn_draining',None))
+                    response=err(inputs.InputError('Previous response still draining; not sent',409,'turn_draining',None))
+                    response.headers['X-Dot-Draining']='1'
+                    return response
                 replaceable.discard(k)
                 if not acquired or event.is_set() or not r.transport or r.transport.is_closing():
                     return err(inputs.InputError('cancelled before send',503,'not_submitted',None))

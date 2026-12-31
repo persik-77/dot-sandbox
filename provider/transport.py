@@ -901,6 +901,10 @@ class Browser:
                 if(!article||buttons.length!==1||buttons[0].closest('article')!==article)return false;
                 const el=buttons[0],r=el.getBoundingClientRect();
                 if(!r.width||!r.height||el.disabled||!el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))return false;
+                for(let a=el;a;a=a.parentElement){
+                    const css=getComputedStyle(a);
+                    if(css.visibility!=='visible'||Number(css.opacity)<=0||a.hidden||a.inert||a.getAttribute('aria-hidden')==='true')return false;
+                }
                 el.click();return true;
             }""",[self.url,prompt,last,'|E'+tag]),.5)
 

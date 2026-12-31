@@ -66,6 +66,27 @@ class Fast(base.Local):
         wire=self.driver.sent[0][0]
         for value in ('Do not greet','lookup','reasoning_effort=low'):self.assertIn(value,wire)
 
+    async def test_fresh_replay(self):
+        import server,hashlib,time
+        d=self.driver
+        d.fresh=True;d.existing_pin=None;d.bound_page=None
+        async def submit(prompt,tag,cancel,**kw):
+            d.sent.append(prompt);d.fresh=False;d.submitted_at=time.monotonic()
+            yield 'DIRECT:'+tag+'|Blue bridge'
+            d.terminal=True
+        d.turn=submit
+        async def ready(driver):
+            state=server.perf.stats(driver);state.ready=state.authorized=True
+        b=dict(model='dot-auto',messages=[dict(role='system',content='Translate only'),base.user('Переведи: синий мост')])
+        hdr={**self.h,'Idempotency-Key':'fresh-one'}
+        with patch.object(server,'Browser',type(d)),patch.object(server.perf,'refresh',ready),patch.dict(
+                os.environ,DOT_HERMES_GUARDED='1',DOT_FRESH_POLICY_SHA256=hashlib.sha256(b'Translate only').hexdigest()):
+            for _ in range(2):
+                r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=hdr)
+                self.assertEqual(r.status,200,await r.text())
+                self.assertEqual((await r.json())['choices'][0]['message']['content'],'Blue bridge')
+            self.assertEqual(len(d.sent),1)
+
     async def test_title(self):
         b=dict(model='dot-auto',messages=[base.user('Hello there')],task='title_generation')
         r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
@@ -134,6 +155,7 @@ class Fast(base.Local):
             blocked=await asyncio.wait_for(request('waiting'),1)
             self.assertEqual(blocked.status,409)
             self.assertIn('turn_draining',await blocked.text())
+            self.assertEqual(blocked.headers.get('X-Dot-Draining'),'1')
         finally:
             resume.set()
         self.assertEqual((await asyncio.wait_for(first,2)).status,409)

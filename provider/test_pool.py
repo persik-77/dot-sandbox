@@ -47,6 +47,19 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer,TestClient
 
 class Gateway(unittest.IsolatedAsyncioTestCase):
+    async def test_context_conflict_not_busy(self):
+        app=web.Application()
+        async def health(r):return web.json_response(dict(ready=True,authorized=True))
+        async def reply(r):return web.json_response(dict(error=dict(code='context_conflict')),status=409)
+        app.router.add_get('/health',health);app.router.add_post('/v1/chat/completions',reply)
+        server=TestServer(app);await server.start_server();self.addAsyncCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            nodes={'a':dict(port=server.port,key='a'*48)}
+            async with TestClient(TestServer(pool.app(Path(tmp),nodes,{'x':'x'*48}))) as client:
+                for name in ('one','two'):
+                    r=await client.post('/v1/chat/completions',headers={'Authorization':'Bearer '+'x'*48,'X-Dot-Binding':name},json={})
+                    self.assertEqual(r.status,409);await r.read()
+
     async def test_nodes(self):
         nodes={};seen=[]
         for n in ('a','b'):

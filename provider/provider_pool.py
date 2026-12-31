@@ -142,7 +142,7 @@ def app(root,nodes,clients,limit=8):
             headers.update(auth(n));headers['Content-Type']='application/json'
             async with session.post(url(n,r.path),data=raw,headers=headers,allow_redirects=False) as upstream:
                 if upstream.status>=300 and upstream.status<400:raise web.HTTPBadGateway()
-                if upstream.status==409:q.busy.add(n)
+                if upstream.status==409 and upstream.headers.get('X-Dot-Draining')=='1':q.busy.add(n)
                 response=web.StreamResponse(status=upstream.status,headers={'Content-Type':upstream.headers.get('Content-Type','application/json'),'Cache-Control':'no-store','X-Dot-Queue-Ms':str(round((admitted-start)*1000))})
                 await response.prepare(r)
                 async for block in upstream.content.iter_any():

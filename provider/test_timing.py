@@ -29,6 +29,19 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
             await d._stop_own(event,'tag','request','Btag|worker|more')
             d.boundary.evaluate.assert_awaited_once()
             self.assertFalse(event.is_set())
+            script=d.boundary.evaluate.call_args.args[0]
+            subprocess.run(['node','-e',"""
+const assert=require('node:assert/strict');
+const fn=require('node:vm').runInThisContext('('+require('node:fs').readFileSync(0,'utf8')+')');
+let clicks=0, opacity='0';const article={};
+const button={closest:()=>article,parentElement:article,getBoundingClientRect:()=>({width:4,height:4,x:0,y:0}),
+ contains:n=>n===button,getAttribute:()=>null,click:()=>clicks++};article.getAttribute=()=>null;
+global.document={hasFocus:()=>true,querySelectorAll:()=>[button],elementFromPoint:()=>button};
+global.location={href:'fixture'};global.getComputedStyle=x=>({visibility:'visible',opacity:x===article?opacity:'1'});
+const b={reply:()=>({innerText:'Btag|worker|in progress',closest:()=>article})};
+const args=['fixture','prompt','Btag|worker|in progress','|Etag'];
+assert.equal(fn(b,args),false);assert.equal(clicks,0);opacity='1';assert.equal(fn(b,args),true);assert.equal(clicks,1);
+"""],input=script,text=True,check=True,timeout=5)
 
     async def test_stalled_rearm_respects_route_timeout(self):
         d=Browser();d.page=AsyncMock();d.peer=Mock();d.existing_pin='bound'
