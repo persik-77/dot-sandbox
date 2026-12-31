@@ -885,6 +885,25 @@ class Browser:
                     prior,self._prior,self.boundary=self._prior,None,None
                     await prior.dispose()
 
+    async def _stop_own(self,cancel,tag,prompt,last):
+        # Never use a global stop button. A click is not proof of settlement.
+        if (not getattr(cancel,'dot_detached',False) or os.getenv('DOT_STOP_OWN_TURN')!='1'
+                or getattr(cancel,'stop_attempted',False) or not last or not last.startswith('B'+tag+'|')
+                or '|E'+tag in last or not self.existing_pin or self.boundary is None or not self.matches()):return
+        cancel.stop_attempted=True
+        with suppress(Exception):
+            await asyncio.wait_for(self.boundary.evaluate("""(b,[url,prompt,last,end])=>{
+                if(location.href!==url||!document.hasFocus())return false;
+                const node=b.reply(prompt);
+                if(!node||!node.innerText.includes(last)||node.innerText.includes(end))return false;
+                const article=node.closest('article[data-dot-message=true]');
+                const buttons=document.querySelectorAll('button[data-testid=stop-button]');
+                if(!article||buttons.length!==1||buttons[0].closest('article')!==article)return false;
+                const el=buttons[0],r=el.getBoundingClientRect();
+                if(!r.width||!r.height||el.disabled||!el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))return false;
+                el.click();return true;
+            }""",[self.url,prompt,last,'|E'+tag]),.5)
+
     async def _respond(self,prompt,tag,cancel,images,observe=None):
         page,peer=self.page,self.peer
         try:
@@ -905,6 +924,8 @@ class Browser:
         while time.monotonic()<deadline:
             require(not cancel.is_set(),'cancelled locally')
             require(self.page is page and self.peer is peer and self.matches(),'wrong tab')
+            if getattr(cancel,'dot_detached',False) and deadline-time.monotonic()>.5:
+                await self._stop_own(cancel,tag,prompt,last)
             try:
                 remaining=max(0,deadline-time.monotonic())
                 changed=await asyncio.wait_for(self.wait_change(tag,last,remaining),min(3,remaining))

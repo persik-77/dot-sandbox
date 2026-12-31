@@ -1,5 +1,6 @@
 """Offline regressions for Dot 0.7.3. No browser, sockets or worker threads."""
 import asyncio
+import os
 import json
 from pathlib import Path
 import subprocess
@@ -16,6 +17,19 @@ from transport import Accessible, Browser, Desktop, TransportError
 
 
 class Recovery(unittest.IsolatedAsyncioTestCase):
+    async def test_cancel_only_on_pinned_response(self):
+        d=Browser();d.page=AsyncMock();d.existing_pin='bound';d.url='https://chatgpt.com/dots/fixture'
+        d.boundary=AsyncMock();d.matches=lambda: True
+        event=asyncio.Event();event.dot_detached=True
+        with patch.dict(os.environ,DOT_STOP_OWN_TURN='1'):
+            await d._stop_own(event,'tag','request',None)
+            await d._stop_own(event,'tag','request','Bforeign|text')
+            d.boundary.evaluate.assert_not_awaited()
+            await d._stop_own(event,'tag','request','Btag|worker|in progress')
+            await d._stop_own(event,'tag','request','Btag|worker|more')
+            d.boundary.evaluate.assert_awaited_once()
+            self.assertFalse(event.is_set())
+
     async def test_stalled_rearm_respects_route_timeout(self):
         d=Browser();d.page=AsyncMock();d.peer=Mock();d.existing_pin='bound'
         d.matches=lambda: True

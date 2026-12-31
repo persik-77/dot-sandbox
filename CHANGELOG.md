@@ -4,6 +4,14 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.14.4 (Performance & Smart Routing)
+
+- Auto no longer requests High just because a standalone greeting has tools. Unapproved policies still go to an isolated helper.
+- Opt-in first-turn direct text on a fresh, dedicated browser only. Existing chats never qualify for arbitrary direct answers.
+- Reuse small named read/search schemas only after confirmed delivery on an exact continuation. Keep an interactive Hermes process open with `./dot-sandbox provider hermes warm`.
+- Prefer free pool nodes for new bindings. Existing bindings stay pinned. Optional scoped stop attempts do not guarantee remote cancellation or lift delivery fences.
+- No guaranteed latency or progressive output. Review [the opt-in settings](docs/provider.md#hermes-speed-mode) before use.
+
 ## 0.14.3 (Hermes routing and recovery)
 
 - Validate metadata, preserve instructions and require a pinned policy for bounded direct answers. Keep explicit Astra selections separate from Auto.

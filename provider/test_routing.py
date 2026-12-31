@@ -18,6 +18,21 @@ class Routes(unittest.TestCase):
             sha.assert_called_once_with(suffix.encode())
         self.assertEqual(speed.intent('ку'+suffix+'run'),'agent')
 
+    def test_fresh_direct_gate(self):
+        import hashlib,os
+        from unittest.mock import patch
+        policy='Answer questions only'
+        b=dict(model='dot-auto',messages=[dict(role='system',content=policy),dict(role='user',content='Переведи: синий мост')])
+        with patch.dict(os.environ,DOT_FRESH_POLICY_SHA256=hashlib.sha256(policy.encode()).hexdigest()):
+            self.assertTrue(speed.fresh_question(b,{}))
+            self.assertFalse(speed.fresh_question(b,{'X-Dot-Resume':'yes'}))
+            self.assertFalse(speed.fresh_question(dict(b,model='gpt-6.2-astra'),{}))
+            self.assertFalse(speed.fresh_question(dict(b,tools=[{}]),{}))
+            b['messages'][-1]['content']='Почему небо голубое?'
+            self.assertTrue(speed.fresh_question(b,{}))
+            b['messages'][0]['content']+=' changed'
+            self.assertFalse(speed.fresh_question(b,{}))
+
     def test_examples(self):
         greetings=['Йо','ку','КУУ','хай','Привееет','здарова','Привет','салют','Добрый день','Hello','hey','hi','йоу','здравствуй','прив','дарова']
         cases={word+suffix:'greeting' for word in greetings for suffix in ('','!',' 👋','!!',' :)')}

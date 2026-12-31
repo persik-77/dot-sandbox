@@ -134,7 +134,7 @@ class _MCP:
 
     def initialize(self):
         result = self.rpc('initialize', dict(protocolVersion='2025-11-25', capabilities={},
-                                              clientInfo=dict(name='dot-sandbox-issue-fix', version='0.14.3')))
+                                              clientInfo=dict(name='dot-sandbox-issue-fix', version='0.14.4')))
         if result.get('serverInfo', {}).get('name') != 'dot-native-mcp':
             raise AgentDriverError('Unexpected Native MCP server')
         self.notify('notifications/initialized')

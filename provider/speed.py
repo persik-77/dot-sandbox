@@ -91,6 +91,22 @@ def guarded(body,headers):
 
 
 
+def fresh_question(body,headers):
+    pin=os.getenv('DOT_FRESH_POLICY_SHA256')
+    if (not pin or body.get('model')!='dot-auto' or body.get('tools') or body.get('tool_choice','auto')!='auto'
+            or body.get('response_format',{'type':'text'})!={'type':'text'}
+            or any(k.lower().startswith('x-dot-') and k.lower()!='x-dot-binding' for k in headers)):
+        return False
+    msgs=body['messages']
+    if ([m['role'] for m in msgs]!=['system','user'] or
+            not all(set(m)=={'role','content'} and isinstance(m['content'],str) for m in msgs)):
+        return False
+    text=msgs[-1]['content']
+    return (hashlib.sha256(msgs[0]['content'].encode()).hexdigest()==pin and len(text)<=450
+            and intent(text)=='normal' and text==user_text(text) and ('\n' not in text)
+            and bool(re.match(r'(?i)^(?:переведи|translate|почему|объясни|что такое|what is|why|explain)\b',text)))
+
+
 def local_title(body):
     # Never echo the system prompt, private recalled context or tool results.
     opening=next((m.get('content') for m in body.get('messages',[]) if isinstance(m,dict) and m.get('role')=='user'),None)

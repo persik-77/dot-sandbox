@@ -39,6 +39,11 @@ def hermes_args(args):
     # An explicit --reasoning stays unchanged and still conflicts if it
     # does not match the preset.
     args=list(args)
+    if args[:1]==['warm']:
+        if len(args)!=1 or not sys.stdin.isatty():raise SystemExit('warm requires an interactive terminal and no arguments')
+        # One interactive Hermes process. Never give all chats a shared session ID.
+        return ['chat','--provider','custom:dot-local','--base-url',f'http://127.0.0.1:{port}/hermes/v1',
+                '-m',AUTO_MODEL,'--reasoning','none']
     if any(item=='--reasoning' or item.startswith('--reasoning=') for item in args):
         return args
     model = provider = None

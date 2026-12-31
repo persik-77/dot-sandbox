@@ -50,6 +50,18 @@ class Fast(unittest.TestCase):
             self.assertEqual(transport.route_limit('auto'),30)
             self.assertEqual(transport.route_limit('astra'),200)
 
+    def test_warm_chat(self):
+        import manage
+        with patch.object(manage.sys.stdin,'isatty',return_value=True):
+            args=manage.hermes_args(['warm'])
+            self.assertEqual(args[:2],['chat','--provider'])
+            self.assertIn('custom:dot-local',args)
+            self.assertIn('dot-auto',args)
+            self.assertIn('http://127.0.0.1:'+str(manage.port)+'/hermes/v1',args)
+            with self.assertRaises(SystemExit):manage.hermes_args(['warm','--oneshot'])
+        with patch.object(manage.sys.stdin,'isatty',return_value=False):
+            with self.assertRaises(SystemExit):manage.hermes_args(['warm'])
+
     def test_timeout(self):
         self.assertGreater(transport.reply_limit(),120)
         with patch.dict(os.environ,DOT_REPLY_LIMIT='400'):

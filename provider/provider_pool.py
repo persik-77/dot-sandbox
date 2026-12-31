@@ -10,14 +10,15 @@ class Queue:
     def __init__(self,path,nodes,limit):
         self.db=sqlite3.connect(path)
         self.db.execute('CREATE TABLE IF NOT EXISTS pins(scope TEXT PRIMARY KEY,node TEXT NOT NULL)')
-        self.online=set(nodes);self.limit=limit
+        self.online=set(nodes);self.busy=set();self.limit=limit
         self.wait={n:[] for n in nodes};self.current={};self.last={};self.mean={}
         self.count=dict(self.db.execute('SELECT node,count(*) FROM pins GROUP BY node'))
     def pin(self,scope):
         row=self.db.execute('SELECT node FROM pins WHERE scope=?',(scope,)).fetchone()
         if row:return row[0]
-        if not self.online:raise Full
-        n=min(self.online,key=lambda k:(len(self.wait[k])+int(k in self.current),self.count.get(k,0),k))
+        eligible=self.online-self.busy
+        if not eligible:raise Full
+        n=min(eligible,key=lambda k:(len(self.wait[k])+int(k in self.current),self.count.get(k,0),k))
         with self.db:self.db.execute('INSERT INTO pins VALUES(?,?)',(scope,n))
         self.count[n]=self.count.get(n,0)+1
         return n
@@ -89,9 +90,11 @@ def app(root,nodes,clients,limit=8):
                 health=await res.json() if res.status==200 else {}
                 if (health.get('authorized') is True and not health.get('pending_verification') and
                         (health.get('ready') is True or health.get('busy') is True)):
+                    if health.get('busy') is True:q.busy.add(n)
+                    else:q.busy.discard(n)
                     q.online.add(n);return
         except (ClientError,ValueError,TimeoutError,AttributeError):pass
-        q.online.discard(n)
+        q.online.discard(n);q.busy.discard(n)
     async def check():
         while True:
             await asyncio.sleep(10);await asyncio.gather(*(probe(n) for n in nodes))
@@ -139,6 +142,7 @@ def app(root,nodes,clients,limit=8):
             headers.update(auth(n));headers['Content-Type']='application/json'
             async with session.post(url(n,r.path),data=raw,headers=headers,allow_redirects=False) as upstream:
                 if upstream.status>=300 and upstream.status<400:raise web.HTTPBadGateway()
+                if upstream.status==409:q.busy.add(n)
                 response=web.StreamResponse(status=upstream.status,headers={'Content-Type':upstream.headers.get('Content-Type','application/json'),'Cache-Control':'no-store','X-Dot-Queue-Ms':str(round((admitted-start)*1000))})
                 await response.prepare(r)
                 async for block in upstream.content.iter_any():

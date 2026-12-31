@@ -8,6 +8,17 @@ import speed
 
 @patch.dict(os.environ, DOT_HERMES_SPEED='1')
 class Fast(base.Local):
+    async def test_named_search_one_round(self):
+        names=['search_files','terminal','a','b','c','d']
+        tools=[dict(type='function',function=dict(name=n,description='definition-'+n)) for n in names]
+        b=dict(model='dot-auto',messages=[base.user('Use search_files to find example')],tools=tools)
+        self.driver.answer='{"calls":[{"name":"search_files","arguments":{}}]}'
+        r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+        self.assertEqual(r.status,200,await r.text())
+        self.assertEqual(len(self.driver.sent),1)
+        self.assertIn('definition-search_files',self.driver.sent[0][0])
+        self.assertNotIn('definition-terminal',self.driver.sent[0][0])
+
     async def test_named_read_one_round(self):
         names=['read_file','terminal','a','b','c','d']
         tools=[dict(type='function',function=dict(name=n,description='definition-'+n)) for n in names]
@@ -46,11 +57,35 @@ class Fast(base.Local):
         self.assertEqual((await r.json())['error']['code'],'policy_refused')
         self.assertEqual(len(self.driver.sent),1)
 
+    async def test_shared_greeting_not_high(self):
+        b=dict(model='dot-auto',messages=[dict(role='system',content='Do not greet'),base.user('ку')],
+               tools=[dict(type='function',function=dict(name='lookup'))])
+        self.driver.answer='{"content":"ok"}'
+        r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+        self.assertEqual(r.status,200)
+        wire=self.driver.sent[0][0]
+        for value in ('Do not greet','lookup','reasoning_effort=low'):self.assertIn(value,wire)
+
     async def test_title(self):
         b=dict(model='dot-auto',messages=[base.user('Hello there')],task='title_generation')
         r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
         self.assertEqual(r.status,200)
         self.assertFalse(self.driver.sent)
+
+    async def test_exact_schema_cache(self):
+        names=['read_file','b','c','d','e','f']
+        tools=[dict(type='function',function=dict(name=n,description='DEFINITION'+n)) for n in names]
+        b=dict(model='dot-auto',messages=[dict(role='system',content='Keep all rules'),base.user('Use read_file on A')],tools=tools)
+        self.driver.answer='{"content":"ok"}'
+        for i in range(3):
+            r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+            self.assertEqual(r.status,200,await r.text())
+            msg=(await r.json())['choices'][0]['message']
+            wire=self.driver.sent[-1][0]
+            self.assertEqual('DEFINITION' in wire,i!=1)
+            self.assertEqual('Keep all rules' in wire,i!=1)
+            b['messages']+=[msg,base.user('Use read_file on '+str(i))]
+            if i==1:tools[0]['function']['description']+=' changed'
 
     async def test_bound_delta(self):
         path='/hermes/v1/chat/completions'

@@ -3,6 +3,20 @@ from pathlib import Path
 import provider_pool as pool
 
 class Routes(unittest.IsolatedAsyncioTestCase):
+    async def test_reserve_idle_only_for_new_bindings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=pool.Queue(Path(tmp)/'q.db',['a','b'],3)
+            self.addCleanup(p.close)
+            self.assertEqual(p.pin('old'),'a')
+            p.busy.add('a')
+            self.assertEqual(p.pin('new'),'b')
+            self.assertEqual(p.pin('another'),'b')
+            self.assertEqual(p.pin('old'),'a')
+            p.busy.add('b')
+            with self.assertRaises(pool.Full):p.pin('wait')
+            p.busy.remove('a')
+            self.assertEqual(p.pin('wait'),'a')
+
     async def test_pins(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'pool.db'
