@@ -9,6 +9,7 @@ Provider, Native MCP and Autopilot need the full source. The Core ZIPs only upda
 - In Hermes speed mode, Auto can reuse an existing Medium helper for a simple translation on an exact continuation. Explicit model choices are unchanged.
 - Short English and Russian file requests can preload a matching read or search definition. This does not execute tools. Deferred requests no longer tell the helper to look for a missing tool map.
 - Set `DOT_KEEP_MEDIUM=0` or `DOT_READ_HINTS=0` to disable each optimization independently. `DOT_PHASES=1` enables content-free provider stage timings. See [measurements](docs/latency.md).
+- Mixed tool requests retain both prefetched and newly requested definitions. Cancellation during an unconfirmed send reports an unknown outcome rather than encouraging a retry.
 - No guaranteed latency, remote cancellation or early streaming. First-turn direct mode still requires a dedicated empty browser and a matching policy.
 
 ## 0.14.4 (Performance & Smart Routing)

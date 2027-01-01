@@ -227,6 +227,44 @@ class Fast(base.Local):
             b['messages'][0]['content']='approved'
             self.assertEqual(speed.hello(b,{}),'ку')
 
+    async def test_mixed_schema(self):
+        async def frames(prompt,tag,cancel,**kw):
+            self.driver.sent.append(prompt)
+            self.driver.submitted_at=len(self.driver.sent)
+            self.driver.terminal=False
+            yield 'he'
+            if len(self.driver.sent)==1:
+                yield 'helper|{"need":["lookup"]}'
+            else:
+                yield 'helper|{"calls":[{"name":"read_file","arguments":{}},{"name":"lookup","arguments":{}}]}'
+            self.driver.terminal=True
+        self.driver.turn=frames
+        b=dict(model='dot-auto',messages=[base.user('Use read_file and lookup')],
+               tools=[dict(type='function',function=dict(name=n,description='desc-'+n))
+                      for n in ('lookup','read_file','three','four','five','six')])
+        r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+        self.assertEqual(r.status,200,await r.text())
+        self.assertNotIn('desc-lookup',self.driver.sent[0])
+        self.assertIn('desc-lookup',self.driver.sent[1])
+        self.assertIn('desc-read_file',self.driver.sent[0])
+        self.assertNotIn('desc-read_file',self.driver.sent[1])
+        self.assertEqual(len((await r.json())['choices'][0]['message']['tool_calls']),2)
+
+    async def test_fenced_cancel(self):
+        from server import perf as performance
+        async def hold(prompt,tag,cancel,**kw):
+            self.driver.sent.append(prompt)
+            performance.stats(self.driver).pending=True
+            cancel.set()
+            await asyncio.sleep(2)
+            yield 'helper|late'
+        self.driver.turn=hold
+        b=dict(model='dot-auto',messages=[base.user('tell me more')])
+        r=await self.client.post('/hermes/v1/chat/completions',json=b,headers={**self.h,'Idempotency-Key':'fence'})
+        self.assertEqual((await r.json())['error']['code'],'delivery_unknown')
+        self.assertEqual(r.status,409)
+        self.assertEqual(len(self.driver.sent),1)
+
     async def test_incremental_schema(self):
         async def frames(prompt,tag,cancel,**kw):
             self.driver.sent.append(prompt)

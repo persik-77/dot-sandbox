@@ -1560,7 +1560,9 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                                     check(name==helper and text.startswith(raw),'schema response mismatch')
                                     raw=text
                             check(driver.terminal is True and not detached and not event.is_set(),'schema delivery stopped')
-                            parts=(msgs,selected,fmt,model,level)
+                            # Retain only definitions supplied for this exact helper and turn.
+                            loaded={n:tools[n] for n in meta['dot'].get('prefetched_names',())}
+                            parts=(msgs,{**loaded,**selected},fmt,model,level)
                         elif 'calls' in strict_json(raw):
                             names=meta['dot'].get('prefetched_names')
                             if not names:raise ValueError('tool definitions not loaded')
@@ -1643,6 +1645,7 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
             desktop_uncertain=(type(driver) is Desktop and
                                (bool(getattr(driver,'pasted',0)) or perf.stats(driver).pending))
             submitted=bool(submitted_this_turn()
+                           or (dispatch_started and perf.stats(driver).pending)
                            or settled_state in ('unknown','failed') or desktop_uncertain)
             if (not submitted and (event.is_set() or not r.transport or r.transport.is_closing())):
                 event.set()
