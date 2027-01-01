@@ -388,7 +388,7 @@ def prompt(b,parts,tag,prev,report=None,checked=None,*,exact_echo=True,hits=None
         report.update(schema_mode='on-demand')
         if b.get('model')==provider_api.AUTO_MODEL and msgs[-1]['role']=='user':
             query=speed.user_text(msgs[-1]['content'])
-            names=[n for n in ('read_file','search_files') if n in tools and re.search(r'\b'+n+r'\b',query)]
+            names=speed.read_hints(query,tools)
             selected={n:tools[n] for n in names}
             if selected and browser_units(dump(selected))<=4096:
                 cached=[n for n in names if resume and n in known]
@@ -1255,6 +1255,15 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                         prev=(0,digest([]),*prev[2:])
                     with perf.stage('history'):
                         settings,resume=continuation(b,parts,prev,memory_meta)
+                        if (fast and reference is None and not resume and prev and not prev[5] and not memory_meta and
+                                os.getenv('DOT_KEEP_MEDIUM','1')=='1' and b['model']==provider_api.AUTO_MODEL
+                                and not direct and level=='low' and purpose=='normal' and 'reasoning_effort' not in b
+                                and len(msgs)==prev[0]+1 and msgs[-1]['role']=='user'):
+                            # Only keep an existing Medium helper. Never lower requested effort.
+                            candidate=[*settings[:5],'medium',*settings[6:]]
+                            if digest(candidate)==prev[2]:
+                                confirmed,reuse=continuation(b,(msgs,tools,fmt,model,'medium'),prev)
+                                if reuse:settings,resume=confirmed,True
                         if resume:level=settings[5]
                         bucket=(session,remote,digest(settings)) if session else None
                     if reference is not None and not resume:return conflict('context settings changed; supply authorized history')
@@ -1608,6 +1617,12 @@ def app(root,key,driver,*,media_route=None,description_grant=None,helper_probe=N
                 if msgs[-1]['role']=='user':
                     receipts.record(client,msgs[-1]['content'],msg['content'],b['model'])
                 finished=time.monotonic();latency.append((finished-started)*1000)
+                if fast and os.getenv('DOT_PHASES')=='1':
+                    extra=bool(meta['dot'].get('schemas_loaded'))
+                    sent=timing(getattr(driver,'submitted_at',None)) if submitted_this_turn() else None
+                    phases=None if extra else perf.phases(started,t,admitted,launch,sent,first,final,finished)
+                    log_timing(phases_ms=phases,schema_roundtrip=extra,direct=bool(direct),
+                               reused=bool(resume),deltas=stream.fragments if stream else 0)
                 log_timing(started=started,queued=t,admitted=admitted,prepared=prepared,launch=launch,
                            submitted=timing(getattr(driver,'submitted_at',None)) if submitted_this_turn() else None,
                            first=first,source_end=final,

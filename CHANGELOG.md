@@ -4,6 +4,13 @@ Dates and downloads are on the [releases page](https://github.com/persik-77/dot-
 
 Provider, Native MCP and Autopilot need the full source. The Core ZIPs only update an existing Core installation.
 
+## 0.14.5 (Hermes follow-ups and file reads)
+
+- In Hermes speed mode, Auto can reuse an existing Medium helper for a simple translation on an exact continuation. Explicit model choices are unchanged.
+- Short English and Russian file requests can preload a matching read or search definition. This does not execute tools. Deferred requests no longer tell the helper to look for a missing tool map.
+- Set `DOT_KEEP_MEDIUM=0` or `DOT_READ_HINTS=0` to disable each optimization independently. `DOT_PHASES=1` enables content-free provider stage timings. See [measurements](docs/latency.md).
+- No guaranteed latency, remote cancellation or early streaming. First-turn direct mode still requires a dedicated empty browser and a matching policy.
+
 ## 0.14.4 (Performance & Smart Routing)
 
 - Auto no longer requests High just because a standalone greeting has tools. Unapproved policies still go to an isolated helper.

@@ -33,6 +33,15 @@ def ms(start, end):
     return round((end - start) * 1000, 3)
 
 
+def phases(start, queued, admitted, launch, submitted, first, final, finished):
+    # One monotonic clock. Never infer helper start or network time from DOM output.
+    points = (start, queued, admitted, launch, submitted, first, final, finished)
+    if any(v is None for v in points) or any(b < a for a,b in zip(points,points[1:])):
+        return None
+    keys = ('ingress','queue','prepare','browser_send','wait_visible','remaining','commit')
+    return {k: ms(a,b) for k,a,b in zip(keys,points,points[1:])}
+
+
 class Stats:
     def __init__(self):
         self.browser: str | bool = UNKNOWN

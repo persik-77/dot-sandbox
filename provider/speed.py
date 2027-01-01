@@ -121,6 +121,16 @@ def local_title(body):
                   content=json.dumps({'title':title}) if body.get('response_format') else title))])
 
 
+def read_hints(query, tools):
+    names=[n for n in ('read_file','search_files') if n in tools and re.search(r'\b'+n+r'\b',query)]
+    if names or os.getenv('DOT_READ_HINTS','1')!='1' or len(query)>450 or '\n' in query:
+        return names
+    for name,pattern in (('read_file',r'(?:прочитай|открой|покажи содержимое) файл|read (?:the )?file'),
+                         ('search_files',r'(?:найди|поищи) в файлах|search (?:in )?files')):
+        if name in tools and re.match(r'(?i)^(?:'+pattern+r')\s+\S',query):return [name]
+    return []
+
+
 def index(tools):
     return {'available_tools':list(tools),'schema_request':'Before any tool call return only {"need":["name"]} for up to 8 needed names. Otherwise return {"content":"answer"}.'}
 

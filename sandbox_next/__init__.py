@@ -1,2 +1,2 @@
 """Private integration candidate; no automatic enablement."""
-VERSION = '0.14.4'
+VERSION = '0.14.5'

@@ -29,9 +29,12 @@ def pack(prefix, data, tag, limit, units):
     wire = prefix.replace('external actions, files, tools or Work.',
                           'external actions, unrelated files, tools or Work.')
     wire += ('The entire JSON payload is in the single attached ' + doc.name + '. '
-             'Read all messages in order, preserving system and developer constraints. '
-             'Use the tools map as a catalog: look up the complete schema for each requested tool before proposing calls. '
-             'Never execute tools. If the attachment is inaccessible or incomplete return ERROR.')
+             'Read all messages in order, preserving system and developer constraints. ')
+    if 'tools' in data:
+        wire += 'Use the tools map as a catalog: look up the complete schema for each requested tool before proposing calls. '
+    elif 'schema_request' in data:
+        wire += 'Schemas are deferred. Return need only for missing definitions required to answer. '
+    wire += 'Never execute tools. If the attachment is inaccessible or incomplete return ERROR.'
     tools = data.get('tools', {})
     if tools:
         query = next((str(m.get('content', '')) for m in reversed(data['messages'])

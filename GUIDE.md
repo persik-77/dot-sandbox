@@ -117,7 +117,7 @@ Without terminal access, guide me one step at a time.
 
 ## Requirements
 
-| Platform | What works in 0.14.4 | Where to start |
+| Platform | What works in 0.14.5 | Where to start |
 | --- | --- | --- |
 | **Linux** | Main platform. Managed Provider on amd64; Docker Sandbox on amd64 and arm64. Linux isolation is required for Native MCP workers and MP4 decoding. | [Linux setup](README.md#quick-install) |
 | **Windows** | Provider preview: setup and profile checks. Full Windows 11 support is not certified. | [Windows port notes](windows/README.md), [Linux VM for Sandbox, Autopilot, MCP and MP4](docs/vm-hosts.md), or a Linux VPS |
@@ -255,7 +255,7 @@ Ask for a short reply, then ask a follow-up in the same conversation. This start
 In a disposable project, use the absolute path to the launcher in your extracted copy:
 
 ```sh
-/path/to/dot-sandbox-v0.14.4/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
+/path/to/dot-sandbox-v0.14.5/dot-sandbox provider opencode run --format json -m dot-local/astra-6.2-ultra 'Reply only READY'
 ```
 
 If the JSON client produces no stdout for 300 seconds, the launcher stops it and exits 124. On Linux with `/usr/bin/setpriv`, the client also stops if the wrapper dies. This does not cancel a request already submitted to Dot. Check the original session before taking further action.
@@ -431,7 +431,7 @@ Use [the runnable offline example](docs/autopilot/projects.md) to queue a Git pr
 
 ### Experimental single-file repair
 
-Version 0.14.4 includes a separate [Docker repair command](provider/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
+Version 0.14.5 includes a separate [Docker repair command](provider/README.md#optional-docker-check-experimental). It sends the task description and one explicitly selected source file to Dot. It checks a failing baseline and tests each proposed change on a fresh Docker copy. It can ask for up to two corrections after a confirmed assertion failure. It stops on unclear results. Only simple Python arithmetic functions with unittest evidence are supported; this is not a general code reviewer. Inspect the patch yourself. It never merges or deploys it.
 
 ### Try a local task
 
@@ -447,7 +447,7 @@ Version 0.14.4 includes a separate [Docker repair command](provider/README.md#op
 
 **What can Dot see?** With Provider, client instructions, history and tool output can reach Dot. With Sandbox, review the selected files before sharing. Leave out credentials, private data and unrelated code. Check the patch and test logs before applying changes.
 
-Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.14.4) for independent verification. Review [which files to share](docs/security.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
+Use [the signed release](https://github.com/persik-77/dot-sandbox/releases/tag/v0.14.5) for independent verification. Review [which files to share](docs/security.md), [updates and rollback](docs/compatibility.md) and [older 0.7.0 instructions](https://github.com/persik-77/dot-sandbox/blob/v0.7.0/README.md).
 
 ### Verify the source archive
 
@@ -479,18 +479,18 @@ To go back, run `dot-sandbox rollback --apply` and check the version again. The 
 <details>
 <summary>Verify and extract the full archive</summary>
 
-In a new directory, place `dot-sandbox-v0.14.4-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
+In a new directory, place `dot-sandbox-v0.14.5-source.tar.gz`, `SHA256SUMS` and the detached signature `SHA256SUMS.sig` from the same release. Set `TRUSTED_KEY` to the absolute path of the publisher's public PEM key verified through an independent channel. If any file or the trusted key is missing, stop. Do not extract an unverified archive. The build uses the local image name `dot-sandbox:local` by default. If another project uses that name, choose a separate machine or set `DOT_SANDBOX_IMAGE` to a new name before building.
 
 ```sh
 set -eu
 openssl dgst -sha256 -verify "${TRUSTED_KEY:?}" -signature SHA256SUMS.sig SHA256SUMS
 grep -E '^[0-9a-f]{64}  dot-sandbox-v0\.14\.4-source\.tar\.gz$' SHA256SUMS | sha256sum --strict -c -
-test ! -e dot-sandbox-v0.14.4 && test ! -L dot-sandbox-v0.14.4 || exit 1
-tar -xzf dot-sandbox-v0.14.4-source.tar.gz
-cd dot-sandbox-v0.14.4
+test ! -e dot-sandbox-v0.14.5 && test ! -L dot-sandbox-v0.14.5 || exit 1
+tar -xzf dot-sandbox-v0.14.5-source.tar.gz
+cd dot-sandbox-v0.14.5
 sh ./dot-sandbox --version
 ```
 
-Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.14.4`. Keep this terminal in the `dot-sandbox-v0.14.4` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
+Expect `Verified OK`, an `OK` checksum and `Dot Sandbox 0.14.5`. Keep this terminal in the `dot-sandbox-v0.14.5` folder for the remaining commands. Keep 0.6.0 workspaces intact. For a side-by-side installation, use separate private state directories. In particular, never point Provider's `DOT_HOME` at the managed Core directory or at an earlier session.
 
 </details>

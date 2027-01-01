@@ -10,6 +10,16 @@ from unittest.mock import patch
 from transport import Accessible, Browser, Desktop, TransportError
 
 
+class Stages(unittest.TestCase):
+    def test_partition(self):
+        import performance as perf
+        parts=perf.phases(0,1,2,3,4,8,9,10)
+        self.assertEqual(parts['wait_visible'],4000)
+        self.assertEqual(sum(parts.values()),10000)
+        self.assertIsNone(perf.phases(0,1,2,3,None,8,9,10))
+        self.assertIsNone(perf.phases(0,1,2,3,8,4,9,10))
+
+
 class Transport(unittest.IsolatedAsyncioTestCase):
     async def test_no_duplicate_or_rewrite(self):
         d = Desktop('sample')

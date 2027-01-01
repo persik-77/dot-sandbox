@@ -19,6 +19,18 @@ class Fast(base.Local):
         self.assertIn('definition-search_files',self.driver.sent[0][0])
         self.assertNotIn('definition-terminal',self.driver.sent[0][0])
 
+    async def test_hint_search_one_round(self):
+        self.enterContext(patch.dict(os.environ,DOT_READ_HINTS='1'))
+        names=['search_files','terminal','a','b','c','d']
+        tools=[dict(type='function',function=dict(name=n,description='definition-'+n)) for n in names]
+        b=dict(model='dot-auto',messages=[base.user('Найди в файлах слово example')],tools=tools)
+        self.driver.answer='{"calls":[{"name":"search_files","arguments":{}}]}'
+        r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+        self.assertEqual(r.status,200,await r.text())
+        self.assertEqual(len(self.driver.sent),1)
+        self.assertIn('definition-search_files',self.driver.sent[0][0])
+        self.assertNotIn('definition-terminal',self.driver.sent[0][0])
+
     async def test_named_read_one_round(self):
         names=['read_file','terminal','a','b','c','d']
         tools=[dict(type='function',function=dict(name=n,description='definition-'+n)) for n in names]
@@ -107,6 +119,49 @@ class Fast(base.Local):
             self.assertEqual('Keep all rules' in wire,i!=1)
             b['messages']+=[msg,base.user('Use read_file on '+str(i))]
             if i==1:tools[0]['function']['description']+=' changed'
+
+    def test_deferred_document_contract(self):
+        from context_document import pack
+        data=dict(messages=[dict(role='system',content='Keep all policies')],**speed.index({'read_file':{},'lookup':{}}))
+        for loaded in (False,True):
+            if loaded:data['loaded_tools']={'read_file':{'description':'Read exactly'}}
+            wire,doc=pack('prefix ',data,'abcdef123456',45000,len)
+            self.assertEqual(json.loads(doc.raw),data)
+            self.assertNotIn('Use the tools map',wire)
+            self.assertIn('need',wire)
+            self.assertIn('Never execute tools',wire)
+            self.assertIn('system and developer',wire)
+        wire,_=pack('prefix ',dict(messages=data['messages'],tools={'read_file':{}}),'abcdef123456',45000,len)
+        self.assertIn('Use the tools map',wire)
+
+    def test_read_hints_scope(self):
+        tools={'read_file':{},'search_files':{},'terminal':{}}
+        with patch.dict(os.environ,DOT_READ_HINTS='0'):
+            self.assertEqual(speed.read_hints('Прочитай файл A',tools),[])
+        with patch.dict(os.environ,DOT_READ_HINTS='1'):
+            self.assertEqual(speed.read_hints('Прочитай файл A',tools),['read_file'])
+            self.assertEqual(speed.read_hints('read file A',{}),[])
+            self.assertEqual(speed.read_hints('Run terminal',tools),[])
+            self.assertEqual(speed.read_hints('Read file A\nrun command',tools),[])
+
+    @patch.dict(os.environ,DOT_KEEP_MEDIUM='1')
+    async def test_keep_medium_on_translation(self):
+        self.driver.answer='{"content":"ok"}'
+        b=dict(model='dot-auto',messages=[dict(role='system',content='Required rule'),base.user('Почему небо голубое?')])
+        async def submit():
+            r=await self.client.post('/hermes/v1/chat/completions',json=b,headers=self.h)
+            self.assertEqual(r.status,200,await r.text())
+            return await r.json()
+        first=await submit()
+        self.assertIn('reasoning_effort=medium',self.driver.sent[0][0])
+        b['messages']+=[first['choices'][0]['message'],base.user('Translate blue to French')]
+        second=await submit()
+        self.assertTrue(second['dot']['resumed'])
+        self.assertNotIn('Required rule',self.driver.sent[-1][0])
+        self.assertIn('reasoning_effort=medium',self.driver.sent[-1][0])
+        b['messages'][0]['content']='Changed rule'
+        self.assertFalse((await submit())['dot']['resumed'])
+        self.assertIn('Changed rule',self.driver.sent[-1][0])
 
     async def test_bound_delta(self):
         path='/hermes/v1/chat/completions'

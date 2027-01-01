@@ -4,7 +4,7 @@
 
 Want Dot to fix a bug instead? Give it a copy of selected files, see the test results and decide which changes to keep. Your original stays untouched in Sandbox mode.
 
-[Get started](#choose-a-task) · [Install with AI](#install-with-ai) · [Download 0.14.4](https://github.com/persik-77/dot-sandbox/releases/download/v0.14.4/dot-sandbox-v0.14.4-source.tar.gz)
+[Get started](#choose-a-task) · [Install with AI](#install-with-ai) · [Download 0.14.5](https://github.com/persik-77/dot-sandbox/releases/download/v0.14.5/dot-sandbox-v0.14.5-source.tar.gz)
 
 In our Dot tests we saw no drop in the displayed Codex/Work balances. [What we measured](#does-it-consume-usage-limits)
 
@@ -96,7 +96,7 @@ Test a real example and show me how to use it, stop it and undo changes.
 
 ## Quick install
 
-1. Download the [full package](https://github.com/persik-77/dot-sandbox/releases/download/v0.14.4/dot-sandbox-v0.14.4-source.tar.gz), not a Core updater ZIP or a single installer file.
+1. Download the [full package](https://github.com/persik-77/dot-sandbox/releases/download/v0.14.5/dot-sandbox-v0.14.5-source.tar.gz), not a Core updater ZIP or a single installer file.
 2. [Verify and extract the archive](GUIDE.md#verify-the-source-archive). Keep the extracted folder.
 3. Open that folder and start the installer for your system:
 
@@ -111,15 +111,15 @@ Choose only the option you need. Review package prompts. Windows may require adm
 <details>
 <summary>Download with Git on Linux instead</summary>
 
-**Linux terminal, as your regular user.** Run this in a fresh directory, not in ChatGPT. On a VPS, use SSH. This downloads the complete 0.14.4 source; it does not install dependencies or start services.
+**Linux terminal, as your regular user.** Run this in a fresh directory, not in ChatGPT. On a VPS, use SSH. This downloads the complete 0.14.5 source; it does not install dependencies or start services.
 
 ```sh
-git clone --branch v0.14.4 --depth 1 https://github.com/persik-77/dot-sandbox.git
+git clone --branch v0.14.5 --depth 1 https://github.com/persik-77/dot-sandbox.git
 cd dot-sandbox
 ./dot-sandbox --version
 ```
 
-Expect `Dot Sandbox 0.14.4`. Run `sh Install.command` from this folder to start setup.
+Expect `Dot Sandbox 0.14.5`. Run `sh Install.command` from this folder to start setup.
 
 </details>
 
@@ -203,7 +203,9 @@ Save tasks now and run them later. Saving or viewing the local queue makes no mo
 
 [Queue your first task](GUIDE.md#autopilot) · [Run several steps together](docs/autopilot/trusted.md)
 
-## What's new in 0.14.4
+## What's new in 0.14.5
+
+- [Hermes follow-ups and file reads](docs/latency.md): reuse the same helper on matching translations, preload read/search definitions and measure time spent waiting for output.
 
 - [Performance & Smart Routing](docs/provider.md#hermes-speed-mode): keep an interactive Hermes session open, reuse read/search definitions on exact follow-ups and avoid busy providers for new pool bindings.
 
@@ -220,7 +222,7 @@ Save tasks now and run them later. Saving or viewing the local queue makes no mo
 - **Use multiple Dots together (preview).** Distribute requests across sessions. We tested routing with two test servers, not two live Dots at once. One Provider remains the default.
 - **Monitor activity.** Check requests, queue status and performance in a local dashboard.
 
-[Set up these features](docs/scaling-and-context.md) · [Release notes](https://github.com/persik-77/dot-sandbox/releases/tag/v0.14.4)
+[Set up these features](docs/scaling-and-context.md) · [Release notes](https://github.com/persik-77/dot-sandbox/releases/tag/v0.14.5)
 
 ## FAQ
 
